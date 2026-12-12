@@ -52,10 +52,9 @@ inline unsigned int GeColour(const RwRGBA &c)
 void DestroyInstance(RwResEntry *entry)
 {
     RwPspInstance *inst = (RwPspInstance *)(entry + 1);
-    // the GE may still be reading this frame's list: the buffers go once it's done (a sync is cheap at a model's end)
-    sceGuSync(0, 0);
-    rwPspFree16(inst->vertices);
-    rwPspFree16(inst->indices);
+    // the GE may still be drawing with them (this frame's list, or the last one's): freed once it's done
+    rwPspDeferFree(inst->vertices);
+    rwPspDeferFree(inst->indices);
     free(inst->meshes);
     free(inst->batches);
 }

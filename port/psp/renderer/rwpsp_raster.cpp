@@ -210,14 +210,15 @@ bool AllocateLevels(RwPspRaster *ext, int psm, unsigned int width, unsigned int 
 
 void FreeLevels(RwPspRaster *ext)
 {
+    // the GE may still be drawing with them: freed once its frame is done
     if (ext->ownsData && ext->data) {
         if (ext->vram)
-            rwPspVramFree(ext->data);
+            rwPspDeferVramFree(ext->data);
         else
-            rwPspFree16(ext->data);
+            rwPspDeferFree(ext->data);
     }
     if (ext->palette)
-        rwPspFree16(ext->palette);
+        rwPspDeferFree(ext->palette);
     if (ext->lockBuffer)
         free(ext->lockBuffer);
     ext->data = NULL;
@@ -545,6 +546,7 @@ RwBool rwPspRasterCreate(void *, void *rasterIn, RwInt32 flags)
 
 RwBool rwPspRasterDestroy(void *, void *rasterIn, RwInt32)
 {
+    rwPspForgetRaster((RwRaster *)rasterIn);
     FreeLevels(RWPSPRASTER((RwRaster *)rasterIn));
     return TRUE;
 }
@@ -584,8 +586,8 @@ RwBool rwPspRasterLock(void *pixelsOut, void *rasterIn, RwInt32 flags)
 
     if (top->cType == rwRASTERTYPECAMERA || top->cType == rwRASTERTYPECAMERATEXTURE) {
         // the frame buffer (a screenshot, the gallery): its 16-bit pixels as D3D9's X8R8G8B8, which a camera raster
-        // gives on PC. The GE must be done with it: the last frame's list is waited for
-        sceGuSync(0, 0);
+        // gives on PC. The displayed buffer is read, the last frame whole, which the GE no longer draws into (no sync:
+        // in a frame, waiting for the GE would wait for a list that isn't finished)
         const uint8_t *src = top->cType == rwRASTERTYPECAMERA
                                  ? (const uint8_t *)((uintptr_t)sceGeEdramGetAddr() + (uintptr_t)rwPspDisplayBuffer)
                                  : ext->data;

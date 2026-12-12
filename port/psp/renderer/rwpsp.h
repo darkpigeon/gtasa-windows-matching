@@ -142,6 +142,12 @@ extern int rwPspMaxRuntimeTexture;
 // 16-byte aligned memory for the GE
 void *rwPspMalloc16(unsigned int size);
 void rwPspFree16(void *p);
+// memory the GE may still read (a model's vertices, a texture's levels): freed once the frame that may have drawn
+// with it is done (the next frame's start, after the GE's sync), never while a display list could reach it
+void rwPspDeferFree(void *p);
+void rwPspDeferVramFree(void *p);
+// a raster going away: the device's texture cache forgets it (another may be made at its address)
+void rwPspForgetRaster(RwRaster *raster);
 // VRAM, after the frame buffers: camera textures (the post effects' copies of the screen, real-time shadows)
 void *rwPspVramAlloc(unsigned int size);
 void rwPspVramFree(void *p);

@@ -105,6 +105,26 @@ struct GeCache
     int filter, wrapU, wrapV;
 } ge;
 
+// the frees waiting for the GE (rwPspDeferFree)
+struct DeferredFree
+{
+    void *p;
+    bool vram;
+};
+DeferredFree *deferred;
+int numDeferred, maxDeferred;
+
+void FlushDeferredFrees()
+{
+    for (int i = 0; i < numDeferred; i++) {
+        if (deferred[i].vram)
+            rwPspVramFree(deferred[i].p);
+        else
+            rwPspFree16(deferred[i].p);
+    }
+    numDeferred = 0;
+}
+
 void ResetGeCache()
 {
     memset(&ge, 0xff, sizeof(ge));
@@ -175,6 +195,8 @@ void EnsureFrame()
         flipPending = false;
     }
     pspProf[PSPPROF_GEWAIT] += pspTimeUs() - start;
+    // the GE is done with every list so far: what waited for it can go
+    FlushDeferredFrees();
     sceGuStart(GU_DIRECT, displayList);
     CacheTheList();
     SetDefaultGeState();
@@ -260,6 +282,56 @@ inline void Toggle(int state, int &cached, int on)
 }  // namespace
 
 // ---- the state ----
+
+static void DeferFree(void *p, bool vram)
+{
+    if (!p)
+        return;
+    // no list open and none drawing: at once
+    if (!frameOpen && !flipPending) {
+        if (vram)
+            rwPspVramFree(p);
+        else
+            rwPspFree16(p);
+        return;
+    }
+    if (numDeferred == maxDeferred) {
+        int grown = maxDeferred ? maxDeferred * 2 : 256;
+        DeferredFree *more = (DeferredFree *)realloc(deferred, grown * sizeof(DeferredFree));
+        if (!more) {
+            // out of memory for the list itself: wait for the GE and free it now
+            if (frameOpen) {
+                FinishFrame();
+            }
+            sceGuSync(0, 0);
+            FlushDeferredFrees();
+            if (vram)
+                rwPspVramFree(p);
+            else
+                rwPspFree16(p);
+            return;
+        }
+        deferred = more;
+        maxDeferred = grown;
+    }
+    deferred[numDeferred].p = p;
+    deferred[numDeferred].vram = vram;
+    numDeferred++;
+}
+
+void rwPspDeferFree(void *p) { DeferFree(p, false); }
+void rwPspDeferVramFree(void *p) { DeferFree(p, true); }
+
+void rwPspForgetRaster(RwRaster *raster)
+{
+    if (ge.raster == raster)
+        ge.raster = (RwRaster *)~0u;
+    if (rwPspState.textureRaster == raster)
+        rwPspState.textureRaster = NULL;
+    if (contextRaster == raster)
+        contextRaster = NULL;
+    stateDirty = true;
+}
 
 void *rwPspFrameMemory(unsigned int bytes)
 {
