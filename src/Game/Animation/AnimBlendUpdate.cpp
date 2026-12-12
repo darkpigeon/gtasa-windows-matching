@@ -132,6 +132,32 @@ static void FrameUpdateCallBackWithVelocityExtractionCompressedNonSkinned(AnimBl
 static void RpAnimBlendNodeUpdateKeyframes(AnimBlendFrameData *pFrameData, AnimBlendUpdateData *pAnimBlendUpdateData,
                                            int32 numBones);
 
+#ifdef PLATFORM_PSP
+extern bool gbPspAnimAdvanceOnly;
+static void (*gpfnPspRootCallBack)(AnimBlendFrameData *, void *);
+static bool gbPspAdvanceCompressed;
+
+// the crowd mode's frame: the root (its velocity extraction moves the ped) as always; every other bone's nodes only
+// advance their clocks and keyframes (CAnimBlendNode::PspAdvanceOnly), its interpolated frame keeps the last pose
+static void FrameUpdateCallBackPspAdvanceOnly(AnimBlendFrameData *pFrameData, void *pData)
+{
+    if ((pFrameData->Flags & ANIMFRAME_VELOCITY_EXTRACTION) && gpAnimBlendClump->GetVelocityPtr())
+    {
+        gpfnPspRootCallBack(pFrameData, pData);
+        return;
+    }
+    CAnimBlendNode **ppAnimBlendNode = ((AnimBlendUpdateData *)pData)->apAnimBlendNodeArrays;
+    if (*ppAnimBlendNode == NULL)
+        return;
+    do
+    {
+        if ((*ppAnimBlendNode)->GetSequence())
+            (*ppAnimBlendNode)->PspAdvanceOnly(gbPspAdvanceCompressed);
+        ++*ppAnimBlendNode;
+    } while (*++ppAnimBlendNode);
+}
+#endif
+
 void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOnScreen)
 {
     AnimBlendUpdateData animBlendUpdateData;
@@ -191,6 +217,33 @@ void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOn
     bool bWasntOnScreen = (pAnimBlendClump->GetFrameDataArray()[0].Flags & ANIMFRAME_UPDATED_OFFSCREEN) != 0;
     const int32 count = pAnimBlendClump->GetNumberOfBones();
 
+#ifdef PLATFORM_PSP
+    // the PSP's crowd mode (Entity.cpp): a frame the ped isn't posed. Only when its keyframes are current (not after
+    // an update off-screen, which re-finds them from the clock); tells the caller by clearing the flag otherwise.
+    bool bPspAdvanced = false;
+    if (gbPspAnimAdvanceOnly)
+    {
+        if (bWasntOnScreen)
+            gbPspAnimAdvanceOnly = false;
+        else
+        {
+            bool compressed = (pAnimBlendClump->GetFrameDataArray()[0].Flags & ANIMFRAME_COMPRESSED) != 0;
+            if (compressed)
+                gpfnPspRootCallBack = IsClumpSkinned(pClump) ? FrameUpdateCallBackCompressedSkinned
+                                                             : FrameUpdateCallBackCompressedNonSkinned;
+            else
+                gpfnPspRootCallBack =
+                    IsClumpSkinned(pClump) ? FrameUpdateCallBackSkinned : FrameUpdateCallBackNonSkinned;
+            gbPspAdvanceCompressed = compressed;
+            pAnimBlendClump->ForAllFrames(FrameUpdateCallBackPspAdvanceOnly, &animBlendUpdateData);
+            bPspAdvanced = true;
+        }
+    }
+    if (bPspAdvanced)
+    {
+    }
+    else
+#endif
     if (pAnimBlendClump->GetFrameDataArray()[0].Flags & ANIMFRAME_COMPRESSED)
     {
         if (IsClumpSkinned(pClump))

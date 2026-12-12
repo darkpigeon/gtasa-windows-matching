@@ -2373,6 +2373,27 @@ void CStreaming::DeleteRwObjectsBehindCamera(int32 memory)
 // is RemoveModel of the index stepped back up: RemoveTxd's, RemoveAnimations' and RemoveScript's bodies. The original
 // has the three copies together among this file's (40c180, 40c1a0, 40c1c0), and nothing else here calls
 // RemoveAnimations, so they're written as the calls (#3751)
+#ifdef PLATFORM_PSP
+// (reVC-psp's dca3-optimizations, 2212772: when the heap runs short, the least recently used unused LOD model goes
+// before anything else; the PSP port's memory guard, port/psp/platform/main_psp.cpp)
+bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
+{
+    for (CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev(); pInfo != ms_pStartLoadedList; pInfo = pInfo->GetPrev())
+    {
+        int32 index = (int32)(pInfo - ms_aInfoForModel);
+        if (pInfo->IsFlagSet(ignoreFlags) || index >= RESOURCE_ID_TXD)
+            continue;
+        CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
+        if (pModelInfo && pModelInfo->GetIsLod() && pModelInfo->GetNumRefs() == 0)
+        {
+            RemoveModel(index);
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
 {
     CStreamingInfo *pToDelete;

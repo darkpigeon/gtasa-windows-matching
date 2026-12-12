@@ -30,6 +30,8 @@ extern "C" {
 #include <stdlib.h>
 #include <string.h>
 
+unsigned int rwPspCompactStats[3];
+
 namespace {
 
 const unsigned int NONE = 0xffffffffu;
@@ -61,26 +63,114 @@ void DestroyInstance(RwResEntry *entry)
 
 RpMesh *FirstMesh(RpMeshHeader *header) { return (RpMesh *)(header + 1); }
 
-// the vertex layout of a geometry (weights: 0 for an unskinned one)
-void Layout(RwPspInstance *inst, RpGeometry *geometry, int numWeights)
+// ---- compact vertex formats (from dca3 by way of reVC-psp's dca3-optimizations, 8310df8) ----
+//
+// The GE reads 16-bit positions and UVs itself, as fixed point fractions (q / 32768), so a model stored that way costs
+// the CPU nothing at its draw: the world matrix gets the model's centre and 32768 * step folded in, the texture scale
+// and offset the UVs' range (rwPspSetUVTransform). Only for models without normals: the scale in the matrix would
+// scale the normals the lighting uses. That's SA's prelit world geometry (buildings, roads, LODs), most of what's
+// drawn. Positions only within POS_MAX_EXTENT of the centre (steps of 2 mm at most, about the GE's own precision
+// there: neighbouring models quantize their shared edges on their own, bigger steps could open seams); UVs only when
+// they span at most UV_MAX_RANGE (a step of 1/8 texel of a 256 texture), kept to 0..32767 so a signed or unsigned
+// read agree. A textured prelit vertex goes from 24 bytes to 16. compact_vertices 0 in psp_settings.txt turns it off.
+const float UV_MAX_RANGE = 16.0f, POS_MAX_EXTENT = 64.0f;
+
+void ChooseCompact(RwPspInstance *inst, RpGeometry *geometry, int numWeights, bool allow)
 {
-    unsigned int off = 0;
-    unsigned int vtype = GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+    inst->compactPos = inst->compactUV = false;
+    inst->posStep = 1.0f;
+    inst->posCenter[0] = inst->posCenter[1] = inst->posCenter[2] = 0.0f;
+    inst->uvOffset[0] = inst->uvOffset[1] = 0.0f;
+    inst->uvRange[0] = inst->uvRange[1] = 1.0f;
+    if (!allow || !pspTune.compactVertices || numWeights || (geometry->flags & rpGEOMETRYNORMALS) ||
+        geometry->numMorphTargets != 1 || geometry->numVertices <= 0)
+        return;
+    const RwV3d *v = geometry->morphTarget[0].verts;
+    if (!v)
+        return;
+    RwV3d mn = v[0], mx = v[0];
+    for (int i = 1; i < geometry->numVertices; i++) {
+        if (v[i].x < mn.x) mn.x = v[i].x;
+        if (v[i].x > mx.x) mx.x = v[i].x;
+        if (v[i].y < mn.y) mn.y = v[i].y;
+        if (v[i].y > mx.y) mx.y = v[i].y;
+        if (v[i].z < mn.z) mn.z = v[i].z;
+        if (v[i].z > mx.z) mx.z = v[i].z;
+    }
+    float ext = mx.x - mn.x;
+    if (mx.y - mn.y > ext) ext = mx.y - mn.y;
+    if (mx.z - mn.z > ext) ext = mx.z - mn.z;
+    ext *= 0.5f;
+    if (ext <= POS_MAX_EXTENT) {  // (false for a NaN)
+        if (ext < 0.001f)
+            ext = 0.001f;
+        inst->posCenter[0] = (mn.x + mx.x) * 0.5f;
+        inst->posCenter[1] = (mn.y + mx.y) * 0.5f;
+        inst->posCenter[2] = (mn.z + mx.z) * 0.5f;
+        inst->posStep = ext / 32767.0f;
+        inst->compactPos = true;
+    }
+    if (geometry->numTexCoordSets > 0 && geometry->texCoords[0]) {
+        const RwTexCoords *tc = geometry->texCoords[0];
+        float u0 = tc[0].u, u1 = tc[0].u, v0 = tc[0].v, v1 = tc[0].v;
+        for (int i = 1; i < geometry->numVertices; i++) {
+            if (tc[i].u < u0) u0 = tc[i].u;
+            if (tc[i].u > u1) u1 = tc[i].u;
+            if (tc[i].v < v0) v0 = tc[i].v;
+            if (tc[i].v > v1) v1 = tc[i].v;
+        }
+        if (u1 - u0 <= UV_MAX_RANGE && v1 - v0 <= UV_MAX_RANGE) {
+            inst->compactUV = true;
+            inst->uvOffset[0] = u0;
+            inst->uvOffset[1] = v0;
+            inst->uvRange[0] = u1 - u0 > 0.0f ? u1 - u0 : 1.0f;
+            inst->uvRange[1] = v1 - v0 > 0.0f ? v1 - v0 : 1.0f;
+        }
+    }
+}
+
+inline int16_t PackPos(float v, float centre, float step)
+{
+    float q = floorf((v - centre) / step + 0.5f);
+    if (q > 32767.0f) q = 32767.0f;
+    if (q < -32767.0f) q = -32767.0f;
+    return (int16_t)q;
+}
+
+inline uint16_t PackUV(float u, float offset, float range)
+{
+    float q = floorf((u - offset) / range * 32767.0f + 0.5f);
+    if (q > 32767.0f) q = 32767.0f;
+    if (q < 0.0f) q = 0.0f;
+    return (uint16_t)q;
+}
+
+// the vertex layout of a geometry (weights: 0 for an unskinned one). The GE works out a vertex's size from its type
+// itself: every element aligned to its components' size, the whole vertex to the biggest of those; this matches it.
+void Layout(RwPspInstance *inst, RpGeometry *geometry, int numWeights, bool allowCompact = true)
+{
+    ChooseCompact(inst, geometry, numWeights, allowCompact);
+    unsigned int off = 0, biggest = 1;
+    unsigned int vtype = (inst->compactPos ? GU_VERTEX_16BIT : GU_VERTEX_32BITF) | GU_TRANSFORM_3D;
     if (numWeights) {
         off += numWeights;
         vtype |= GU_WEIGHTS(numWeights) | GU_WEIGHT_8BIT;
     }
     inst->offUV = inst->offColour = inst->offNormal = NONE;
     if (geometry->numTexCoordSets > 0) {
-        off = AlignUp(off, 4);
+        unsigned int size = inst->compactUV ? 2 : 4;
+        off = AlignUp(off, size);
         inst->offUV = off;
-        off += 8;
-        vtype |= GU_TEXTURE_32BITF;
+        off += 2 * size;
+        if (size > biggest)
+            biggest = size;
+        vtype |= inst->compactUV ? GU_TEXTURE_16BIT : GU_TEXTURE_32BITF;
     }
     if (geometry->flags & rpGEOMETRYPRELIT) {
         off = AlignUp(off, 4);
         inst->offColour = off;
         off += 4;
+        biggest = 4;
         vtype |= GU_COLOR_8888;
     }
     if ((geometry->flags & rpGEOMETRYNORMALS) && geometry->morphTarget[0].normals) {
@@ -88,10 +178,13 @@ void Layout(RwPspInstance *inst, RpGeometry *geometry, int numWeights)
         off += 3;
         vtype |= GU_NORMAL_8BIT;
     }
-    off = AlignUp(off, 4);
+    unsigned int psize = inst->compactPos ? 2 : 4;
+    off = AlignUp(off, psize);
     inst->offPos = off;
-    off += 12;
-    inst->stride = AlignUp(off, 4);
+    off += 3 * psize;
+    if (psize > biggest)
+        biggest = psize;
+    inst->stride = AlignUp(off, biggest);
     inst->vtype = vtype | GU_INDEX_16BIT;
 }
 
@@ -99,9 +192,15 @@ void WriteVertex(const RwPspInstance *inst, uint8_t *dst, RpGeometry *geometry, 
 {
     if (inst->offUV != NONE) {
         const RwTexCoords *tc = &geometry->texCoords[0][i];
-        float *uv = (float *)(dst + inst->offUV);
-        uv[0] = tc->u;
-        uv[1] = tc->v;
+        if (inst->compactUV) {
+            uint16_t *uv = (uint16_t *)(dst + inst->offUV);
+            uv[0] = PackUV(tc->u, inst->uvOffset[0], inst->uvRange[0]);
+            uv[1] = PackUV(tc->v, inst->uvOffset[1], inst->uvRange[1]);
+        } else {
+            float *uv = (float *)(dst + inst->offUV);
+            uv[0] = tc->u;
+            uv[1] = tc->v;
+        }
     }
     if (inst->offColour != NONE)
         *(unsigned int *)(dst + inst->offColour) = GeColour(geometry->preLitLum[i]);
@@ -113,10 +212,17 @@ void WriteVertex(const RwPspInstance *inst, uint8_t *dst, RpGeometry *geometry, 
         p[2] = PackNormal(n->z);
     }
     const RwV3d *v = &geometry->morphTarget[0].verts[i];
-    float *p = (float *)(dst + inst->offPos);
-    p[0] = v->x;
-    p[1] = v->y;
-    p[2] = v->z;
+    if (inst->compactPos) {
+        int16_t *p = (int16_t *)(dst + inst->offPos);
+        p[0] = PackPos(v->x, inst->posCenter[0], inst->posStep);
+        p[1] = PackPos(v->y, inst->posCenter[1], inst->posStep);
+        p[2] = PackPos(v->z, inst->posCenter[2], inst->posStep);
+    } else {
+        float *p = (float *)(dst + inst->offPos);
+        p[0] = v->x;
+        p[1] = v->y;
+        p[2] = v->z;
+    }
 }
 
 bool MeshVertexAlpha(RpGeometry *geometry, const RxVertexIndex *indices, unsigned int count)
@@ -187,6 +293,123 @@ int MeshTriangles(RpMeshHeader *header, RpMesh *mesh, RxVertexIndex *out)
     return n;
 }
 
+// The order a mesh's triangles go into batches (from reVC-psp's dca3-optimizations, 8c93420). In the file's order a
+// batch ended at the first triangle whose bones didn't fit: a ped of 32 bones came out as 5 to 19 batches depending on
+// how its triangles happened to be ordered. Here a batch takes every triangle its bones already cover, then the bone
+// that completes the most triangles, until it has eight; the next batch starts from the triangle that shares the most
+// bones with the last, so fewer bone matrices are sent again. The same triangles and weights, grouped differently.
+// Needs bones below 64 (a mask); leaves the order as it is otherwise, or when there's no memory for it.
+void SkinOrderTriangles(const RpSkin *skin, RxVertexIndex *tris, int numIndices)
+{
+    int count = numIndices / 3;
+    if (count < 2)
+        return;
+    uint64_t *masks = (uint64_t *)malloc(count * sizeof(uint64_t));
+    uint8_t *done = (uint8_t *)calloc(count, 1);
+    RxVertexIndex *sorted = (RxVertexIndex *)malloc(count * 3 * sizeof(RxVertexIndex));
+    bool ok = masks && done && sorted;
+    for (int t = 0; ok && t < count; t++) {
+        uint64_t m = 0;
+        for (int k = 0; k < 3; k++) {
+            unsigned char bones[4];
+            float weights[4];
+            int n = VertexBones(skin, tris[t * 3 + k], bones, weights);
+            for (int j = 0; j < n; j++) {
+                if (bones[j] >= 64) {
+                    ok = false;
+                    break;
+                }
+                m |= (uint64_t)1 << bones[j];
+            }
+        }
+        masks[t] = m;
+    }
+    if (ok) {
+        int out = 0;
+        uint64_t prev = 0;
+#define TAKE(t)                                                                  \
+    do {                                                                         \
+        done[t] = 1;                                                             \
+        memcpy(&sorted[out * 3], &tris[(t) * 3], 3 * sizeof(RxVertexIndex));     \
+        out++;                                                                   \
+    } while (0)
+        while (out < count) {
+            // the seed: the triangle sharing the most bones with the last batch
+            int seed = -1, seedShared = -1;
+            for (int t = 0; t < count; t++) {
+                if (done[t])
+                    continue;
+                int shared = __builtin_popcountll(masks[t] & prev);
+                if (shared > seedShared) {
+                    seed = t;
+                    seedShared = shared;
+                }
+            }
+            uint64_t set = masks[seed];
+            TAKE(seed);
+            if (__builtin_popcountll(set) > 8) {  // (a triangle of more than eight bones: a batch of its own)
+                prev = set;
+                continue;
+            }
+            for (;;) {
+                // every triangle these bones cover
+                for (int t = 0; t < count; t++)
+                    if (!done[t] && (masks[t] & ~set) == 0)
+                        TAKE(t);
+                int used = __builtin_popcountll(set);
+                if (used >= 8)
+                    break;
+                // the bone that completes the most triangles
+                unsigned short completes[64];
+                memset(completes, 0, sizeof(completes));
+                bool any = false;
+                for (int t = 0; t < count; t++) {
+                    if (done[t])
+                        continue;
+                    uint64_t missing = masks[t] & ~set;
+                    if ((missing & (missing - 1)) == 0) {
+                        completes[__builtin_ctzll(missing)]++;
+                        any = true;
+                    }
+                }
+                if (any) {
+                    int best = -1;
+                    for (int b = 0; b < 64; b++) {
+                        if (!completes[b])
+                            continue;
+                        if (best < 0 || completes[b] > completes[best] ||
+                            (completes[b] == completes[best] && (prev >> b & 1) && !(prev >> best & 1)))
+                            best = b;
+                    }
+                    set |= (uint64_t)1 << best;
+                    continue;
+                }
+                // else the triangle needing the fewest new bones that still fit
+                int bestT = -1, bestNew = 9;
+                for (int t = 0; t < count; t++) {
+                    if (done[t])
+                        continue;
+                    int extra = __builtin_popcountll(masks[t] & ~set);
+                    if (used + extra <= 8 && extra < bestNew) {
+                        bestT = t;
+                        bestNew = extra;
+                    }
+                }
+                if (bestT < 0)
+                    break;
+                set |= masks[bestT];
+                TAKE(bestT);
+            }
+            prev = set;
+        }
+#undef TAKE
+        memcpy(tris, sorted, count * 3 * sizeof(RxVertexIndex));
+    }
+    free(masks);
+    free(done);
+    free(sorted);
+}
+
 bool InstanceSkinned(RwPspInstance *inst, RpGeometry *geometry, RpSkin *skin)
 {
     RpMeshHeader *header = geometry->mesh;
@@ -217,6 +440,8 @@ bool InstanceSkinned(RwPspInstance *inst, RpGeometry *geometry, RpSkin *skin)
         out.numBatches = 0;
         out.primitive = GU_TRIANGLES;
         int count = MeshTriangles(header, &mesh[m], tris);
+        if (pspTune.skinGrouping)
+            SkinOrderTriangles(skin, tris, count);
         BatchBuilder b;
         b.numBones = 0;
         int batchStart = -1;
@@ -347,6 +572,13 @@ bool InstanceRigid(RwPspInstance *inst, RpGeometry *geometry)
     RpMeshHeader *header = geometry->mesh;
     RpMesh *mesh = FirstMesh(header);
     Layout(inst, geometry, 0);
+    if (inst->compactPos || inst->compactUV) {
+        RwPspInstance full;
+        Layout(&full, geometry, 0, false);
+        rwPspCompactStats[0] += inst->compactPos;
+        rwPspCompactStats[1] += inst->compactUV;
+        rwPspCompactStats[2] += (full.stride - inst->stride) * geometry->numVertices;
+    }
     inst->numVertices = geometry->numVertices;
     inst->vertices = (uint8_t *)rwPspMalloc16(geometry->numVertices * inst->stride + 16);
     inst->indices = (uint16_t *)rwPspMalloc16(header->totalIndicesInMesh * sizeof(uint16_t) + 16);
@@ -396,7 +628,9 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
     if (entry) {
         RwPspInstance *inst = (RwPspInstance *)(entry + 1);
         if (inst->serialNum != header->serialNum || inst->skinned != skinned ||
-            (geometry->lockedSinceLastInst & (rpGEOMETRYLOCKPOLYGONS | rpGEOMETRYLOCKVERTICES))) {
+            (geometry->lockedSinceLastInst & (rpGEOMETRYLOCKPOLYGONS | rpGEOMETRYLOCKVERTICES)) ||
+            // (new UVs may be out of the compact range they were packed for)
+            ((geometry->lockedSinceLastInst & rpGEOMETRYLOCKTEXCOORDS) && inst->compactUV)) {
             RwResourcesFreeResEntry(entry);
             entry = NULL;
         } else {
@@ -571,9 +805,17 @@ struct Clipper
     ScePspFMatrix4 modelView;
     float nearZ, vwX, vwY;
 
+    // (a compact position: the fraction the GE reads, q / 32768; the centre and scale are in the model matrix)
     void ToView(const uint8_t *vertex, float *out) const
     {
+        float decoded[3];
         const float *p = (const float *)(vertex + inst->offPos);
+        if (inst->compactPos) {
+            const int16_t *q = (const int16_t *)(vertex + inst->offPos);
+            for (int k = 0; k < 3; k++)
+                decoded[k] = q[k] * (1.0f / 32768.0f);
+            p = decoded;
+        }
         const ScePspFMatrix4 &m = modelView;
         out[0] = m.x.x * p[0] + m.y.x * p[1] + m.z.x * p[2] + m.w.x;
         out[1] = m.x.y * p[0] + m.y.y * p[1] + m.z.y * p[2] + m.w.y;
@@ -598,10 +840,17 @@ struct Clipper
         const float *pa, *pb;
         float *po;
         if (inst->offUV != NONE) {
-            pa = (const float *)(a->data + inst->offUV); pb = (const float *)(b->data + inst->offUV);
-            po = (float *)(out->data + inst->offUV);
-            po[0] = pa[0] + (pb[0] - pa[0]) * t;
-            po[1] = pa[1] + (pb[1] - pa[1]) * t;
+            if (inst->compactUV) {
+                const uint16_t *ua = (const uint16_t *)(a->data + inst->offUV), *ub = (const uint16_t *)(b->data + inst->offUV);
+                uint16_t *uo = (uint16_t *)(out->data + inst->offUV);
+                for (int k = 0; k < 2; k++)
+                    uo[k] = (uint16_t)(ua[k] + (int)floorf((ub[k] - ua[k]) * t + 0.5f));
+            } else {
+                pa = (const float *)(a->data + inst->offUV); pb = (const float *)(b->data + inst->offUV);
+                po = (float *)(out->data + inst->offUV);
+                po[0] = pa[0] + (pb[0] - pa[0]) * t;
+                po[1] = pa[1] + (pb[1] - pa[1]) * t;
+            }
         }
         if (inst->offColour != NONE) {
             const uint8_t *ca = a->data + inst->offColour, *cb = b->data + inst->offColour;
@@ -616,10 +865,17 @@ struct Clipper
             for (int k = 0; k < 3; k++)
                 no[k] = (signed char)(na[k] + (nb[k] - na[k]) * t);
         }
-        pa = (const float *)(a->data + inst->offPos); pb = (const float *)(b->data + inst->offPos);
-        po = (float *)(out->data + inst->offPos);
-        for (int k = 0; k < 3; k++)
-            po[k] = pa[k] + (pb[k] - pa[k]) * t;
+        if (inst->compactPos) {
+            const int16_t *qa = (const int16_t *)(a->data + inst->offPos), *qb = (const int16_t *)(b->data + inst->offPos);
+            int16_t *qo = (int16_t *)(out->data + inst->offPos);
+            for (int k = 0; k < 3; k++)
+                qo[k] = (int16_t)(qa[k] + (int)floorf((qb[k] - qa[k]) * t + 0.5f));
+        } else {
+            pa = (const float *)(a->data + inst->offPos); pb = (const float *)(b->data + inst->offPos);
+            po = (float *)(out->data + inst->offPos);
+            for (int k = 0; k < 3; k++)
+                po[k] = pa[k] + (pb[k] - pa[k]) * t;
+        }
     }
     // a triangle clipped against the planes into a fan, written to out as triangles: the vertices written
     int ClipTriangle(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, uint8_t *out) const
@@ -775,8 +1031,28 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
     const RwMatrix *ltm = RwFrameGetLTM(RpAtomicGetFrame(atomic));
     ScePspFMatrix4 world;
     rwPspMatrix(&world, ltm);
+    if (inst->compactPos) {
+        // the centre and the 16-bit positions' scale folded into the world matrix: p = centre + q / 32768 * scale
+        const float *c = inst->posCenter;
+        float scale = inst->posStep * 32768.0f;
+        world.w.x += world.x.x * c[0] + world.y.x * c[1] + world.z.x * c[2];
+        world.w.y += world.x.y * c[0] + world.y.y * c[1] + world.z.y * c[2];
+        world.w.z += world.x.z * c[0] + world.y.z * c[1] + world.z.z * c[2];
+        world.x.x *= scale; world.x.y *= scale; world.x.z *= scale;
+        world.y.x *= scale; world.y.y *= scale; world.y.z *= scale;
+        world.z.x *= scale; world.z.y *= scale; world.z.z *= scale;
+    }
     rwPspFlushState();
     sceGuSetMatrix(GU_MODEL, &world);
+    if (inst->compactUV)
+        rwPspSetUVTransform(inst->uvRange[0] * (32768.0f / 32767.0f), inst->uvRange[1] * (32768.0f / 32767.0f),
+                            inst->uvOffset[0], inst->uvOffset[1]);
+    if (lit && inst->offNormal == NONE) {
+        // no normals: the ambient only, as on PC where a missing normal is zero and the directional lights add nothing
+        for (int i = 0; i < numGeLights; i++)
+            sceGuDisable(GU_LIGHT0 + i);
+        numGeLights = 0;
+    }
     bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
     bool clip = !inst->skinned && NeedsClipping(atomic);
     for (int m = 0; m < inst->numMeshes; m++) {
@@ -816,6 +1092,8 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
             rwPspTriangles += mesh.primitive == GU_TRIANGLES ? mesh.numIndices / 3 : mesh.numIndices - 2;
         }
     }
+    if (inst->compactUV)
+        rwPspSetUVTransform(1.0f, 1.0f, 0.0f, 0.0f);
 }
 
 // The environment map over a mesh (matfx's, the cars' shine): a second pass of the mesh with the GE's texture

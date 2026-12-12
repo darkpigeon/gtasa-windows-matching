@@ -26,6 +26,9 @@
 #include "../Core/Sector.h"
 #include "../Core/SurfaceTable.h"
 #include "../Core/Timer.h"
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Core/World.h"
 #include "../Core/player.h"
 #include "../Maths/Maths.h"
@@ -490,8 +493,52 @@ void CPopulation::ManageAllPopulation()
     }
 }
 
+#ifdef PLATFORM_PSP
+// ---- the PSP's dead body limit (reVC-psp's dca3-optimizations, 3b64a52, d955da4) ----
+//
+// A dead ped stays a skinned, animated model (and its memory) until it fades out after POP_DEAD_PED_FADE_TIME; a gang
+// war or a shoot-out leaves dozens. Past dead_body_limit (psp_settings.txt) the ones beyond it go: one off-screen is
+// removed at once, else the longest dead fades out (the game's own fade). Only random peds (CanBeDeleted: never a
+// mission's), not in or attached to a vehicle.
+static void PspLimitDeadBodies()
+{
+    int32 limit = pspTune.deadBodyLimit;
+    if (limit <= 0)
+        return;
+    CPedPool &pool = CPools::GetPedPool();
+    for (;;)
+    {
+        int32 count = 0;
+        CPed *pOffscreen = NULL, *pOldest = NULL;
+        for (int32 i = pool.GetSize() - 1; i >= 0; i--)
+        {
+            CPed *pPed = pool.GetSlot(i);
+            if (!pPed || pPed->IsPlayer() || pPed->GetPedState() != PED_DEAD || pPed->m_nPedFlags.bFadeOut ||
+                pPed->m_nPedFlags.bInVehicle || pPed->m_pAttachToEntity || !pPed->CanBeDeleted())
+                continue;
+            count++;
+            if (!pPed->GetIsOnScreen() && (!pOffscreen || pPed->m_nTimeOfDeath < pOffscreen->m_nTimeOfDeath))
+                pOffscreen = pPed;
+            if (!pOldest || pPed->m_nTimeOfDeath < pOldest->m_nTimeOfDeath)
+                pOldest = pPed;
+        }
+        if (count <= limit)
+            return;
+        if (pOffscreen)
+            CPopulation::RemovePed(pOffscreen);
+        else
+        {
+            pOldest->m_nPedFlags.bFadeOut = true;
+        }
+    }
+}
+#endif
+
 void CPopulation::ManagePopulation()
 {
+#ifdef PLATFORM_PSP
+    PspLimitDeadBodies();
+#endif
     CVector vecCentre;
     CVector vecTargetObject, vecResetDist;
     CVector vecTargetPed;

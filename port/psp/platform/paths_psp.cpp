@@ -3,6 +3,13 @@
 // holds what the PC game keeps in "My Documents\GTA San Andreas User Files" (the saves, gta_sa.set, settings.ini,
 // psp_settings.txt and the log), is "User Files" in the game's folder: the Memory Stick's FAT has no per-user home.
 //
+// Started from an ISO or CSO (the converter's disc image), argv[0] is disc0:/PSP_GAME/SYSDIR/EBOOT.BIN: the data is
+// read from disc0:/PSP_GAME/USRDIR, and the user folder is a save folder of the game's own, PSP/SAVEDATA/GTSA00001SYS
+// on the Memory Stick (or a PSP Go's ef0:), which the savedata utility makes the first time (a PARAM.SFO and the
+// disc's icon: the XMB lists it in Saved Data as "Settings and saves"). The disc's file system gets the paths as the
+// converter writes them, upper case with slashes (from reVC-psp's dca3-optimizations, 426d1e0): sceIoOpen,
+// sceIoGetstat, sceIoDopen and sceIoChdir are wrapped (--wrap in CMakeLists.txt).
+//
 // The game keeps its paths in fixed buffers (CFileMgr's root and current folder are 128 bytes, a save's name 100):
 // the game's folder is given to it as the working directory's path, which on the PSP is short.
 #include "platform.h"
@@ -15,6 +22,10 @@
 #include <unistd.h>
 
 #include <string>
+
+#include <pspiofilemgr.h>
+#include <psputility.h>
+#include <pspdisplay.h>
 
 #undef chdir
 #undef mkdir
@@ -34,13 +45,163 @@ std::string FolderOf(const char *path)
     return text.substr(0, slash);
 }
 
+bool onDisc;
+
+bool IsDiscPath(const char *path)
+{
+    return strncmp(path, "disc0:", 6) == 0 || strncmp(path, "umd0:", 5) == 0;
+}
+
+// the savedata utility, run to the end without a screen (AUTOSAVE mode)
+int RunSavedata(SceUtilitySavedataParam *p)
+{
+    int r = sceUtilitySavedataInitStart(p);
+    if (r < 0)
+        return r;
+    bool shutdown = false;
+    for (int i = 0; i < 60 * 30; i++) {
+        int status = sceUtilitySavedataGetStatus();
+        if (status == PSP_UTILITY_DIALOG_VISIBLE)
+            sceUtilitySavedataUpdate(1);
+        else if (status == PSP_UTILITY_DIALOG_QUIT) {
+            if (!shutdown) {
+                sceUtilitySavedataShutdownStart();
+                shutdown = true;
+            }
+        } else if (status == PSP_UTILITY_DIALOG_NONE && shutdown)
+            break;
+        else if (status < 0)
+            return status;
+        sceDisplayWaitVblankStart();
+    }
+    return p->base.result;
+}
+
+#define SYS_SAVE_GAMENAME "GTSA00001"
+
+// the ISO's user folder (made the first time); empty when there's no Memory Stick to make it on
+std::string SysSaveFolder()
+{
+    static const char *const devices[] = {"ms0:", "ef0:"};
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < 2; i++) {
+            std::string path = std::string(devices[i]) + "/PSP/SAVEDATA/" SYS_SAVE_GAMENAME "SYS";
+            SceIoStat st;
+            if (sceIoGetstat(path.c_str(), &st) >= 0 && FIO_S_ISDIR(st.st_mode))
+                return path;
+        }
+        if (pass == 1)
+            break;
+        static SceUtilitySavedataParam p;
+        static char text[256] __attribute__((aligned(64)));
+        static char icon[64 * 1024] __attribute__((aligned(64)));
+        memset(&p, 0, sizeof(p));
+        p.base.size = sizeof(p);
+        sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &p.base.language);
+        sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_UNKNOWN, &p.base.buttonSwap);
+        p.base.graphicsThread = 0x11;
+        p.base.accessThread = 0x13;
+        p.base.fontThread = 0x12;
+        p.base.soundThread = 0x10;
+        p.mode = PSP_UTILITY_SAVEDATA_AUTOSAVE;
+        p.overwrite = 1;
+        p.secureVersion = 1;  // (plain files: the game reads and writes them itself)
+        strcpy(p.gameName, SYS_SAVE_GAMENAME);
+        strcpy(p.saveName, "SYS");
+        strcpy(p.fileName, "README.TXT");
+        int len = snprintf(text, sizeof(text),
+                           "GTA San Andreas started from an ISO or CSO keeps its saves, settings,\r\n"
+                           "psp_settings.txt and gta_sa_log.txt in this folder.\r\n");
+        p.dataBuf = text;
+        p.dataBufSize = len;
+        p.dataSize = len;
+        strcpy(p.sfoParam.title, "GTA San Andreas");
+        strcpy(p.sfoParam.savedataTitle, "Settings and saves");
+        snprintf(p.sfoParam.detail, sizeof(p.sfoParam.detail),
+                 "The saves, settings and log of GTA San Andreas started from an ISO or CSO.");
+        p.sfoParam.parentalLevel = 1;
+        FILE *f = fopen("disc0:/PSP_GAME/ICON0.PNG", "rb");
+        if (f) {
+            size_t n = fread(icon, 1, sizeof(icon), f);
+            fclose(f);
+            if (n > 0 && n < sizeof(icon)) {
+                p.icon0FileData.buf = icon;
+                p.icon0FileData.bufSize = n;
+                p.icon0FileData.size = n;
+            }
+        }
+        RunSavedata(&p);
+    }
+    return std::string();
+}
+
 }  // namespace
+
+// the disc's file system: the converter's names (upper case, slashes)
+static std::string DiscPath(const char *path)
+{
+    std::string out(path);
+    size_t start = out.find(':') + 1;
+    for (size_t i = start; i < out.size(); i++) {
+        char c = out[i];
+        out[i] = c == '\\' ? '/' : (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+    }
+    return out;
+}
+
+extern "C" {
+SceUID __real_sceIoOpen(const char *file, int flags, SceMode mode);
+int __real_sceIoGetstat(const char *file, SceIoStat *stat);
+SceUID __real_sceIoDopen(const char *dirname);
+int __real_sceIoChdir(const char *path);
+
+SceUID __wrap_sceIoOpen(const char *file, int flags, SceMode mode)
+{
+    if (onDisc && file && IsDiscPath(file))
+        return __real_sceIoOpen(DiscPath(file).c_str(), flags, mode);
+    return __real_sceIoOpen(file, flags, mode);
+}
+int __wrap_sceIoGetstat(const char *file, SceIoStat *stat)
+{
+    if (onDisc && file && IsDiscPath(file))
+        return __real_sceIoGetstat(DiscPath(file).c_str(), stat);
+    return __real_sceIoGetstat(file, stat);
+}
+SceUID __wrap_sceIoDopen(const char *dirname)
+{
+    if (onDisc && dirname && IsDiscPath(dirname))
+        return __real_sceIoDopen(DiscPath(dirname).c_str());
+    return __real_sceIoDopen(dirname);
+}
+int __wrap_sceIoChdir(const char *path)
+{
+    if (onDisc && path && IsDiscPath(path))
+        return __real_sceIoChdir(DiscPath(path).c_str());
+    return __real_sceIoChdir(path);
+}
+}
+
+bool PortStartedFromDisc() { return onDisc; }
 
 // From main: argv[0] is the EBOOT's path ("ms0:/PSP/GAME/GTASA/EBOOT.PBP"); the game works relative to its folder
 bool PortSelectDataDirectory(int *argc, char **argv)
 {
     if (*argc > 0 && argv[0])
         gameFolder = FolderOf(argv[0]);
+    if (*argc > 0 && argv[0] && IsDiscPath(argv[0])) {
+        onDisc = true;
+        gameFolder = "disc0:/PSP_GAME/USRDIR";
+        chdir(gameFolder.c_str());
+        userFolder = SysSaveFolder();
+        if (userFolder.empty()) {
+            // (no Memory Stick: nothing is kept)
+            userFolder = "ms0:/PSP/SAVEDATA/" SYS_SAVE_GAMENAME "SYS";
+            mkdir("ms0:/PSP", 0777);
+            mkdir("ms0:/PSP/SAVEDATA", 0777);
+            mkdir(userFolder.c_str(), 0777);
+        }
+        return true;
+    }
     if (gameFolder.empty()) {
         char cwd[256];
         if (getcwd(cwd, sizeof(cwd)))

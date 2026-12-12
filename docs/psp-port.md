@@ -31,9 +31,9 @@ It's built with the pspdev toolchain ([psptoolchain-allegrex](https://github.com
 - A PSP-2000, PSP-3000, PSP Go or PSP Street (E1000) that runs homebrew (custom firmware), for `build/psp/EBOOT.PBP`.
 - A PSP-1000 (32 MB) for `build/psp-lite/EBOOT.PBP`: shorter draw distance, fewer people and cars, 20 fps, smaller
   caches. It's tighter than the bigger models' by far: the game's code and fixed data alone are about 11 MB.
-- Your GTA San Andreas PC 1.0 folder, Python 3.8+ with `numpy` and `Pillow`, and `ffmpeg` (for the streams).
-- About 1.5 GB free on the Memory Stick with the streams, about 700 MB without (`--no-audio`, the game then has sound
-  effects only).
+- Your GTA San Andreas PC 1.0 folder, and the converter (`port/psp/tools/pspconv`, below).
+- About 1.6 GB free on the Memory Stick with all the sound, about 700 MB with silent radio. An ISO is the same size, a
+  CSO a little smaller.
 
 ## Building
 
@@ -46,27 +46,69 @@ cmake --build build/psp -j2                     # build/psp/EBOOT.PBP
 
 cmake -S port/psp -B build/psp-lite -DCMAKE_TOOLCHAIN_FILE=$PSPDEV/psp/share/pspdev.cmake -DGTASA_PSP_LITE=ON
 cmake --build build/psp-lite -j2                # build/psp-lite/EBOOT.PBP (PSP-1000)
+
+# the converter (any computer; on Windows also SAPSPConverter.exe, the window)
+cmake -S port/psp/tools/pspconv -B build/pspconv && cmake --build build/pspconv -j4
+# ...or the Windows programs from Linux, with MinGW-w64:
+cmake -S port/psp/tools/pspconv -B build/pspconv-win -DCMAKE_TOOLCHAIN_FILE=port/psp/tools/pspconv/mingw-w64.cmake
+cmake --build build/pspconv-win -j4
 ```
 
-## Putting the game on the Memory Stick
+Put the converter's programs in one folder with `EBOOT.PBP` (`build/psp`'s), `EBOOT-PSP1000.PBP` (`build/psp-lite`'s,
+renamed) and `port/psp/assets` as `assets`: the converter finds them there.
 
-1. Copy your PC game folder somewhere (`C:\SA-PSP`); everything below is done on the copy. Put
-   `port/psp/assets/models/padbtns.txd` (sa_modern's pad glyphs) in its `models` folder, so that the converter makes
-   it the PSP's too: the prompts then show the PSP's buttons.
-2. Convert it:
-   ```sh
-   python3 port/psp/tools/pspconv_sa.py C:\SA-PSP C:\SA-PSP-out
-   ```
-   Options: `--world 64|128|256` (the models' textures' largest side, 128 by default), `--low` (16 colours for the
-   models' textures: half their memory; recommended for the PSP-1000), `--no-mips`, `--no-audio`, `--bitrate 64|96|128`.
-   It writes `models\*.img` with every texture dictionary converted, the loose ones (`models\*.txd`,
-   `models\generic\*.txd`, `txd\*.txd`), and `audio\streams\*` with `audio\CONFIG\TRAKLKUP.DAT`, each track an MP3.
-3. Make a folder in `PSP/GAME/` (`PSP/GAME/GTASA/`), put `EBOOT.PBP` in it, then copy from the PC copy: `anim`,
-   `audio`, `data`, `models`, `text`; then copy `C:\SA-PSP-out`'s folders over them, saying yes to overwrite. With `--no-audio`, leave
-   `audio\streams` out to save the space: the game then has sound effects only (PC's own Ogg streams also play, on
-   the CPU, slowly).
-4. Start it from the XMB. The first start writes `User Files/psp_settings.txt` and `User Files/gta_sa_log.txt` next to
-   the EBOOT; saves go in `User Files` too.
+## The converter
+
+Repurposed from reVC-psp's (its dca3-optimizations branch, `utils/pspconv`) for SA's files: you point it at your PC
+game folder, it reads it (it never changes it) and makes the game the PSP's, ready to play, as
+
+- **a game folder**: copy it into `PSP/GAME/` on the Memory Stick (`PSP/GAME/GTASA/`, with `EBOOT.PBP` in it) and
+  start it from the XMB; or
+- **an ISO**, or a **CSO** (a compressed ISO): copy it into `ISO/` and start it with a custom firmware that starts
+  ISOs (ARK-4, PRO, ME). The PSP-2000/3000/Go version needs that firmware's extra memory setting for it ("Use Extra
+  Memory" in ARK-4, "Force High Memory Layout" in PRO): without it the game says so and quits.
+
+`SAPSPConverter.exe` (Windows) is a window: browse to the game, choose what to make, the PSP model, the textures and
+the sound, press Convert. `pspconv` is the same from the command line (Windows, Linux, macOS):
+
+```sh
+pspconv "C:\Games\GTA San Andreas" D:\GTASA            # a game folder, for a PSP-2000/3000/Go/Street
+pspconv "C:\Games\GTA San Andreas" D:\sanandreas.cso lite   # a CSO for a PSP-1000
+```
+
+Options: `lite` (the PSP-1000: its EBOOT, 64-pixel textures with 16 colours, 64 kbit/s radio), `--textures 64|128|256`
+(the models' textures' largest side), `--ui 128|256|512` (the fonts', HUD's, menus' and loading screens'),
+`--colours 16|256`, `--no-mips`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
+1.5 GB smaller), `--bitrate 64|96|128`, `--threads N`, `--eboot <file>`, `--assets <folder>|none`, `--iso`, `--cso`.
+
+What it does:
+
+- copies what the game reads (`anim`, `audio`, `data`, `models`, `text`, `stream.ini`; not the exe, DLLs, movies or
+  mods);
+- **textures**: every texture dictionary in `models\*.img` (and `anim\*.img`) and every loose one (fonts, HUD,
+  menus, loading screens, `models\generic`): each PC texture (DXT, 8888, 565, 1555, 4444, palettes; D3D9 or D3D8) is
+  decoded, shrunk to a power of two each side no bigger than the size chosen (the area average, weighted by alpha),
+  quantised to 256 or 16 colours (median cut, then k-means; 16 whenever a texture has no more), given smaller levels
+  and swizzled the way the GE reads it fastest. Textures whose alpha is only 0 or 255 stay so and are marked cutouts
+  (below). The radar's tiles keep 128 pixels and the weapons' HUD icons (`*icon`) at least 128;
+- **sound effects**: the packs in `audio\SFX` (16-bit PCM, speech included) become 4-bit ADPCM, a quarter of the
+  size, and `BANKLKUP.DAT` and `BANKSLOT.DAT` are made to match: the game's sound memory is a quarter of PC's
+  (`audio\CONFIG\SFXADPCM.DAT` tells the game);
+- **streams** (the radio, the cutscenes' music, mission streams): every Ogg Vorbis track decoded (stb_vorbis) and
+  encoded as an MP3 (shine; CBR, 44.1 kHz stereo, no Xing frame) for the Media Engine, the packs rewritten with PC's
+  headers and XOR, `TRAKLKUP.DAT` made to match. This is the long part: every core of the computer is used;
+- adds the port's own files (`assets`: the PSP buttons' pictures) and the EBOOT;
+- for an ISO or CSO, lays the disc out as a UMD game (`UMD_DATA.BIN`, `PSP_GAME/PARAM.SFO` with the EBOOT's title
+  and memory setting, its icon and picture, `PSP_GAME/SYSDIR/EBOOT.BIN`, the game in `PSP_GAME/USRDIR` in upper
+  case) and writes it, compressed block by block for a CSO.
+
+`port/psp/tools/pspconv/thirdparty`: shine (LGPL 2, its `COPYING`) and stb_vorbis (public domain).
+
+## Running it
+
+From the Memory Stick: `User Files/` next to the EBOOT gets `psp_settings.txt`, `gta_sa_log.txt`, the saves and the
+menu settings at the first start. From an ISO or CSO: those go in `PSP/SAVEDATA/GTSA00001SYS` (the savedata utility
+makes it the first time; "Settings and saves" in Saved Data).
 
 ## Controls
 
@@ -88,18 +130,21 @@ Stories:
 | Cross, Circle, Square, Triangle, Start, Select | as on the PS2 pad |
 
 In the menus the pad is plain (L is L1). The prompts show PlayStation buttons with sa_modern's pad glyphs
-(`port/psp/assets/models/padbtns.txd`, converted with the rest, step 1 of the Memory Stick's steps above; without it they show PC's names).
+(`port/psp/assets/models/padbtns.txd`, which the converter adds; without it they show PC's names).
 
 ## psp_settings.txt
 
-In `User Files`, written with its help at the first start; restart the game after editing it. The defaults are for a
-steady 30 fps on a PSP-2000/3000 (20 on the PSP-1000):
+In `User Files`, written with its help at the first start (and again, with the values you had, when a new version
+adds keys); restart the game after editing it. The defaults are for a steady 30 fps on a PSP-2000/3000 (20 on the
+PSP-1000):
 
 `draw_distance`, `min_draw_distance` (auto quality's floor), `lod_scale`, `ped_density`, `car_density`, `shadows` (0
 off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `car_reflections`, `heat_haze`,
 `colour_filter`, `near_clip`, `audio`, `music`, `sfx_cache_kb`, `audio_rate` (44100 or 22050), `streaming_kb` (0: what's
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
-(333, or 222 for the battery), `vsync`.
+(333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
+`texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `lod_first`, and `dead_body_limit` (12, the
+PSP-1000's 6; 0 no limit).
 
 ## How it works
 
@@ -121,7 +166,11 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
   `rwpsp_custompipes.cpp` with `pipes/` (PC's building, day/night building and car pipelines).
 - `audio/`: `dsound_psp.cpp` (DirectSound's subset on a mixer feeding `sceAudio`'s SRC channel: PC's audio units run as
   they are), `mp3decoder_psp.cpp` (the streams' MP3 on the Media Engine through `sceMp3`).
-- `tools/pspconv_sa.py`: the converter.
+- `common/sfxadpcm.h`: the ADPCM sound effects' codec, the game's and the converter's.
+- `platform/pspopt.cpp`: the permanent textures moved into VRAM, the ADPCM packs' detection.
+- `tools/pspconv/`: the converter (`conv.cpp` the steps, `txdconv.cpp` the textures, `audioconv.cpp` the sound,
+  `imgarchive.cpp` the IMG archives, `isowrite.cpp` and `deflate.cpp` the ISO and CSO, `fsutil.cpp` the files;
+  `pspconv.cpp` the command line, `gui.cpp` the window).
 
 ### reVC-psp's ideas used here
 
@@ -147,6 +196,47 @@ Not taken (yet): its baked display lists (models' commands recorded and replayed
 (its clipping alone is used), its half-rate HUD (the setting is there; the HUD isn't replayed yet), the XMB save
 dialog, the crash catcher PRX, the cheat menu.
 
+### From reVC-psp's dca3-optimizations branch (and dca3)
+
+[darkpigeon/reVC-psp's dca3-optimizations branch](https://github.com/darkpigeon/reVC-psp/tree/dca3-optimizations)
+brought optimisations from [dca3](https://github.com/Bruceleeto/dca3-game) (GTA III and VC on the Dreamcast, another
+small-memory machine) to the PSP. Those that fit SA's code:
+
+- **16-bit vertices** (`rwpsp_pipes.cpp`, ChooseCompact; its 8310df8): models without normals (SA's prelit world:
+  buildings, roads, LODs) keep positions as 16-bit steps from their centre (within 64 m) and UVs as 16-bit fractions
+  of their range (within 16): the GE reads them itself, the world matrix and the texture scale turn them back. A
+  textured prelit vertex is 16 bytes instead of 24: a third less memory and GE reading. The clipper decodes and
+  interpolates them.
+- **Cutouts** (`rwpsp_device.cpp`; its 7a03f12): a texture whose alpha is only 0 or 255 (trees, fences, bushes, the
+  converter marks them) drawn with normal blending and no vertex alpha is drawn with the alpha test and no blending:
+  the GE skips reading the frame buffer, and they don't need sorting against each other.
+- **Texture sharing** (`rwpsp_raster.cpp`; its 7e5c04b): identical textures in several dictionaries (hashed, then
+  compared byte for byte) are kept once and counted; a write gives a raster its own copy first. The log says how much
+  it saved.
+- **The permanent textures in VRAM** (`platform/pspopt.cpp`; its a56b272): the fonts', HUD's and particles'
+  dictionaries are moved into the VRAM the frame buffers leave free, once the game has loaded them.
+- **Bone-grouped skinning** (SkinOrderTriangles; its 8c93420): a character's triangles go into the GE's 8-bone
+  batches grouped by the bones they use, not in the file's order: fewer batches and matrix uploads.
+- **The memory guard lets LOD models go first** (`CStreaming::PspRemoveLeastUsedLod`; its 2212772).
+- **Crowd mode** (`Entity.cpp`, `AnimBlendUpdate.cpp`, `AnimBlendNode.cpp`; its 73bf788, 21ace34, 01b8b49,
+  5cbbdab): far or crowded peds are posed every 2nd or 4th frame (with more than 16 peds every 2nd within 10 m, every
+  4th beyond; otherwise every 2nd past 30 m and every 4th past 60 m, spread by their random seed). On the frames
+  between, their animations' clocks and keyframes advance and the root's movement is extracted as always; the last
+  pose's bone matrices are moved with the ped, so bone positions (weapons in hands, heads) stay right. Never the
+  player or a ped that is looking or aiming.
+- **A dead body limit** (`Population.cpp`; its 3b64a52, d955da4): past `dead_body_limit`, an off-screen body is
+  removed, else the longest dead fades out.
+- **4-bit ADPCM sound effects** (`port/psp/common/sfxadpcm.h`, `AEPCBankLoader.cpp`, `AEStaticChannel_PC.cpp`; its
+  d7460e3, c6de0b9, 20a688e): the converter's packs; the banks stay compressed in memory and are decoded where SA
+  copies a sound into a channel's buffer (any sample is one 128-sample block away).
+- **Running from an ISO or CSO** (`paths_psp.cpp`; its 426d1e0): the data from `disc0:/PSP_GAME/USRDIR` (the paths
+  upper-cased for the disc's file system: `sceIoOpen`, `sceIoGetstat`, `sceIoDopen` and `sceIoChdir` wrapped), the
+  user files in a save folder of the game's own; the converter's ISO and CSO writer.
+
+Not taken: its pre-instanced models and pre-compressed animations and collision (VC's formats; SA's PC animations and
+collision are compressed already, and SA's models are instanced at the first draw), the source geometry freed after
+instancing (SA's day/night prelighting and breakable objects read it), main.scm's crowd patches (VC's missions).
+
 ## What's left
 
 Nothing has run yet; the first runs on a PSP (or PPSSPP) will tell. What's known:
@@ -154,8 +244,7 @@ Nothing has run yet; the first runs on a PSP (or PPSSPP) will tell. What's known
 - **Render state details to check on hardware**: the cull winding (RenderWare's front faces are clockwise; the GE is
   set to match), the directional lights' direction, the fog's range, the Im2D depth.
 - **Memory**: SA's PC data is far bigger than VC's. The converted textures and the streaming budget are the levers;
-  `gta_sa_log.txt` logs the heap at the start and in play. The sound effect banks (`audio\SFX`) are PC's 16-bit PCM,
-  as large as on PC: halving their rate in the converter would save several MB.
+  `gta_sa_log.txt` logs the heap at the start and in play.
 - **Speed**: SA's world is denser than VC's; auto quality brings the draw distance and detail down, but a lower
   default may be needed.
 - Not done: matfx's environment maps on the world's objects (the base pass is drawn), the cars' specular light, the

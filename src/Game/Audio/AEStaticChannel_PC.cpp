@@ -3,6 +3,19 @@
 #include "../Core/Timer.h"
 #include <string.h>
 
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#include "../../../port/psp/common/sfxadpcm.h"
+// a sound's bytes into a channel's buffer: decoded from the converter's ADPCM packs (port/psp/common/sfxadpcm.h)
+static void PspSfxCopy(void *pDst, const void *pAudio, UInt32 offset, UInt32 numBytes)
+{
+    if (pspSfxAdpcm())
+        SfxaRead((int16_t *)pDst, (const uint8_t *)pAudio, offset, numBytes);
+    else
+        memcpy(pDst, (const char *)pAudio + offset, numBytes);
+}
+#endif
+
 // The numbers left bare in this file (#4452): the 16-bit samples (a loop start's samples * 16 >> 3 in bytes), a
 // looped buffer's 24000-byte least size, the silent -100 dB and DirectSound's hundredths of a dB (* 100)
 
@@ -132,7 +145,11 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
 
     if (!m_dwLoopStart)
     {
+#ifdef PLATFORM_PSP
+        PspSfxCopy(pAudioPtr, m_pAudioData, 0, numBytes);
+#else
         memcpy(pAudioPtr, m_pAudioData, numBytes);
+#endif
         if (numBytes < m_dwBufSize)
             memset((void *)((u_native)pAudioPtr + numBytes), 0, m_dwBufSize - numBytes);
         m_bNeedData = false;
@@ -141,14 +158,22 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
     {
         offset = m_dwTotalBufferBytes - m_dwLoopStart;
 
+#ifdef PLATFORM_PSP
+        PspSfxCopy((void *)((u_native)pAudioPtr + offset), m_pAudioData, 0, m_dwLoopStart);
+#else
         memcpy((void *)((u_native)pAudioPtr + offset), m_pAudioData, m_dwLoopStart);
+#endif
 
         m_preLoopSlots = m_dwLoopStart / m_dwLoopLength + 1;
         m_plOffset = m_dwTotalBufferBytes - m_preLoopSlots * m_dwLoopLength;
 
         for (UInt16 c = 0; c < m_dwLoopSlots - m_preLoopSlots; c++)
+#ifdef PLATFORM_PSP
+            PspSfxCopy((void *)((u_native)pAudioPtr + c * m_dwLoopLength), m_pAudioData, m_dwLoopStart, m_dwLoopLength);
+#else
             memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength), (void *)((u_native)m_pAudioData + m_dwLoopStart),
                    m_dwLoopLength);
+#endif
 
         m_dwPreLoopTime = ConvertFromBytesToMS(m_dwLoopStart);
         m_bNeedData = true;
@@ -241,8 +266,13 @@ void CAEStaticChannel::Service()
                 m_pDirectSoundBuffer->Lock(m_plOffset, m_dwLoopLength, &pAudioPtr, &dwAudioBytes, NULL, NULL, 0);
 
                 for (int c = 0; c < m_preLoopSlots; c++)
+#ifdef PLATFORM_PSP
+                    PspSfxCopy((void *)((u_native)pAudioPtr + c * m_dwLoopLength), m_pAudioData, m_dwLoopStart,
+                               m_dwLoopLength);
+#else
                     memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
                            (void *)((u_native)m_pAudioData + m_dwLoopStart), m_dwLoopLength);
+#endif
 
                 m_pDirectSoundBuffer->Unlock(pAudioPtr, dwAudioBytes, NULL, 0);
                 m_bNeedData = false;

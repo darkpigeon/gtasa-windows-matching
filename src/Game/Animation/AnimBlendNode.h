@@ -37,6 +37,10 @@ public:
     void GetEndTranslationCompressed(CVector &translation, float partialScale);
     void GetCurrentTranslationCompressed(CVector &translation, float partialScale);
     bool SetupKeyFrameCompressed();
+#ifdef PLATFORM_PSP
+    // the PSP's crowd mode: the clock and keyframes advanced, nothing interpolated (AnimBlendUpdate.cpp)
+    void PspAdvanceOnly(bool compressed);
+#endif
 
 private:
     bool NextKeyFrame();

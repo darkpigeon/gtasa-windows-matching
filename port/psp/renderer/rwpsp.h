@@ -51,7 +51,9 @@ struct RwPspRaster
     uint8_t vram;        // in VRAM: a camera texture, or the frame buffer (a camera raster's)
     uint8_t lockedLevel;
     uint8_t lockedWrite;
+    uint8_t cutout;      // its alpha only 0 or 255 (trees, fences, bushes): drawn with the alpha test, no blending
     uint8_t *lockBuffer;  // a lock's pixels in D3D9's layout (B, G, R, A), which the game's code writes
+    struct RwPspSharedTexture *share;  // its levels and palette shared with identical textures of other TXDs
 };
 
 extern RwInt32 rwPspRasterOffset;
@@ -152,6 +154,14 @@ void rwPspForgetRaster(RwRaster *raster);
 void *rwPspVramAlloc(unsigned int size);
 void rwPspVramFree(void *p);
 unsigned int rwPspVramFreeBytes();
+// a texture's levels moved into free VRAM (the fonts, HUD and particles, loaded the whole time): false when it
+// doesn't fit (keeping reserveBytes free for camera textures) or other rasters share them
+bool rwPspRasterToVram(RwRaster *raster, unsigned int reserveBytes);
+// texture sharing's counts, for the log: textures read, shared, bytes saved
+extern unsigned int rwPspShareStats[3];
+// the texture coordinates' scale and offset of the next draws, on top of the raster's own (a model with 16-bit UVs:
+// rwpsp_pipes.cpp); (1, 1, 0, 0) for none
+void rwPspSetUVTransform(float scaleU, float scaleV, float offsetU, float offsetV);
 // the frame buffers (draw and display) and the depth buffer, in VRAM (relative pointers, as sceGuDrawBuffer takes)
 extern void *rwPspDrawBuffer, *rwPspDisplayBuffer, *rwPspDepthBuffer;
 
@@ -189,6 +199,12 @@ struct RwPspBatch
 
 struct RwPspInstance
 {
+    // compact formats (16-bit positions relative to the model's centre, 16-bit UVs relative to their range): the
+    // GE reads them as fractions (q / 32768) and the world matrix and texture scale turn them back
+    bool compactPos, compactUV;
+    float posStep;        // model units a step of a 16-bit position
+    float posCenter[3];
+    float uvOffset[2], uvRange[2];
     RwResEntry *resEntry;
     uint8_t *vertices;
     uint16_t *indices;

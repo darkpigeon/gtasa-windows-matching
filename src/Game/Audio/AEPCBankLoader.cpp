@@ -6,6 +6,10 @@
 // AEBankLoader.cpp and AEMP3BankLoader.cpp, so all those functions are here, in the original's order (#3751,
 // docs/symptoms/2026-11-22-0700-*). The class names are Android's, as PC's aren't known: the PC units have no code, and
 // the exe names no loader class.
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#include "../../../port/psp/common/sfxadpcm.h"
+#endif
 #include <string.h>
 
 #include "AEMP3BankLoader.h"
@@ -334,6 +338,13 @@ void *CAEMP3BankLoader::GetSoundBuffer(UInt16 SoundID, Int16 BankSlotID, UInt32 
 
     *pFrequency = m_pBankSlotData[BankSlotID].Sounds[SoundID].Frequency;
 
+#ifdef PLATFORM_PSP
+    // the converter's ADPCM packs: the channels get the sound's PCM size and decode it (AEStaticChannel_PC.cpp)
+    if (pspSfxAdpcm())
+        *pNumBytes = SfxaPcmBytes((const uint8_t *)(m_pBankSlotData[BankSlotID].Sounds[SoundID].BankOffset +
+                                                    m_pBankSlotData[BankSlotID].SRAMAddress + field_1c),
+                                  *pNumBytes);
+#endif
     return m_pBankSlotData[BankSlotID].Sounds[SoundID].BankOffset + m_pBankSlotData[BankSlotID].SRAMAddress + field_1c;
 }
 
@@ -496,6 +507,13 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings, In
                             SoundBytes = m_pBankLookupData[Bank].NumBytes - m_pBankSlotData[curBankSlot].Sounds[curSound].BankOffset;
                         else
                             SoundBytes = m_pBankSlotData[curBankSlot].Sounds[curSound + 1].BankOffset - m_pBankSlotData[curBankSlot].Sounds[curSound].BankOffset;
+#ifdef PLATFORM_PSP
+                        if (pspSfxAdpcm())
+                            SoundBytes = SfxaPcmBytes(
+                                (const uint8_t *)(field_1c + m_pBankSlotData[curBankSlot].SRAMAddress +
+                                                  m_pBankSlotData[curBankSlot].Sounds[curSound].BankOffset),
+                                SoundBytes);
+#endif
                         Int16 SoundLength = CAEAudioUtility::ConvertFromBytesToMS(SoundBytes,
                             m_pBankSlotData[curBankSlot].Sounds[curSound].Frequency, 1);
                         Int16 LoopStartTime;

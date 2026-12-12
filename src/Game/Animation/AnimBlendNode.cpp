@@ -25,6 +25,24 @@ bool CAnimBlendNode::UpdateTime()
     return false;
 }
 
+#ifdef PLATFORM_PSP
+void CAnimBlendNode::PspAdvanceOnly(bool compressed)
+{
+    if (m_pAssociation->IsFlagSet(ABA_FLAG_ISPLAYING))
+    {
+        m_fTimeRemaining -= m_pAssociation->GetTimeStep();
+        // (with the deltas: the next full Update interpolates between these keyframes without working them out)
+        if (m_fTimeRemaining <= 0.0f)
+        {
+            if (compressed)
+                NextKeyFrameCompressed();
+            else
+                NextKeyFrame();
+        }
+    }
+}
+#endif
+
 bool CAnimBlendNode::NextKeyFrameNoCalc()
 {
     int32 numKeys = m_pSequence->GetNumKeyFrames();

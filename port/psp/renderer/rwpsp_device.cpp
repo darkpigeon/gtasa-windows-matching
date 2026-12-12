@@ -387,10 +387,11 @@ void rwPspFlushState()
     // the texture
     RwRaster *raster = s.textureRaster;
     Toggle(GU_TEXTURE_2D, ge.texture, raster != NULL);
-    bool textureAlpha = false;
+    bool textureAlpha = false, cutout = false;
     if (raster) {
         RwPspRaster *ext = RWPSPRASTER(raster->parent ? raster->parent : raster);
         textureAlpha = ext->hasAlpha != 0;
+        cutout = ext->cutout != 0;
         if (ge.raster != raster) {
             rwPspBindRaster(raster);
             ge.raster = raster;
@@ -415,8 +416,14 @@ void rwPspFlushState()
     }
 
     // blending: D3D9's driver blends when the vertices or the texture have alpha (its own rule), and the game's
-    // blending modes are its src and dest blend
-    bool blend = s.vertexAlpha || textureAlpha;
+    // blending modes are its src and dest blend.
+    // A cutout (from dca3's punch-through list by way of reVC-psp, 7a03f12): a texture whose alpha is only 0 or 255,
+    // drawn with ordinary alpha blending and no vertex or material alpha (no fading), is drawn with the alpha test
+    // alone, no blending: the GE skips reading the frame buffer, and trees, fences and bushes no longer need sorting
+    // against each other. cutouts 0 in psp_settings.txt turns it off.
+    bool asCutout = textureAlpha && cutout && pspTune.cutouts && !s.vertexAlpha && s.srcBlend == rwBLENDSRCALPHA &&
+                    s.destBlend == rwBLENDINVSRCALPHA;
+    bool blend = (s.vertexAlpha || textureAlpha) && !asCutout;
     Toggle(GU_BLEND, ge.blend, blend);
     if (blend) {
         unsigned int srcFix, dstFix;
@@ -428,8 +435,17 @@ void rwPspFlushState()
             ge.dstBlend = dst | dstFix << 4;
         }
     }
-    // the alpha test: on with blending, as the D3D9 driver has it (the game's alpha ref, 2 by default)
-    Toggle(GU_ALPHA_TEST, ge.alphaTest, blend);
+    if (asCutout) {
+        Toggle(GU_ALPHA_TEST, ge.alphaTest, true);
+        if (ge.alphaFunc != GU_GEQUAL || ge.alphaRef != 128) {
+            sceGuAlphaFunc(GU_GEQUAL, 128, 0xff);
+            ge.alphaFunc = GU_GEQUAL;
+            ge.alphaRef = 128;
+        }
+    } else {
+        // the alpha test: on with blending, as the D3D9 driver has it (the game's alpha ref, 2 by default)
+        Toggle(GU_ALPHA_TEST, ge.alphaTest, blend);
+    }
     if (blend) {
         int func = GeTestFunction(s.alphaFunc);
         if (ge.alphaFunc != func || ge.alphaRef != (int)s.alphaRef) {

@@ -208,8 +208,16 @@ bool AllocateLevels(RwPspRaster *ext, int psm, unsigned int width, unsigned int 
     return true;
 }
 
+void ShareRelease(RwPspRaster *ext);
+
 void FreeLevels(RwPspRaster *ext)
 {
+    if (ext->share) {
+        // shared levels: freed with the last raster that uses them
+        ShareRelease(ext);
+        ext->data = NULL;
+        ext->palette = NULL;
+    }
     // the GE may still be drawing with them: freed once its frame is done
     if (ext->ownsData && ext->data) {
         if (ext->vram)
@@ -437,6 +445,201 @@ void DecodeDxt(const uint8_t *src, uint8_t *rgba, unsigned int width, unsigned i
         }
 }
 
+// ---- identical textures shared between TXDs (from dca3 by way of reVC-psp's dca3-optimizations, 7e5c04b) ----
+//
+// Every texture read from a TXD in the PSP's format is hashed (its layout, palette and levels); when an identical one is
+// loaded already (compared byte for byte), the new raster uses that one's levels and its own copy is freed at once.
+// The rasters sharing them are counted, and the last one frees them. Anything that writes into a raster (a write lock,
+// a palette lock, an image set into it) gets its own copy first (Unshare). SA's TXDs repeat many textures (the same
+// road, wall and vegetation textures in neighbouring areas' dictionaries). texture_sharing 0 turns it off.
+
+}  // namespace
+
+struct RwPspSharedTexture
+{
+    uint32_t hash;
+    uint8_t *data;
+    uint32_t *palette;
+    unsigned int dataSize, paletteBytes;
+    uint8_t psm, numLevels, swizzled;
+    uint16_t width, height;
+    int refs;
+    RwPspSharedTexture *next;
+};
+
+unsigned int rwPspShareStats[3];
+
+namespace {
+
+RwPspSharedTexture *shareTable[256];
+
+uint32_t HashBytes(uint32_t h, const uint8_t *p, unsigned int n)
+{
+    // FNV-1a a word at a time (the levels are 16-byte aligned, sizes multiples of 16)
+    const uint32_t *w = (const uint32_t *)p;
+    unsigned int words = n / 4;
+    for (unsigned int i = 0; i < words; i++)
+        h = (h ^ w[i]) * 16777619u;
+    for (unsigned int i = words * 4; i < n; i++)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+unsigned int PaletteBytes(const RwPspRaster *ext)
+{
+    return ext->palette ? (ext->psm == RWPSP_PSM_T4 ? 16 : 256) * 4 : 0;
+}
+
+// a texture just read: shares an identical one's levels, or is made the one others can share
+void ShareTexture(RwPspRaster *ext)
+{
+    if (!pspTune.shareTextures || !ext->data || ext->vram || ext->share || !ext->ownsData)
+        return;
+    rwPspShareStats[0]++;
+    unsigned int paletteBytes = PaletteBytes(ext);
+    uint32_t h = 2166136261u;
+    uint32_t layout[4] = {ext->psm | (uint32_t)ext->numLevels << 8 | (uint32_t)ext->swizzled << 16, ext->levelWidth[0],
+                          ext->levelHeight[0], ext->dataSize};
+    h = HashBytes(h, (const uint8_t *)layout, sizeof(layout));
+    if (paletteBytes)
+        h = HashBytes(h, (const uint8_t *)ext->palette, paletteBytes);
+    h = HashBytes(h, ext->data, ext->dataSize);
+    RwPspSharedTexture **bucket = &shareTable[h & 255];
+    for (RwPspSharedTexture *e = *bucket; e; e = e->next) {
+        if (e->hash != h || e->dataSize != ext->dataSize || e->psm != ext->psm || e->numLevels != ext->numLevels ||
+            e->swizzled != ext->swizzled || e->width != ext->levelWidth[0] || e->height != ext->levelHeight[0] ||
+            e->paletteBytes != paletteBytes)
+            continue;
+        if (memcmp(e->data, ext->data, ext->dataSize) != 0 ||
+            (paletteBytes && memcmp(e->palette, ext->palette, paletteBytes) != 0))
+            continue;
+        // the same: this raster's copy was never given to the GE, so it goes now
+        rwPspFree16(ext->data);
+        if (ext->palette)
+            rwPspFree16(ext->palette);
+        ext->data = e->data;
+        ext->palette = e->palette;
+        ext->ownsData = 0;
+        ext->share = e;
+        e->refs++;
+        rwPspShareStats[1]++;
+        rwPspShareStats[2] += ext->dataSize + paletteBytes;
+        return;
+    }
+    RwPspSharedTexture *e = (RwPspSharedTexture *)malloc(sizeof(RwPspSharedTexture));
+    if (!e)
+        return;
+    e->hash = h;
+    e->data = ext->data;
+    e->palette = ext->palette;
+    e->dataSize = ext->dataSize;
+    e->paletteBytes = paletteBytes;
+    e->psm = ext->psm;
+    e->numLevels = ext->numLevels;
+    e->swizzled = ext->swizzled;
+    e->width = ext->levelWidth[0];
+    e->height = ext->levelHeight[0];
+    e->refs = 1;
+    e->next = *bucket;
+    *bucket = e;
+    ext->ownsData = 0;
+    ext->share = e;
+}
+
+void ShareUnlink(RwPspSharedTexture *e)
+{
+    for (RwPspSharedTexture **p = &shareTable[e->hash & 255]; *p; p = &(*p)->next)
+        if (*p == e) {
+            *p = e->next;
+            return;
+        }
+}
+
+void ShareRelease(RwPspRaster *ext)
+{
+    RwPspSharedTexture *e = ext->share;
+    ext->share = NULL;
+    if (--e->refs > 0)
+        return;
+    ShareUnlink(e);
+    rwPspDeferFree(e->data);
+    if (e->palette)
+        rwPspDeferFree(e->palette);
+    free(e);
+}
+
+// before a write into a raster's levels or palette: a copy of its own
+bool Unshare(RwRaster *raster, RwPspRaster *ext)
+{
+    RwPspSharedTexture *e = ext->share;
+    if (!e)
+        return true;
+    if (e->refs == 1) {
+        // the only one: it keeps the memory, which no other texture may match from now on
+        ShareUnlink(e);
+        free(e);
+        ext->share = NULL;
+        ext->ownsData = 1;
+        return true;
+    }
+    uint8_t *data = (uint8_t *)rwPspMalloc16(ext->dataSize);
+    uint32_t *palette = e->paletteBytes ? (uint32_t *)rwPspMalloc16(e->paletteBytes) : NULL;
+    if (!data || (e->paletteBytes && !palette)) {
+        rwPspFree16(data);
+        rwPspFree16(palette);
+        return false;
+    }
+    memcpy(data, e->data, ext->dataSize);
+    if (palette)
+        memcpy(palette, e->palette, e->paletteBytes);
+    sceKernelDcacheWritebackRange(data, ext->dataSize);
+    if (palette)
+        sceKernelDcacheWritebackRange(palette, e->paletteBytes);
+    e->refs--;
+    ext->share = NULL;
+    ext->data = data;
+    ext->palette = palette;
+    ext->ownsData = 1;
+    rwPspForgetRaster(raster);  // (the device's texture cache had the shared address)
+    return true;
+}
+
+// alpha only 0 or 255, and some 0: the texture can be drawn as a cutout (alpha test, no blending)
+bool PaletteIsCutout(const uint32_t *palette, int entries)
+{
+    bool any = false;
+    for (int i = 0; i < entries; i++) {
+        unsigned int a = palette[i] >> 24;
+        if (a != 0 && a != 255)
+            return false;
+        any |= a == 0;
+    }
+    return any;
+}
+
+bool RgbaIsCutout(const uint8_t *rgba, unsigned int count)
+{
+    bool any = false;
+    for (unsigned int i = 0; i < count; i++) {
+        unsigned int a = rgba[i * 4 + 3];
+        if (a > 8 && a < 247)
+            return false;
+        any |= a <= 8;
+    }
+    return any;
+}
+
+// ---- the texture coordinates' scale and offset ----
+
+float rasterScale[2] = {1.0f, 1.0f};
+float uvTransform[4] = {1.0f, 1.0f, 0.0f, 0.0f};
+
+void EmitTexScale()
+{
+    sceGuTexScale(rasterScale[0] * uvTransform[0], rasterScale[1] * uvTransform[1]);
+    sceGuTexOffset(rasterScale[0] * uvTransform[2], rasterScale[1] * uvTransform[3]);
+}
+
 }  // namespace
 
 // ---- the raster plugin ----
@@ -617,6 +820,8 @@ RwBool rwPspRasterLock(void *pixelsOut, void *rasterIn, RwInt32 flags)
 
     if (!ext->data)
         return FALSE;
+    if ((flags & rwRASTERLOCKWRITE) && !Unshare(top, ext))
+        return FALSE;
     unsigned int rowBytes;
     uint8_t *rows = LevelRows(ext, level, &rowBytes);
     if (!rows)
@@ -690,8 +895,9 @@ RwBool rwPspRasterUnlock(void *, void *rasterIn, RwInt32)
 RwBool rwPspRasterLockPalette(void *paletteOut, void *rasterIn, RwInt32)
 {
     RwRaster *raster = (RwRaster *)rasterIn;
-    RwPspRaster *ext = RWPSPRASTER(raster->parent ? raster->parent : raster);
-    if (!ext->palette)
+    RwRaster *top = raster->parent ? raster->parent : raster;
+    RwPspRaster *ext = RWPSPRASTER(top);
+    if (!ext->palette || !Unshare(top, ext))
         return FALSE;
     // the GE's CLUT entries are RGBA bytes, as D3D9's PALETTEENTRY
     raster->palette = (RwUInt8 *)ext->palette;
@@ -745,8 +951,9 @@ RwBool rwPspRasterSetImage(void *rasterIn, void *imageIn, RwInt32)
 {
     RwRaster *raster = (RwRaster *)rasterIn;
     RwImage *image = (RwImage *)imageIn;
-    RwPspRaster *ext = RWPSPRASTER(raster->parent ? raster->parent : raster);
-    if (!ext->data || ext->vram)
+    RwRaster *top = raster->parent ? raster->parent : raster;
+    RwPspRaster *ext = RWPSPRASTER(top);
+    if (!ext->data || ext->vram || !Unshare(top, ext))
         return FALSE;
     int width = image->width < raster->width ? image->width : raster->width;
     int height = image->height < raster->height ? image->height : raster->height;
@@ -882,13 +1089,57 @@ void rwPspBindRaster(RwRaster *raster)
         // the frame buffer as a texture
         sceGuTexImage(0, 512, 512, RWPSP_BUFFER_WIDTH,
                       (void *)((uintptr_t)sceGeEdramGetAddr() + (uintptr_t)rwPspDrawBuffer));
-        sceGuTexScale((float)top->width / 512.0f, (float)top->height / 512.0f);
+        rasterScale[0] = (float)top->width / 512.0f;
+        rasterScale[1] = (float)top->height / 512.0f;
+        EmitTexScale();
         return;
     }
     for (int i = 0; i < levels; i++)
         sceGuTexImage(i, ext->levelWidth[i], ext->levelHeight[i], ext->levelBufWidth[i], ext->data + ext->levelOffset[i]);
     // a raster smaller than its power of two (a camera texture, an image's): its UVs reach its own edge
-    sceGuTexScale((float)top->width / ext->levelWidth[0], (float)top->height / ext->levelHeight[0]);
+    rasterScale[0] = (float)top->width / ext->levelWidth[0];
+    rasterScale[1] = (float)top->height / ext->levelHeight[0];
+    EmitTexScale();
+}
+
+void rwPspSetUVTransform(float scaleU, float scaleV, float offsetU, float offsetV)
+{
+    if (uvTransform[0] == scaleU && uvTransform[1] == scaleV && uvTransform[2] == offsetU && uvTransform[3] == offsetV)
+        return;
+    uvTransform[0] = scaleU;
+    uvTransform[1] = scaleV;
+    uvTransform[2] = offsetU;
+    uvTransform[3] = offsetV;
+    EmitTexScale();
+}
+
+// ---- the permanent textures in VRAM (reVC-psp's dca3-optimizations, a56b272) ----
+
+bool rwPspRasterToVram(RwRaster *raster, unsigned int reserveBytes)
+{
+    RwPspRaster *ext = RWPSPRASTER(raster);
+    if (raster->parent || !ext->data || ext->vram || raster->cType != rwRASTERTYPETEXTURE)
+        return false;
+    if (ext->share) {
+        if (ext->share->refs > 1)
+            return false;
+        Unshare(raster, ext);
+    }
+    unsigned int size = (ext->dataSize + 15) & ~15u;
+    if (rwPspVramFreeBytes() < size + reserveBytes)
+        return false;
+    uint8_t *vram = (uint8_t *)rwPspVramAlloc(size);
+    if (!vram)
+        return false;
+    memcpy(vram, ext->data, ext->dataSize);
+    sceKernelDcacheWritebackRange(vram, ext->dataSize);
+    if (ext->ownsData)
+        rwPspDeferFree(ext->data);
+    ext->data = vram;
+    ext->vram = 1;
+    ext->ownsData = 1;
+    rwPspForgetRaster(raster);
+    return true;
 }
 
 // ---- native textures ----
@@ -983,7 +1234,12 @@ RwBool ReadPspTexture(RwStream *stream, RwUInt32 length, RwTexture **out)
     }
     if ((int)left > 0)
         RwStreamSkip(stream, left);
+    // the converter writes has alpha 2 for a texture whose alpha is only 0 or 255; a palette tells it too
+    ext->cutout = header.hasAlpha == 2 ||
+                  (header.hasAlpha && ext->palette && PaletteIsCutout(ext->palette, ext->psm == RWPSP_PSM_T4 ? 16 : 256));
+    ext->hasAlpha = header.hasAlpha != 0;
     sceKernelDcacheWritebackRange(ext->data, ext->dataSize);
+    ShareTexture(ext);
     // the raster's format, as the game asks it (RwRasterGetFormat): the GE's in RenderWare's terms
     RwUInt32 format = header.rasterFormat & (rwRASTERFORMATMIPMAP | rwRASTERFORMATAUTOMIPMAP);
     switch (header.psm) {
@@ -1109,7 +1365,9 @@ RwBool ReadD3D9Texture(RwStream *stream, RwUInt32 length, RwTexture **out)
     image.cpPixels = rgba;
     rwPspRasterSetImage(raster, &image, 0);
     RWPSPRASTER(raster)->hasAlpha = alpha;
+    RWPSPRASTER(raster)->cutout = alpha && RgbaIsCutout(rgba, width * height);
     free(rgba);
+    ShareTexture(RWPSPRASTER(raster));
     *out = MakeTexture(raster, header.filterAddressing, header.name, header.mask);
     return *out != NULL;
 }
@@ -1189,7 +1447,7 @@ RwBool rwPspNativeTextureWrite(void *streamIn, void *textureIn, RwInt32)
     header.psm = ext->psm;
     header.numLevels = ext->numLevels;
     header.swizzled = ext->swizzled;
-    header.hasAlpha = ext->hasAlpha;
+    header.hasAlpha = ext->cutout ? 2 : ext->hasAlpha;
     header.paletteEntries = ext->palette ? (ext->psm == RWPSP_PSM_T4 ? 16 : 256) : 0;
     RwStreamWrite(stream, &header, sizeof(header));
     if (ext->palette)

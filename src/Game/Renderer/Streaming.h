@@ -286,6 +286,10 @@ public:
     static void ProcessEntitiesInSectorList(CPtrList &list, uint32 reqFlag);
     static void InstanceLoadedModelsInSectorList(CPtrList &list);
     static bool RemoveLeastUsedModel(uint32 ignoreFlags);
+#ifdef PLATFORM_PSP
+    // the PSP's memory guard: an unused LOD model (drawn only far away, quick to load again) first
+    static bool PspRemoveLeastUsedLod(uint32 ignoreFlags);
+#endif
     static void DeleteRwObjectsBehindCamera(int32 memory);
     static bool DeleteRwObjectsBehindCameraInSectorList(CPtrList &list, int32 memory);
     static bool DeleteRwObjectsNotInFrustumInSectorList(CPtrList &list, int32 memory);

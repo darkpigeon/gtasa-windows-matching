@@ -63,6 +63,11 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "../ModelInfo/ModelInfo.h"
 #include "../Objects/Object.h"
 #include "../Peds/Ped.h"
+#ifdef PLATFORM_PSP
+#include "../Peds/copped.h"
+#include "Pools.h"
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Peds/PedAttractor.h"
 #include "../Renderer/2DEffect.h"
 #include "../Renderer/glass.h"
@@ -569,12 +574,115 @@ void CEntity::UpdateRwFrame()
         RwFrameUpdateObjects((RwFrame *)rwObjectGetParent(m_pRwObject));
 }
 
+#ifdef PLATFORM_PSP
+// ---- the PSP's crowd mode (reVC-psp's dca3-optimizations, 73bf788, 21ace34, 01b8b49, 5cbbdab) ----
+//
+// Posing a ped's skeleton (every bone's keyframes interpolated and blended across its animations, then the bone
+// matrices) is the biggest part of a ped's frame. A ped far away, or one in a crowd, is posed every 2nd or 4th frame:
+// with more than 16 peds every 2nd within 10 m and every 4th beyond, otherwise every 2nd past 30 m and every 4th past
+// 60 m; the frames are spread over the peds by their random seed. On the frames between, the animations' clocks and
+// keyframe positions advance (RpAnimBlendClumpUpdateAnimations's advance-only path) and the root's movement is
+// extracted as usual, so they walk at the same speed and their next pose is where it should be; the bone matrices of
+// the last pose are moved with the ped (PspCrowdRebase), so the game's bone positions (hands, head, feet) follow it.
+// Never the player, a ped looking at or aiming at something (its IK), a ped off-screen (posed only when seen again),
+// or one whose animations were last updated off-screen. crowd_mode 0 in psp_settings.txt turns it off.
+bool gbPspAnimAdvanceOnly;
+
+namespace {
+const int PSP_CROWD_MAX = 256;
+RwMatrix pspCrowdLtm[PSP_CROWD_MAX];
+uint8 pspCrowdState[PSP_CROWD_MAX];  // 0 none, 1 posed (its LTM kept), 2 this frame advanced only
+int32 pspCrowdHandle[PSP_CROWD_MAX];  // whose (the pool's handle: a slot used again has another)
+uint32 pspCrowdFrame = 0xffffffff;
+int32 pspCrowdPeds;
+
+int32 PspCrowdIndex(CEntity *pEntity)
+{
+    if (!pEntity->GetIsTypePed())
+        return -1;
+    int32 index = CPools::GetPedPool().GetJustIndex_NoFreeAssert((CPed *)pEntity);
+    return index >= 0 && index < PSP_CROWD_MAX ? index : -1;
+}
+
+bool PspCrowdSkip(CEntity *pEntity)
+{
+    if (!pspTune.crowdMode || !pEntity->GetIsTypePed())
+        return false;
+    CPed *pPed = (CPed *)pEntity;
+    if (pPed->IsPlayer() || pPed->m_nPedFlags.bIsLooking || pPed->m_nPedFlags.bIsRestoringLook ||
+        pPed->m_nPedFlags.bIsAimingGun || pPed->m_nPedFlags.bIsRestoringGun)
+        return false;
+    int32 index = PspCrowdIndex(pEntity);
+    if (index < 0 || pspCrowdState[index] == 0 ||
+        pspCrowdHandle[index] != CPools::GetPedPool().GetIndex((CPed *)pEntity))
+        return false;
+    if (pspCrowdFrame != CTimer::m_FrameCounter)
+    {
+        pspCrowdFrame = CTimer::m_FrameCounter;
+        pspCrowdPeds = CPools::GetPedPool().GetNoOfUsedSpaces();
+    }
+    CVector d = pEntity->GetPosition() - TheCamera.GetPosition();
+    float dist2 = d.x * d.x + d.y * d.y + d.z * d.z;
+    uint32 every;
+    if (pspCrowdPeds > 16)
+        every = dist2 > 10.0f * 10.0f ? 4 : 2;
+    else
+        every = dist2 > 60.0f * 60.0f ? 4 : dist2 > 30.0f * 30.0f ? 2 : 1;
+    if (every == 1)
+        return false;
+    return ((CTimer::m_FrameCounter + pEntity->RandomSeed) & (every - 1)) != 0;
+}
+
+// a frame the ped wasn't posed: its last pose's bone matrices (the hierarchy's, in world space) moved by how far its
+// root moved since; one matrix product a bone instead of the pose
+bool PspCrowdRebase(CEntity *pEntity)
+{
+    int32 index = PspCrowdIndex(pEntity);
+    if (index < 0 || pspCrowdState[index] != 2)
+        return false;
+    pspCrowdState[index] = 1;
+    RwMatrix *pLtm = RwFrameGetLTM(RpClumpGetFrame((RpClump *)pEntity->m_pRwObject));
+    RwMatrix inverse, delta, moved;
+    RwMatrixInvert(&inverse, &pspCrowdLtm[index]);
+    RwMatrixMultiply(&delta, &inverse, pLtm);
+    RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)pEntity->m_pRwObject);
+    RwMatrix *pMatrices = RpHAnimHierarchyGetMatrixArray(pHierarchy);
+    for (int32 i = 0; i < pHierarchy->numNodes; i++)
+    {
+        RwMatrixMultiply(&moved, &pMatrices[i], &delta);
+        pMatrices[i] = moved;
+    }
+    pspCrowdLtm[index] = *pLtm;
+    return true;
+}
+
+void PspCrowdPosed(CEntity *pEntity)
+{
+    int32 index = PspCrowdIndex(pEntity);
+    if (index < 0)
+        return;
+    pspCrowdLtm[index] = *RwFrameGetLTM(RpClumpGetFrame((RpClump *)pEntity->m_pRwObject));
+    pspCrowdState[index] = 1;
+    pspCrowdHandle[index] = CPools::GetPedPool().GetIndex((CPed *)pEntity);
+}
+}  // namespace
+#endif
+
 void CEntity::UpdateRpHAnim()
 {
     if (IsClumpSkinned((RpClump *)m_pRwObject))
     {
+#ifdef PLATFORM_PSP
+        if (PspCrowdRebase(this))
+            return;
+#endif
         if (!m_nFlags.bDontUpdateHierarchy)
+        {
             RpHAnimHierarchyUpdateMatrices(GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)m_pRwObject));
+#ifdef PLATFORM_PSP
+            PspCrowdPosed(this);
+#endif
+        }
     }
 }
 
@@ -595,6 +703,18 @@ void CEntity::UpdateAnim()
                 {
                     if (!m_nFlags.bOffscreen)
                         m_nFlags.bOffscreen = !GetIsOnScreen();
+#ifdef PLATFORM_PSP
+                    if (!m_nFlags.bOffscreen && PspCrowdSkip(this))
+                    {
+                        gbPspAnimAdvanceOnly = true;
+                        RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(), true);
+                        // (false when it ran the full update after all: its keyframes were stale)
+                        if (!gbPspAnimAdvanceOnly)
+                            pspCrowdState[PspCrowdIndex(this)] = 2;
+                        gbPspAnimAdvanceOnly = false;
+                        return;
+                    }
+#endif
                     RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(),
                                                      !m_nFlags.bOffscreen);
                 }

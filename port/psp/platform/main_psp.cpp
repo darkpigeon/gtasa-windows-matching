@@ -103,6 +103,7 @@ static void TuneDefaults(PspTune *t)
     t->audioRate = 22050;
     t->streamingKB = 0;
     t->fpsTarget = 20;
+    t->deadBodyLimit = 6;
 #else
     t->drawDistance = 350.0f;
     t->lodScale = 1.0f;
@@ -116,6 +117,7 @@ static void TuneDefaults(PspTune *t)
     t->audioRate = 44100;
     t->streamingKB = 0;
     t->fpsTarget = 30;
+    t->deadBodyLimit = 12;
 #endif
     t->heatHaze = 0;
     t->colourFilter = 1;
@@ -128,48 +130,74 @@ static void TuneDefaults(PspTune *t)
     t->fpsCounter = 0;
     t->cpuMhz = 333;
     t->vsync = 1;
+    t->compactVertices = 1;
+    t->cutouts = 1;
+    t->shareTextures = 1;
+    t->vramTextures = 1;
+    t->skinGrouping = 1;
+    t->crowdMode = 1;
+    t->lodFirst = 1;
 }
 
-static const char tuneHelp[] =
-    "# GTA San Andreas PSP performance settings. Delete this file to get the defaults back.\n"
-    "# Lower values = faster. Restart the game after editing.\n"
-    "# draw_distance: the furthest the world is drawn, in metres (100 - 1000)\n"
-    "# min_draw_distance: the shortest auto_quality goes down to\n"
-    "# lod_scale: model detail distance (0.4 - 1.8; PC's Draw Distance setting)\n"
-    "# ped_density / car_density: people / traffic (0.0 - 1.0 = like the PC game)\n"
-    "# shadows: 0 off, 1 the shadows under people and cars, 2 also PC's real-time shadows (slow)\n"
-    "# particles: 0 reduced, 1 full\n"
-    "# car_reflections: 1 the cars' shine (environment map), 0 off\n"
-    "# heat_haze: 1 PC's heat haze and underwater ripples (two full screen copies), 0 off\n"
-    "# colour_filter: 1 PC's time of day colour grading, 0 off\n"
-    "# near_clip: the camera's near plane in metres (0.1 - 2.0)\n"
-    "# audio: 1 sound on, 0 off;  music: 1 radio, cutscenes and mission speech (MP3 streams), 0 off\n"
-    "# sfx_cache_kb: memory for the sound effects (1024 - 8192)\n"
-    "# audio_rate: 44100 or 22050 (less CPU for the mixer)\n"
-    "# streaming_kb: memory for streamed models and textures, 0 = what's left (best)\n"
-    "# auto_quality: 1 lowers the draw distance and detail when a frame takes too long, 0 fixed\n"
-    "# fps_target: 30 or 20\n"
-    "# fast_hud: 1 the HUD and radar are built every other frame (saves 2-3 ms a frame)\n"
-    "# show_fps: 1 writes the frame rate and where the time goes to User Files/gta_sa_log.txt\n"
-    "# fps_counter: 1 shows the frame rate on the screen\n"
-    "# cpu_mhz: 333 (or 222 to save the battery)\n"
-    "# vsync: 1 waits for the screen's refresh (no tearing)\n";
+// the settings file's keys, in the order it lists them, with their help
+struct TuneKey
+{
+    const char *name;
+    float *f;
+    int *i;
+    const char *help;
+};
+static const TuneKey tuneKeys[] = {
+    {"draw_distance", &pspTune.drawDistance, NULL, "the furthest the world is drawn, in metres (100 - 1000)"},
+    {"min_draw_distance", &pspTune.minDrawDistance, NULL, "the shortest auto_quality goes down to"},
+    {"lod_scale", &pspTune.lodScale, NULL, "model detail distance (0.4 - 1.8; PC's Draw Distance setting)"},
+    {"ped_density", &pspTune.pedDensity, NULL, "people (0.0 - 1.0 = like the PC game)"},
+    {"car_density", &pspTune.carDensity, NULL, "traffic (0.0 - 1.0 = like the PC game)"},
+    {"shadows", NULL, &pspTune.shadows, "0 off, 1 the shadows under people and cars, 2 also PC's real-time shadows (slow)"},
+    {"particles", NULL, &pspTune.particles, "0 reduced, 1 full"},
+    {"car_reflections", NULL, &pspTune.carReflections, "1 the cars' shine (environment map), 0 off"},
+    {"heat_haze", NULL, &pspTune.heatHaze, "1 PC's heat haze and underwater ripples (two full screen copies), 0 off"},
+    {"colour_filter", NULL, &pspTune.colourFilter, "1 PC's time of day colour grading, 0 off"},
+    {"near_clip", &pspTune.nearClip, NULL, "the camera's near plane in metres (0.1 - 2.0)"},
+    {"audio", NULL, &pspTune.audio, "1 sound on, 0 off"},
+    {"music", NULL, &pspTune.music, "1 radio, cutscenes and mission speech (MP3 streams), 0 off"},
+    {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB, "memory kept back for the sound effects (1024 - 8192; ADPCM sound packs need a quarter)"},
+    {"audio_rate", NULL, &pspTune.audioRate, "44100 or 22050 (less CPU for the mixer)"},
+    {"streaming_kb", NULL, &pspTune.streamingKB, "memory for streamed models and textures, 0 = what's left (best)"},
+    {"auto_quality", NULL, &pspTune.autoQuality, "1 lowers the draw distance and detail when a frame takes too long, 0 fixed"},
+    {"fps_target", NULL, &pspTune.fpsTarget, "30 or 20"},
+    {"fast_hud", NULL, &pspTune.halfRateHud, "1 the HUD and radar are built every other frame (saves 2-3 ms a frame)"},
+    {"show_fps", NULL, &pspTune.showFps, "1 writes the frame rate and where the time goes to the log"},
+    {"fps_counter", NULL, &pspTune.fpsCounter, "1 shows the frame rate on the screen"},
+    {"cpu_mhz", NULL, &pspTune.cpuMhz, "333 (or 222 to save the battery)"},
+    {"vsync", NULL, &pspTune.vsync, "1 waits for the screen's refresh (no tearing)"},
+    {"compact_vertices", NULL, &pspTune.compactVertices, "1 the world's models with 16-bit positions and UVs (a third less memory and GE reads), 0 off"},
+    {"cutouts", NULL, &pspTune.cutouts, "1 trees, fences and bushes drawn with the alpha test instead of blending, 0 off"},
+    {"texture_sharing", NULL, &pspTune.shareTextures, "1 one copy of a texture several TXDs have, 0 off"},
+    {"vram_textures", NULL, &pspTune.vramTextures, "1 the fonts, HUD and particle textures moved into the free VRAM, 0 off"},
+    {"skin_grouping", NULL, &pspTune.skinGrouping, "1 a character's triangles grouped by bones (fewer GE draws), 0 the file's order"},
+    {"crowd_mode", NULL, &pspTune.crowdMode, "1 far or crowded pedestrians animate every 2nd or 4th frame, 0 every frame"},
+    {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
+    {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
+};
+static const int numTuneKeys = sizeof(tuneKeys) / sizeof(tuneKeys[0]);
 
-static void WriteTune(const char *path, const PspTune *t)
+static void WriteTune(const char *path)
 {
     FILE *f = fopen(path, "w");
     if (!f)
         return;
-    fputs(tuneHelp, f);
-    fprintf(f,
-            "draw_distance %g\nmin_draw_distance %g\nlod_scale %g\nped_density %g\ncar_density %g\nshadows %d\n"
-            "particles %d\ncar_reflections %d\nheat_haze %d\ncolour_filter %d\nnear_clip %g\naudio %d\nmusic %d\n"
-            "sfx_cache_kb %d\naudio_rate %d\nstreaming_kb %d\nauto_quality %d\nfps_target %d\nfast_hud %d\n"
-            "show_fps %d\nfps_counter %d\ncpu_mhz %d\nvsync %d\n",
-            t->drawDistance, t->minDrawDistance, t->lodScale, t->pedDensity, t->carDensity, t->shadows, t->particles,
-            t->carReflections, t->heatHaze, t->colourFilter, t->nearClip, t->audio, t->music, t->sfxCacheKB,
-            t->audioRate, t->streamingKB, t->autoQuality, t->fpsTarget, t->halfRateHud, t->showFps, t->fpsCounter,
-            t->cpuMhz, t->vsync);
+    fputs("# GTA San Andreas PSP performance settings. Delete this file to get the defaults back.\n"
+          "# Lower values = faster. Restart the game after editing.\n",
+          f);
+    for (int k = 0; k < numTuneKeys; k++)
+        fprintf(f, "# %s: %s\n", tuneKeys[k].name, tuneKeys[k].help);
+    for (int k = 0; k < numTuneKeys; k++) {
+        if (tuneKeys[k].f)
+            fprintf(f, "%s %g\n", tuneKeys[k].name, *tuneKeys[k].f);
+        else
+            fprintf(f, "%s %d\n", tuneKeys[k].name, *tuneKeys[k].i);
+    }
     fclose(f);
 }
 
@@ -180,39 +208,30 @@ void pspLoadTune(void)
     snprintf(path, sizeof(path), "%s/psp_settings.txt", PortUserDirectory());
     FILE *f = fopen(path, "r");
     if (!f) {
-        WriteTune(path, &pspTune);
+        WriteTune(path);
         return;
     }
-    char line[160];
+    char line[200];
+    int found = 0;
     while (fgets(line, sizeof(line), f)) {
         char name[64];
         float value;
         if (line[0] == '#' || sscanf(line, "%63s %f", name, &value) != 2)
             continue;
-        struct { const char *name; float *f; int *i; } fields[] = {
-            {"draw_distance", &pspTune.drawDistance, NULL}, {"min_draw_distance", &pspTune.minDrawDistance, NULL},
-            {"lod_scale", &pspTune.lodScale, NULL},         {"ped_density", &pspTune.pedDensity, NULL},
-            {"car_density", &pspTune.carDensity, NULL},     {"near_clip", &pspTune.nearClip, NULL},
-            {"shadows", NULL, &pspTune.shadows},            {"particles", NULL, &pspTune.particles},
-            {"car_reflections", NULL, &pspTune.carReflections}, {"heat_haze", NULL, &pspTune.heatHaze},
-            {"colour_filter", NULL, &pspTune.colourFilter}, {"audio", NULL, &pspTune.audio},
-            {"music", NULL, &pspTune.music},                {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB},
-            {"audio_rate", NULL, &pspTune.audioRate},       {"streaming_kb", NULL, &pspTune.streamingKB},
-            {"auto_quality", NULL, &pspTune.autoQuality},   {"fps_target", NULL, &pspTune.fpsTarget},
-            {"fast_hud", NULL, &pspTune.halfRateHud},       {"show_fps", NULL, &pspTune.showFps},
-            {"fps_counter", NULL, &pspTune.fpsCounter},     {"cpu_mhz", NULL, &pspTune.cpuMhz},
-            {"vsync", NULL, &pspTune.vsync},
-        };
-        for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
-            if (strcmp(name, fields[i].name) == 0) {
-                if (fields[i].f)
-                    *fields[i].f = value;
-                else
-                    *fields[i].i = (int)value;
-            }
+        for (int k = 0; k < numTuneKeys; k++) {
+            if (strcmp(name, tuneKeys[k].name) != 0)
+                continue;
+            if (tuneKeys[k].f)
+                *tuneKeys[k].f = value;
+            else
+                *tuneKeys[k].i = (int)value;
+            found++;
         }
     }
     fclose(f);
+    // a file from an older version: written again with the new keys (and the values it had)
+    if (found < numTuneKeys)
+        WriteTune(path);
     // what can't work is brought back in range
     if (pspTune.drawDistance < 80.0f) pspTune.drawDistance = 80.0f;
     if (pspTune.minDrawDistance > pspTune.drawDistance) pspTune.minDrawDistance = pspTune.drawDistance;
@@ -220,6 +239,7 @@ void pspLoadTune(void)
     if (pspTune.audioRate != 22050) pspTune.audioRate = 44100;
     if (pspTune.fpsTarget != 20) pspTune.fpsTarget = 30;
     if (pspTune.cpuMhz != 222 && pspTune.cpuMhz != 266) pspTune.cpuMhz = 333;
+    if (pspTune.deadBodyLimit < 0) pspTune.deadBodyLimit = 0;
 }
 
 // ---- memory ----
@@ -266,13 +286,13 @@ int pspStreamingBudget(void)
 #ifdef GTASA_PSP_LITE
     int budget = free - 6 * 1024 - 1024;
     if (pspTune.audio)
-        budget -= pspTune.sfxCacheKB + 512;
+        budget -= (pspSfxAdpcm() ? pspTune.sfxCacheKB * 2 / 7 : pspTune.sfxCacheKB) + 512;
     if (budget < 4 * 1024)
         budget = 4 * 1024;
 #else
     int budget = free - 12 * 1024 - 2048;
     if (pspTune.audio)
-        budget -= pspTune.sfxCacheKB + 1536;
+        budget -= (pspSfxAdpcm() ? pspTune.sfxCacheKB * 2 / 7 : pspTune.sfxCacheKB) + 1536;
     if (budget < 10 * 1024)
         budget = 10 * 1024;
 #endif
@@ -296,7 +316,9 @@ static bool MemFailed(size_t size, int attempt)
     if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
         return false;
     guardDepth++;
-    bool freed = CStreaming::RemoveLeastUsedModel(0x20);
+    bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
+    if (!freed)
+        freed = CStreaming::RemoveLeastUsedModel(0x20);
     if (!freed)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x20);
     guardDepth--;
@@ -371,6 +393,13 @@ void pspAutoQualityFrame(unsigned int frameUs)
                frames * 1e6f / (sumUs ? sumUs : 1), pspProf[PSPPROF_PROCESS] / frames, pspProf[PSPPROF_RENDER] / frames,
                pspProf[PSPPROF_EFFECTS] / frames, pspProf[PSPPROF_2D] / frames, pspProf[PSPPROF_GEWAIT] / frames,
                pspFreeHeapKB());
+        extern unsigned int rwPspCompactStats[3];
+        static unsigned int lastCompact = ~0u;
+        if (rwPspCompactStats[0] + rwPspCompactStats[1] != lastCompact) {
+            lastCompact = rwPspCompactStats[0] + rwPspCompactStats[1];
+            pspLog("VTX compact: %u models with 16-bit positions, %u with 16-bit UVs, %u KB of vertices saved so far\n",
+                   rwPspCompactStats[0], rwPspCompactStats[1], rwPspCompactStats[2] / 1024);
+        }
         pspLogFlush();
     }
     if (pspTune.autoQuality) {
@@ -403,6 +432,8 @@ void pspApplyTune(void)
     CRenderer::SetLodDistanceScale(pspDynLodScale);
     // the particles: PC's Visual FX Quality, low or medium (high and very high double the particles and add passes)
     g_fx.SetFxQuality(pspTune.particles ? FX_QUALITY_MEDIUM : FX_QUALITY_LOW);
+    // the fonts', HUD's and particles' textures are loaded by now
+    pspTexturesToVram();
 }
 
 // ---- the start ----
@@ -430,6 +461,23 @@ int main(int argc, char **argv)
            scePowerGetCpuClockFrequencyInt(), r, scePowerGetBusClockFrequencyInt(), heapTotalKB,
            scePowerGetBatteryLifePercent());
     pspLogFlush();
+
+#ifndef GTASA_PSP_LITE
+    // the normal build needs the PSP-2000's (and later models') 64 MB layout; an ISO gets it only when the custom
+    // firmware is told to (docs/psp-port.md)
+    if (heapTotalKB < 28 * 1024) {
+        extern bool PortStartedFromDisc();
+        PortWindowMessageBox(true, "Not enough memory",
+                             PortStartedFromDisc()
+                                 ? "This ISO needs the extra memory of a PSP-2000, 3000, Go or Street.\n"
+                                   "Turn on 'Force Extra Memory' / 'Use high memory layout' for it in the\n"
+                                   "custom firmware's settings, or convert again for a PSP-1000."
+                                 : "This build needs a PSP-2000, 3000, Go or Street (64 MB).\n"
+                                   "On a PSP-1000 use the PSP-1000 build (the converter's 'PSP-1000' choice).");
+        sceKernelExitGame();
+        return 1;
+    }
+#endif
 
     int result = PortMain(argc, argv);
     pspLog("the end (%d)\n", result);

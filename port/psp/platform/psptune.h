@@ -28,6 +28,15 @@ struct PspTune
     int fpsCounter;         // 1: the frames per second on screen
     int cpuMhz;             // 333 (or 222 to save the battery)
     int vsync;              // wait for the vertical blank when showing a frame
+    // from reVC-psp's dca3-optimizations branch (docs/psp-port.md)
+    int compactVertices;    // 16-bit positions and UVs for models without normals
+    int cutouts;            // textures with alpha only 0 or 255 drawn with the alpha test, no blending
+    int shareTextures;      // identical textures of several TXDs kept once
+    int vramTextures;       // the fonts', HUD's and particles' textures in the free VRAM
+    int skinGrouping;       // a skinned model's triangles grouped by bones into the GE's 8-bone batches
+    int crowdMode;          // far or crowded peds' animations posed every 2nd or 4th frame
+    int deadBodyLimit;      // the most dead peds kept (0: no limit)
+    int lodFirst;           // the memory guard lets go of unused LOD models first
 };
 
 extern PspTune pspTune;
@@ -65,6 +74,11 @@ extern unsigned int pspProf[PSPPROF_SLOTS];
         pspProf[n] += t_ - pspT_;              \
         pspT_ = t_;                            \
     } while (0)
+
+// the textures kept loaded the whole time (fonts, HUD, particles) moved into VRAM, once the game has loaded them
+void pspTexturesToVram(void);
+// the sound effect packs are the converter's 4-bit ADPCM (audio/config/sfxadpcm.dat is there)
+bool pspSfxAdpcm(void);
 
 // auto quality's measure of the last frame (platform/main_psp.cpp, from psCameraShowRaster)
 void pspAutoQualityFrame(unsigned int frameUs);

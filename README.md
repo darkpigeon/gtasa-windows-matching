@@ -1,7 +1,9 @@
 > **The `psp` branch: a PSP port.** This branch builds GTA San Andreas for the PSP (`port/psp/`, an `EBOOT.PBP` for the
 > PSP-2000/3000/Go and one for the PSP-1000) on [sa_modern](https://github.com/Almamu/sa_modern)'s portable form of
-> this source, with a RenderWare device on the PSP's GE, sound through its audio hardware and Media Engine, and a
-> converter for the PC data. It builds; it hasn't been run yet. See [docs/psp-port.md](docs/psp-port.md).
+> this source, with a RenderWare device on the PSP's GE, sound through its audio hardware and Media Engine,
+> optimisations from reVC-psp's dca3-optimizations branch, and a converter (a Windows window and a command line) that
+> makes your PC game folder a ready-to-play PSP game folder, ISO or CSO. It builds; it hasn't been run yet. See
+> [docs/psp-port.md](docs/psp-port.md).
 
 # gtasa-pc-matching
 
