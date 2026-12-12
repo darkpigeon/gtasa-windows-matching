@@ -1,0 +1,219 @@
+// The streams on the PSP (the radio, the cutscenes' music, the mission and ambience tracks): PC's are Ogg Vorbis, which
+// the PSP's Media Engine can't decode and its CPU would spend a third of a frame on, so port/psp/tools/pspconv_sa.py
+// makes each track of AUDIO\STREAMS's packs an MP3 (constant bit rate, stereo, no tags) in the same pack layout (its
+// track header first, then the data, under PC's XOR key), with TRAKLKUP.DAT's offsets and sizes made again. The
+// tracks are decoded by the Media Engine through sceMp3, the stream thread handing it the data from the track's
+// CAEDataStream, as reVC-psp's sampman_psp.cpp does for Vice City's MP3s.
+//
+// PspCreateStreamDecoder (AEStreamThread.cpp, under PLATFORM_PSP) looks at a track's first bytes: an MP3 frame gets
+// this decoder, Ogg ("OggS", a pack not converted) PC's Vorbis one, which works but costs the CPU.
+#include <windows.h>
+
+#include "Audio/AEDataStream.h"
+#include "Audio/AEStreamingDecoder.h"
+#include "Audio/AEVorbisDecoder.h"
+
+#include "../platform/psptune.h"
+
+#include <pspkernel.h>
+#include <pspmp3.h>
+#include <psputility.h>
+
+#include <malloc.h>
+#include <string.h>
+
+namespace {
+
+bool mp3Ready;
+
+bool LoadMp3Modules()
+{
+    if (mp3Ready)
+        return true;
+    int r1 = sceUtilityLoadModule(PSP_MODULE_AV_AVCODEC);
+    int r2 = sceUtilityLoadModule(PSP_MODULE_AV_MP3);
+    int r3 = sceMp3InitResource();
+    pspLog("audio: Media Engine MP3 modules %x %x, resource %x\n", r1, r2, r3);
+    mp3Ready = r3 >= 0;
+    return mp3Ready;
+}
+
+const int MP3_BUF_SIZE = 16 * 1024;
+const int PCM_BUF_SIZE = 4608 * 2;  // two frames of 1152 stereo samples
+
+class CAEMP3DecoderPsp : public CAEStreamingDecoder
+{
+    SceInt32 m_handle;
+    bool m_bInitialised;
+    long m_streamSize;
+    int m_sampleRate, m_bitRate;
+    unsigned long m_startMs;   // where SetCursor put the start
+    unsigned long m_decodedBytes;
+    short *m_leftover;         // the last decode's PCM not yet handed out
+    int m_leftoverBytes;
+    unsigned char *m_mp3Buf;
+    short *m_pcmBuf;
+    bool m_ended;
+
+    bool Feed()
+    {
+        if (sceMp3CheckStreamDataNeeded(m_handle) <= 0)
+            return true;
+        SceUChar8 *dst;
+        SceInt32 toWrite, srcPos;
+        if (sceMp3GetInfoToAddStreamData(m_handle, &dst, &toWrite, &srcPos) < 0)
+            return false;
+        m_pStream->Seek(srcPos, FILE_BEGIN);
+        long got = 0;
+        while (got < toWrite) {
+            long n = (long)m_pStream->FillBuffer(dst + got, toWrite - got);
+            if (n <= 0)
+                break;
+            got += n;
+        }
+        return sceMp3NotifyAddStreamData(m_handle, got) >= 0;
+    }
+
+    bool Open(long startByte)
+    {
+        Close();
+        SceMp3InitArg args;
+        memset(&args, 0, sizeof(args));
+        args.mp3StreamStart = startByte;
+        args.mp3StreamEnd = m_streamSize;
+        args.mp3Buf = m_mp3Buf;
+        args.mp3BufSize = MP3_BUF_SIZE;
+        args.pcmBuf = (SceUChar8 *)m_pcmBuf;
+        args.pcmBufSize = PCM_BUF_SIZE;
+        m_handle = sceMp3ReserveMp3Handle(&args);
+        if (m_handle < 0)
+            return false;
+        if (!Feed() || sceMp3Init(m_handle) < 0) {
+            Close();
+            return false;
+        }
+        sceMp3SetLoopNum(m_handle, 0);
+        m_sampleRate = sceMp3GetSamplingRate(m_handle);
+        m_bitRate = sceMp3GetBitRate(m_handle);
+        m_leftoverBytes = 0;
+        m_decodedBytes = 0;
+        m_ended = false;
+        return true;
+    }
+
+    void Close()
+    {
+        if (m_handle >= 0) {
+            sceMp3ReleaseMp3Handle(m_handle);
+            m_handle = -1;
+        }
+    }
+
+public:
+    CAEMP3DecoderPsp(CAEDataStream *dataStream)
+        : CAEStreamingDecoder(dataStream), m_handle(-1), m_bInitialised(false), m_streamSize(0), m_sampleRate(44100),
+          m_bitRate(128), m_startMs(0), m_decodedBytes(0), m_leftover(NULL), m_leftoverBytes(0), m_ended(false)
+    {
+        m_mp3Buf = (unsigned char *)memalign(64, MP3_BUF_SIZE);
+        m_pcmBuf = (short *)memalign(64, PCM_BUF_SIZE);
+    }
+
+    virtual ~CAEMP3DecoderPsp()
+    {
+        // the data stream is the base class's to delete
+        Close();
+        free(m_mp3Buf);
+        free(m_pcmBuf);
+    }
+
+    virtual bool Initialise()
+    {
+        if (!m_mp3Buf || !m_pcmBuf || !m_pStream || !LoadMp3Modules())
+            return false;
+        m_streamSize = m_pStream->Seek(0, FILE_END);
+        m_pStream->Seek(0, FILE_BEGIN);
+        if (!Open(0))
+            return false;
+        m_bInitialised = true;
+        // a stream shorter than 7 seconds doesn't initialise (PC's Vorbis decoder's rule for the radio's tracks)
+        return GetStreamLengthMs() >= 0;
+    }
+
+    virtual long FillBuffer(void *buffer, unsigned long size)
+    {
+        if (!m_bInitialised)
+            return 0;
+        unsigned long written = 0;
+        while (written < size) {
+            if (m_leftoverBytes > 0) {
+                unsigned long n = (unsigned long)m_leftoverBytes < size - written ? m_leftoverBytes : size - written;
+                memcpy((char *)buffer + written, m_leftover, n);
+                m_leftover = (short *)((char *)m_leftover + n);
+                m_leftoverBytes -= n;
+                written += n;
+                m_decodedBytes += n;
+                continue;
+            }
+            if (m_ended || !Feed())
+                break;
+            SceShort16 *pcm;
+            int bytes = sceMp3Decode(m_handle, &pcm);
+            if (bytes <= 0) {
+                m_ended = true;
+                break;
+            }
+            m_leftover = pcm;
+            m_leftoverBytes = bytes;
+        }
+        return written;
+    }
+
+    virtual long GetStreamLengthMs()
+    {
+        // constant bit rate (the converter's): the size by the rate
+        if (m_bitRate <= 0)
+            return 0;
+        return (long)((unsigned long long)m_streamSize * 8 / m_bitRate);
+    }
+
+    virtual long GetStreamPlayTimeMs()
+    {
+        // 16-bit stereo
+        return m_startMs + (long)((unsigned long long)m_decodedBytes * 1000 / 4 / (m_sampleRate ? m_sampleRate : 44100));
+    }
+
+    virtual void SetCursor(unsigned long ms)
+    {
+        if (!m_bInitialised)
+            return;
+        long byte = (long)((unsigned long long)ms * m_bitRate / 8);
+        if (byte >= m_streamSize)
+            byte = 0, ms = 0;
+        m_startMs = ms;
+        Open(byte);
+    }
+
+    virtual long GetSampleRate() { return m_sampleRate; }
+    virtual int GetStreamID() { return m_pStream ? m_pStream->m_ID : -1; }
+};
+
+}  // namespace
+
+CAEStreamingDecoder *PspCreateStreamDecoder(CAEDataStream *dataStream, bool bStream)
+{
+    if (!dataStream)
+        return NULL;
+    unsigned char head[4] = {0, 0, 0, 0};
+    if (dataStream->Initialise()) {
+        dataStream->Seek(0, FILE_BEGIN);
+        dataStream->FillBuffer(head, 4);
+        dataStream->Seek(0, FILE_BEGIN);
+    }
+    if (head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S')
+        return new CAEVorbisDecoder(dataStream, bStream);
+    if (!pspTune.music) {
+        delete dataStream;
+        return NULL;
+    }
+    return new CAEMP3DecoderPsp(dataStream);
+}

@@ -1,0 +1,1045 @@
+// RenderWare 3.6's device on the PSP's GE: the device's system functions (the one video mode, the standard functions'
+// table), the frame (the display list, the frame buffers' flip at the vertical blank), the cameras' begin and end,
+// their clear, the render states, Im2D, and the D3D9 driver's entry points the game and RenderWare's generic code call
+// (as port/psp/stubs/render_null.cpp, sa_modern's null device, lists them).
+//
+// From reVC-psp's librw backend (vendor/librw/src/psp/pspdevice.cpp): the display list is written through the CPU's
+// cache, and only the part the GE is about to read is written back to RAM (the stall address updates, wrapped below):
+// written uncached, as sceGu does, every command word is a separate bus write, which made drawing the world several
+// times slower. The frame's flip waits for the GE at the next frame's start, so the game's logic runs while the GE
+// draws the last frame.
+#include "rwpsp.h"
+#include "../platform/platform.h"
+#include "../platform/psptune.h"
+
+#include <rwcore.h>
+#include <rpworld.h>
+#include <rpmatfx.h>
+#include <rpskin.h>
+
+#include <pspdisplay.h>
+#include <pspge.h>
+#include <pspgu.h>
+#include <pspkernel.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <d3d9.h>
+
+// sceGu's internals, for the cached display list (reVC-psp's)
+extern "C" {
+struct GuDisplayListInternal
+{
+    unsigned int *start;
+    unsigned int *current;
+    int parent_context;
+};
+extern GuDisplayListInternal *gu_list;
+extern int ge_list_executed[2];
+int __real_sceGeListUpdateStallAddr(int qid, void *stall);
+int __wrap_sceGeListUpdateStallAddr(int qid, void *stall);
+}
+
+#ifdef GTASA_PSP_LITE
+#define LIST_SIZE (768 * 1024)
+#else
+#define LIST_SIZE (1536 * 1024)
+#endif
+
+static unsigned int __attribute__((aligned(64))) displayList[LIST_SIZE / 4];
+
+static uint32_t listBegin, listEndAddr;  // the frame's list, cached addresses
+static uint32_t wbFrom;                  // written back up to here
+static uint32_t wbHold;                  // sceGuGetMemory's data from here on may still be filled in
+static bool listCached;
+
+static inline uint32_t CachedAddr(const void *p) { return (uint32_t)(uintptr_t)p & ~0x40000000u; }
+
+extern "C" int __wrap_sceGeListUpdateStallAddr(int qid, void *stall)
+{
+    uint32_t to = CachedAddr(stall);
+    if (listCached && to > listBegin && to <= listEndAddr) {
+        uint32_t from = wbFrom;
+        if (wbHold && wbHold < from)
+            from = wbHold;
+        if (from < listBegin || from > to)
+            from = listBegin;
+        from &= ~63u;
+        if (to > from)
+            sceKernelDcacheWritebackRange((void *)from, to - from);
+        wbFrom = to;
+    }
+    return __real_sceGeListUpdateStallAddr(qid, stall);
+}
+
+RwPspState rwPspState;
+RwPspCamera rwPspCamera;
+unsigned int rwPspDrawCalls, rwPspTriangles;
+
+void *rwPspDrawBuffer, *rwPspDisplayBuffer, *rwPspDepthBuffer;
+
+namespace {
+
+const unsigned int FB_SIZE = RWPSP_BUFFER_WIDTH * RWPSP_SCREEN_HEIGHT * 2;  // 16-bit colour (5650)
+
+bool geOpen;
+bool frameOpen;
+bool flipPending;
+unsigned int lastFlipVblank;
+RwRaster *contextRaster;     // RwRasterPushContext's: where RasterRender copies to
+RwRaster *drawTarget;        // the camera texture being drawn into, NULL for the frame buffer
+bool stateDirty = true;
+bool listFull;
+
+// what the GE has now, so that only changes are sent
+struct GeCache
+{
+    int blend, alphaTest, depthTest, depthMask, fog, cull, texture;
+    int srcBlend, dstBlend, alphaFunc, alphaRef, cullFace;
+    unsigned int fogColour;
+    float fogNear, fogFar;
+    RwRaster *raster;
+    int filter, wrapU, wrapV;
+} ge;
+
+void ResetGeCache()
+{
+    memset(&ge, 0xff, sizeof(ge));
+    ge.raster = (RwRaster *)~0u;
+    ge.fogNear = ge.fogFar = -1.0f;
+}
+
+void CacheTheList()
+{
+    gu_list->start = (unsigned int *)CachedAddr(gu_list->start);
+    gu_list->current = (unsigned int *)CachedAddr(gu_list->current);
+    listBegin = CachedAddr(displayList);
+    listEndAddr = listBegin + LIST_SIZE;
+    wbFrom = CachedAddr(gu_list->current);
+    wbHold = 0;
+    listCached = true;
+}
+
+void *AbsVram(void *rel) { return (void *)((uintptr_t)sceGeEdramGetAddr() + (uintptr_t)rel); }
+
+void SetDefaultGeState()
+{
+    sceGuDrawBufferList(GU_PSM_5650, rwPspDrawBuffer, RWPSP_BUFFER_WIDTH);
+    sceGuDepthBuffer(rwPspDepthBuffer, RWPSP_BUFFER_WIDTH);
+    sceGuOffset(2048 - (RWPSP_SCREEN_WIDTH / 2), 2048 - (RWPSP_SCREEN_HEIGHT / 2));
+    sceGuViewport(2048, 2048, RWPSP_SCREEN_WIDTH, RWPSP_SCREEN_HEIGHT);
+    sceGuDepthRange(65535, 0);
+    sceGuScissor(0, 0, RWPSP_SCREEN_WIDTH, RWPSP_SCREEN_HEIGHT);
+    sceGuEnable(GU_SCISSOR_TEST);
+    sceGuDepthFunc(GU_GEQUAL);
+    sceGuFrontFace(GU_CW);
+    sceGuShadeModel(GU_SMOOTH);
+    sceGuEnable(GU_CLIP_PLANES);
+    sceGuEnable(GU_DITHER);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
+    sceGuTexScale(1.0f, 1.0f);
+    sceGuTexOffset(0.0f, 0.0f);
+    sceGuAmbientColor(0xffffffff);
+    sceGuColor(0xffffffff);
+    ResetGeCache();
+    stateDirty = true;
+}
+
+// the frame's display list: opened at the frame's first command, after the last frame's flip
+void EnsureFrame()
+{
+    if (frameOpen)
+        return;
+    unsigned int start = pspTimeUs();
+    if (flipPending) {
+        sceGuSync(0, 0);
+        // the frame rate's target: 30 fps shows a frame every second vertical blank, 20 every third
+        if (pspTune.vsync) {
+            unsigned int every = pspTune.fpsTarget == 20 ? 3 : 2;
+            unsigned int count = sceDisplayGetVcount();
+            if (count - lastFlipVblank < every)
+                sceDisplayWaitVblankStartCB();
+            while (sceDisplayGetVcount() - lastFlipVblank < every)
+                sceDisplayWaitVblankStartCB();
+        }
+        void *shown = rwPspDrawBuffer;
+        sceDisplaySetFrameBuf(AbsVram(shown), RWPSP_BUFFER_WIDTH, PSP_DISPLAY_PIXEL_FORMAT_565,
+                              PSP_DISPLAY_SETBUF_NEXTFRAME);
+        rwPspDrawBuffer = rwPspDisplayBuffer;
+        rwPspDisplayBuffer = shown;
+        lastFlipVblank = sceDisplayGetVcount();
+        flipPending = false;
+    }
+    pspProf[PSPPROF_GEWAIT] += pspTimeUs() - start;
+    sceGuStart(GU_DIRECT, displayList);
+    CacheTheList();
+    SetDefaultGeState();
+    frameOpen = true;
+    listFull = false;
+    rwPspDrawCalls = rwPspTriangles = 0;
+}
+
+void FinishFrame()
+{
+    if (!frameOpen)
+        return;
+    sceGuFinish();
+    listCached = false;
+    frameOpen = false;
+    flipPending = true;
+}
+
+unsigned int RwToGeColour(RwUInt32 argb)
+{
+    // D3D9's A8R8G8B8 to the GE's A8B8G8R8
+    return (argb & 0xff00ff00u) | ((argb >> 16) & 0xffu) | ((argb & 0xffu) << 16);
+}
+
+int GeBlendFactor(RwBlendFunction f, bool dest, unsigned int *fix)
+{
+    *fix = 0;
+    switch (f) {
+    case rwBLENDZERO:
+        *fix = 0;
+        return GU_FIX;
+    case rwBLENDONE:
+        *fix = 0xffffff;
+        return GU_FIX;
+    case rwBLENDSRCCOLOR:
+        return dest ? GU_SRC_COLOR : GU_DST_COLOR;  // the GE has the other's colour for each side
+    case rwBLENDINVSRCCOLOR:
+        return dest ? GU_ONE_MINUS_SRC_COLOR : GU_ONE_MINUS_DST_COLOR;
+    case rwBLENDSRCALPHA:
+    case rwBLENDSRCALPHASAT:
+        return GU_SRC_ALPHA;
+    case rwBLENDINVSRCALPHA:
+        return GU_ONE_MINUS_SRC_ALPHA;
+    case rwBLENDDESTALPHA:
+        return GU_DST_ALPHA;
+    case rwBLENDINVDESTALPHA:
+        return GU_ONE_MINUS_DST_ALPHA;
+    case rwBLENDDESTCOLOR:
+        return dest ? GU_SRC_COLOR : GU_DST_COLOR;
+    case rwBLENDINVDESTCOLOR:
+        return dest ? GU_ONE_MINUS_SRC_COLOR : GU_ONE_MINUS_DST_COLOR;
+    default:
+        *fix = dest ? 0 : 0xffffff;
+        return GU_FIX;
+    }
+}
+
+int GeTestFunction(RwAlphaTestFunction f)
+{
+    switch (f) {
+    case rwALPHATESTFUNCTIONNEVER: return GU_NEVER;
+    case rwALPHATESTFUNCTIONLESS: return GU_LESS;
+    case rwALPHATESTFUNCTIONEQUAL: return GU_EQUAL;
+    case rwALPHATESTFUNCTIONLESSEQUAL: return GU_LEQUAL;
+    case rwALPHATESTFUNCTIONGREATER: return GU_GREATER;
+    case rwALPHATESTFUNCTIONNOTEQUAL: return GU_NOTEQUAL;
+    case rwALPHATESTFUNCTIONGREATEREQUAL: return GU_GEQUAL;
+    default: return GU_ALWAYS;
+    }
+}
+
+inline void Toggle(int state, int &cached, int on)
+{
+    if (cached != on) {
+        if (on)
+            sceGuEnable(state);
+        else
+            sceGuDisable(state);
+        cached = on;
+    }
+}
+
+}  // namespace
+
+// ---- the state ----
+
+void *rwPspFrameMemory(unsigned int bytes)
+{
+    EnsureFrame();
+    if (listFull || (unsigned int)sceGuCheckList() + bytes + 64 * 1024 > LIST_SIZE) {
+        listFull = true;
+        return NULL;
+    }
+    if (wbHold == 0)
+        wbHold = CachedAddr(gu_list->current);
+    return sceGuGetMemory(bytes);
+}
+
+unsigned short rwPspIm2DDepth(float z)
+{
+    // RenderWare's screen z, 0 near to 1 far (the device's zBufferNear and zBufferFar), to the GE's, larger nearer
+    if (z < 0.0f) z = 0.0f;
+    if (z > 1.0f) z = 1.0f;
+    return (unsigned short)((1.0f - z) * 65535.0f);
+}
+
+void rwPspSetTextureRaster(RwRaster *raster)
+{
+    rwPspState.textureRaster = raster;
+    stateDirty = true;
+}
+
+void rwPspSetTexture(RwRaster *raster, RwTextureAddressMode u, RwTextureAddressMode v, RwTextureFilterMode filter)
+{
+    rwPspState.textureRaster = raster;
+    rwPspState.addressU = u;
+    rwPspState.addressV = v;
+    rwPspState.filter = filter;
+    stateDirty = true;
+}
+
+void rwPspSetVertexAlpha(bool on)
+{
+    if (rwPspState.vertexAlpha != on) {
+        rwPspState.vertexAlpha = on;
+        stateDirty = true;
+    }
+}
+
+void rwPspFlushState()
+{
+    EnsureFrame();
+    if (!stateDirty)
+        return;
+    stateDirty = false;
+    RwPspState &s = rwPspState;
+
+    // the texture
+    RwRaster *raster = s.textureRaster;
+    Toggle(GU_TEXTURE_2D, ge.texture, raster != NULL);
+    bool textureAlpha = false;
+    if (raster) {
+        RwPspRaster *ext = RWPSPRASTER(raster->parent ? raster->parent : raster);
+        textureAlpha = ext->hasAlpha != 0;
+        if (ge.raster != raster) {
+            rwPspBindRaster(raster);
+            ge.raster = raster;
+        }
+        int filter = s.filter == rwFILTERNEAREST || s.filter == rwFILTERMIPNEAREST ? GU_NEAREST : GU_LINEAR;
+        int minFilter = filter;
+        if (ext->numLevels > 1)
+            minFilter = s.filter == rwFILTERLINEARMIPLINEAR || s.filter == rwFILTERMIPLINEAR ? GU_LINEAR_MIPMAP_LINEAR
+                        : filter == GU_LINEAR                                                  ? GU_LINEAR_MIPMAP_NEAREST
+                                                                                               : GU_NEAREST_MIPMAP_NEAREST;
+        if (ge.filter != (minFilter | filter << 8)) {
+            sceGuTexFilter(minFilter, filter);
+            ge.filter = minFilter | filter << 8;
+        }
+        int wrapU = s.addressU == rwTEXTUREADDRESSCLAMP || s.addressU == rwTEXTUREADDRESSBORDER ? GU_CLAMP : GU_REPEAT;
+        int wrapV = s.addressV == rwTEXTUREADDRESSCLAMP || s.addressV == rwTEXTUREADDRESSBORDER ? GU_CLAMP : GU_REPEAT;
+        if (ge.wrapU != wrapU || ge.wrapV != wrapV) {
+            sceGuTexWrap(wrapU, wrapV);
+            ge.wrapU = wrapU;
+            ge.wrapV = wrapV;
+        }
+    }
+
+    // blending: D3D9's driver blends when the vertices or the texture have alpha (its own rule), and the game's
+    // blending modes are its src and dest blend
+    bool blend = s.vertexAlpha || textureAlpha;
+    Toggle(GU_BLEND, ge.blend, blend);
+    if (blend) {
+        unsigned int srcFix, dstFix;
+        int src = GeBlendFactor(s.srcBlend, false, &srcFix);
+        int dst = GeBlendFactor(s.destBlend, true, &dstFix);
+        if (ge.srcBlend != (int)(src | srcFix << 4) || ge.dstBlend != (int)(dst | dstFix << 4)) {
+            sceGuBlendFunc(GU_ADD, src, dst, srcFix, dstFix);
+            ge.srcBlend = src | srcFix << 4;
+            ge.dstBlend = dst | dstFix << 4;
+        }
+    }
+    // the alpha test: on with blending, as the D3D9 driver has it (the game's alpha ref, 2 by default)
+    Toggle(GU_ALPHA_TEST, ge.alphaTest, blend);
+    if (blend) {
+        int func = GeTestFunction(s.alphaFunc);
+        if (ge.alphaFunc != func || ge.alphaRef != (int)s.alphaRef) {
+            sceGuAlphaFunc(func, s.alphaRef, 0xff);
+            ge.alphaFunc = func;
+            ge.alphaRef = s.alphaRef;
+        }
+    }
+
+    Toggle(GU_DEPTH_TEST, ge.depthTest, s.zTest);
+    if (ge.depthMask != (int)!s.zWrite) {
+        sceGuDepthMask(!s.zWrite);
+        ge.depthMask = !s.zWrite;
+    }
+
+    // fog: linear, from the camera's fog plane to its far plane
+    Toggle(GU_FOG, ge.fog, s.fog && rwPspCamera.camera != NULL);
+    if (s.fog && rwPspCamera.camera) {
+        float fogNear = rwPspCamera.camera->fogPlane, fogFar = rwPspCamera.camera->farPlane;
+        if (fogFar <= fogNear + 1.0f)
+            fogFar = fogNear + 1.0f;
+        unsigned int colour = RwToGeColour(s.fogColour);
+        if (ge.fogNear != fogNear || ge.fogFar != fogFar || ge.fogColour != colour) {
+            sceGuFog(fogNear, fogFar, colour);
+            ge.fogNear = fogNear;
+            ge.fogFar = fogFar;
+            ge.fogColour = colour;
+        }
+    }
+
+    Toggle(GU_CULL_FACE, ge.cull, s.cull != rwCULLMODECULLNONE);
+    if (s.cull != rwCULLMODECULLNONE) {
+        // RenderWare's front faces are clockwise on screen (D3D9's cull CCW for CULLBACK)
+        int face = s.cull == rwCULLMODECULLBACK ? GU_CW : GU_CCW;
+        if (ge.cullFace != face) {
+            sceGuFrontFace(face);
+            ge.cullFace = face;
+        }
+    }
+}
+
+// ---- matrices ----
+
+void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in)
+{
+    out->x.x = in->right.x; out->x.y = in->right.y; out->x.z = in->right.z; out->x.w = 0.0f;
+    out->y.x = in->up.x;    out->y.y = in->up.y;    out->y.z = in->up.z;    out->y.w = 0.0f;
+    out->z.x = in->at.x;    out->z.y = in->at.y;    out->z.z = in->at.z;    out->z.w = 0.0f;
+    out->w.x = in->pos.x;   out->w.y = in->pos.y;   out->w.z = in->pos.z;   out->w.w = 1.0f;
+}
+
+void rwPspSetWorldMatrix(const RwMatrix *matrix)
+{
+    ScePspFMatrix4 m;
+    rwPspMatrix(&m, matrix);
+    sceGuSetMatrix(GU_MODEL, &m);
+}
+
+void rwPspSetIdentityWorld()
+{
+    static const ScePspFMatrix4 identity = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    sceGuSetMatrix(GU_MODEL, &identity);
+}
+
+// ---- cameras ----
+
+namespace {
+
+void SetCameraMatrices(RwCamera *camera)
+{
+    RwMatrix *ltm = RwFrameGetLTM(RwCameraGetFrame(camera));
+    RwPspCamera &c = rwPspCamera;
+    c.camera = camera;
+    c.nearPlane = camera->nearPlane;
+    c.farPlane = camera->farPlane;
+    c.position = ltm->pos;
+    c.at = ltm->at;
+
+    // world to camera: RenderWare's camera looks along its at, its right is the screen's left (the D3D9 driver's view
+    // matrix negates it)
+    const RwV3d r = {-ltm->right.x, -ltm->right.y, -ltm->right.z};
+    const RwV3d &u = ltm->up, &a = ltm->at, &p = ltm->pos;
+    ScePspFMatrix4 &v = c.view;
+    v.x.x = r.x; v.x.y = u.x; v.x.z = a.x; v.x.w = 0.0f;
+    v.y.x = r.y; v.y.y = u.y; v.y.z = a.y; v.y.w = 0.0f;
+    v.z.x = r.z; v.z.y = u.z; v.z.z = a.z; v.z.w = 0.0f;
+    v.w.x = -(r.x * p.x + r.y * p.y + r.z * p.z);
+    v.w.y = -(u.x * p.x + u.y * p.y + u.z * p.z);
+    v.w.z = -(a.x * p.x + a.y * p.y + a.z * p.z);
+    v.w.w = 1.0f;
+
+    // the projection: RenderWare's view window and offset; z from -1 at the near plane to 1 at the far one
+    ScePspFMatrix4 &pr = c.projection;
+    memset(&pr, 0, sizeof(pr));
+    float n = camera->nearPlane, f = camera->farPlane;
+    if (camera->projectionType == rwPARALLEL) {
+        pr.x.x = 1.0f / camera->viewWindow.x;
+        pr.y.y = 1.0f / camera->viewWindow.y;
+        pr.z.z = 2.0f / (f - n);
+        pr.w.x = -camera->viewOffset.x / camera->viewWindow.x;
+        pr.w.y = -camera->viewOffset.y / camera->viewWindow.y;
+        pr.w.z = -(f + n) / (f - n);
+        pr.w.w = 1.0f;
+    } else {
+        pr.x.x = 1.0f / camera->viewWindow.x;
+        pr.y.y = 1.0f / camera->viewWindow.y;
+        pr.z.x = camera->viewOffset.x / camera->viewWindow.x;
+        pr.z.y = camera->viewOffset.y / camera->viewWindow.y;
+        pr.z.z = (f + n) / (f - n);
+        pr.z.w = 1.0f;
+        pr.w.z = -2.0f * f * n / (f - n);
+    }
+    sceGuSetMatrix(GU_PROJECTION, &pr);
+    sceGuSetMatrix(GU_VIEW, &v);
+}
+
+// the camera's raster: the frame buffer (a camera raster, or a sub-raster of one), or a camera texture
+void SetCameraTarget(RwCamera *camera)
+{
+    RwRaster *raster = RwCameraGetRaster(camera);
+    RwRaster *top = raster ? (raster->parent ? raster->parent : raster) : NULL;
+    int x = 0, y = 0, width = RWPSP_SCREEN_WIDTH, height = RWPSP_SCREEN_HEIGHT;
+    if (top && RwRasterGetType(top) == rwRASTERTYPECAMERATEXTURE) {
+        RwPspRaster *ext = RWPSPRASTER(top);
+        drawTarget = top;
+        void *rel = (void *)((uintptr_t)ext->data - (uintptr_t)sceGeEdramGetAddr());
+        sceGuDrawBufferList(ext->psm, rel, ext->levelBufWidth[0]);
+        width = top->width;
+        height = top->height;
+    } else {
+        drawTarget = NULL;
+        sceGuDrawBufferList(GU_PSM_5650, rwPspDrawBuffer, RWPSP_BUFFER_WIDTH);
+    }
+    if (raster && raster != top) {
+        x = raster->nOffsetX;
+        y = raster->nOffsetY;
+        width = raster->width;
+        height = raster->height;
+    }
+    if (width > RWPSP_SCREEN_WIDTH) width = RWPSP_SCREEN_WIDTH;
+    if (height > RWPSP_SCREEN_HEIGHT) height = RWPSP_SCREEN_HEIGHT;
+    sceGuOffset(2048 - width / 2 - x, 2048 - height / 2 - y);
+    sceGuViewport(2048, 2048, width, height);
+    sceGuScissor(x, y, x + width, y + height);
+}
+
+RwBool CameraBeginUpdate(void *, void *cameraIn, RwInt32)
+{
+    RwCamera *camera = (RwCamera *)cameraIn;
+    EnsureFrame();
+    SetCameraTarget(camera);
+    SetCameraMatrices(camera);
+    stateDirty = true;
+    return TRUE;
+}
+
+RwBool CameraEndUpdate(void *, void *, RwInt32)
+{
+    if (drawTarget) {
+        // back to the frame buffer; what was drawn into the texture is read from VRAM by the next draws
+        sceGuDrawBufferList(GU_PSM_5650, rwPspDrawBuffer, RWPSP_BUFFER_WIDTH);
+        sceGuTexFlush();
+        drawTarget = NULL;
+    }
+    return TRUE;
+}
+
+RwBool CameraClear(void *cameraIn, void *colourIn, RwInt32 flags)
+{
+    RwCamera *camera = (RwCamera *)cameraIn;
+    const RwRGBA *colour = (const RwRGBA *)colourIn;
+    EnsureFrame();
+    RwRaster *saved = drawTarget;
+    SetCameraTarget(camera);
+    int bits = 0;
+    if (flags & rwCAMERACLEARIMAGE) {
+        sceGuClearColor(colour->red | colour->green << 8 | colour->blue << 16 | (unsigned int)colour->alpha << 24);
+        bits |= GU_COLOR_BUFFER_BIT;
+    }
+    if (flags & rwCAMERACLEARZ) {
+        sceGuClearDepth(0);
+        bits |= GU_DEPTH_BUFFER_BIT;
+    }
+    if (bits)
+        sceGuClear(bits | GU_FAST_CLEAR_BIT);
+    // the target stays the one being drawn, when this camera isn't it
+    if (RWSRCGLOBAL(curCamera) && RWSRCGLOBAL(curCamera) != camera)
+        SetCameraTarget((RwCamera *)RWSRCGLOBAL(curCamera));
+    else if (!RWSRCGLOBAL(curCamera) && saved == NULL)
+        sceGuDrawBufferList(GU_PSM_5650, rwPspDrawBuffer, RWPSP_BUFFER_WIDTH);
+    ResetGeCache();
+    stateDirty = true;
+    return TRUE;
+}
+
+RwBool RasterShow(void *, void *, RwInt32)
+{
+    FinishFrame();
+    return TRUE;
+}
+
+RwBool SetRasterContext(void *, void *raster, RwInt32)
+{
+    contextRaster = (RwRaster *)raster;
+    return TRUE;
+}
+
+// RwRasterRender: a raster copied into the context raster (the post effects' copy of the screen into a texture), with
+// the GE's block transfer. The source is the frame buffer for a camera raster
+RwBool RasterRender(void *rasterIn, void *posIn, RwInt32)
+{
+    RwRaster *raster = (RwRaster *)rasterIn;
+    const RwRect *rect = (const RwRect *)posIn;
+    if (!contextRaster || !raster)
+        return TRUE;
+    RwRaster *dst = contextRaster->parent ? contextRaster->parent : contextRaster;
+    if (RwRasterGetType(dst) != rwRASTERTYPECAMERATEXTURE)
+        return TRUE;
+    EnsureFrame();
+    RwPspRaster *dext = RWPSPRASTER(dst);
+    int width = raster->width, height = raster->height;
+    if (width > dst->width) width = dst->width;
+    if (height > dst->height) height = dst->height;
+    int x = rect ? rect->x : 0, y = rect ? rect->y : 0;
+    RwRaster *src = raster->parent ? raster->parent : raster;
+    void *srcData;
+    int srcWidth, sx = raster->nOffsetX, sy = raster->nOffsetY;
+    if (RwRasterGetType(src) == rwRASTERTYPECAMERA) {
+        srcData = AbsVram(rwPspDrawBuffer);
+        srcWidth = RWPSP_BUFFER_WIDTH;
+    } else {
+        RwPspRaster *sext = RWPSPRASTER(src);
+        if (!sext->vram || sext->psm != dext->psm)
+            return TRUE;
+        srcData = sext->data;
+        srcWidth = sext->levelBufWidth[0];
+    }
+    sceGuCopyImage(dext->psm, sx, sy, width, height, srcWidth, srcData, x, y, dext->levelBufWidth[0], dext->data);
+    sceGuTexFlush();
+    return TRUE;
+}
+
+RwBool RasterRenderScaled(void *raster, void *rect, RwInt32 flags) { return RasterRender(raster, rect, flags); }
+
+RwBool RasterClear(void *, void *, RwInt32 pixel)
+{
+    EnsureFrame();
+    sceGuClearColor(RwToGeColour((RwUInt32)pixel));
+    sceGuClear(GU_COLOR_BUFFER_BIT | GU_FAST_CLEAR_BIT);
+    return TRUE;
+}
+
+RwBool RasterClearRect(void *, void *rectIn, RwInt32 pixel)
+{
+    const RwRect *rect = (const RwRect *)rectIn;
+    EnsureFrame();
+    sceGuScissor(rect->x, rect->y, rect->x + rect->w, rect->y + rect->h);
+    sceGuClearColor(RwToGeColour((RwUInt32)pixel));
+    sceGuClear(GU_COLOR_BUFFER_BIT | GU_FAST_CLEAR_BIT);
+    sceGuScissor(0, 0, RWPSP_SCREEN_WIDTH, RWPSP_SCREEN_HEIGHT);
+    return TRUE;
+}
+
+RwBool RGBToPixel(void *pixelOut, void *colourIn, RwInt32)
+{
+    const RwRGBA *colour = (const RwRGBA *)colourIn;
+    *(RwUInt32 *)pixelOut =
+        ((RwUInt32)colour->alpha << 24) | ((RwUInt32)colour->red << 16) | ((RwUInt32)colour->green << 8) | colour->blue;
+    return TRUE;
+}
+
+RwBool PixelToRGB(void *colourOut, void *pixelIn, RwInt32)
+{
+    RwUInt32 pixel = *(const RwUInt32 *)pixelIn;
+    RwRGBA *colour = (RwRGBA *)colourOut;
+    colour->alpha = (RwUInt8)(pixel >> 24);
+    colour->red = (RwUInt8)(pixel >> 16);
+    colour->green = (RwUInt8)(pixel >> 8);
+    colour->blue = (RwUInt8)pixel;
+    return TRUE;
+}
+
+RwBool NullStandard(void *, void *, RwInt32) { return TRUE; }
+
+RwBool Standards(void *out, RwInt32 count)
+{
+    RwStandardFunc *functions = (RwStandardFunc *)out;
+    for (RwInt32 i = 0; i < count; i++)
+        functions[i] = NullStandard;
+    struct
+    {
+        int id;
+        RwStandardFunc function;
+    } table[] = {
+        {rwSTANDARDCAMERABEGINUPDATE, CameraBeginUpdate},
+        {rwSTANDARDCAMERAENDUPDATE, CameraEndUpdate},
+        {rwSTANDARDCAMERACLEAR, CameraClear},
+        {rwSTANDARDRASTERSHOWRASTER, RasterShow},
+        {rwSTANDARDSETRASTERCONTEXT, SetRasterContext},
+        {rwSTANDARDRASTERRENDER, RasterRender},
+        {rwSTANDARDRASTERRENDERFAST, RasterRender},
+        {rwSTANDARDRASTERRENDERSCALED, RasterRenderScaled},
+        {rwSTANDARDRASTERCLEAR, RasterClear},
+        {rwSTANDARDRASTERCLEARRECT, RasterClearRect},
+        {rwSTANDARDRGBTOPIXEL, RGBToPixel},
+        {rwSTANDARDPIXELTORGB, PixelToRGB},
+        {rwSTANDARDRASTERCREATE, rwPspRasterCreate},
+        {rwSTANDARDRASTERDESTROY, rwPspRasterDestroy},
+        {rwSTANDARDRASTERLOCK, rwPspRasterLock},
+        {rwSTANDARDRASTERUNLOCK, rwPspRasterUnlock},
+        {rwSTANDARDRASTERLOCKPALETTE, rwPspRasterLockPalette},
+        {rwSTANDARDRASTERUNLOCKPALETTE, rwPspRasterUnlockPalette},
+        {rwSTANDARDRASTERGETMIPLEVELS, rwPspRasterGetMipLevels},
+        {rwSTANDARDRASTERSUBRASTER, rwPspRasterSubRaster},
+        {rwSTANDARDRASTERSETIMAGE, rwPspRasterSetImage},
+        {rwSTANDARDIMAGEGETRASTER, rwPspImageGetRaster},
+        {rwSTANDARDIMAGEFINDRASTERFORMAT, rwPspImageFindRasterFormat},
+        {rwSTANDARDTEXTURESETRASTER, rwPspTextureSetRaster},
+        {rwSTANDARDNATIVETEXTUREREAD, rwPspNativeTextureRead},
+        {rwSTANDARDNATIVETEXTUREWRITE, rwPspNativeTextureWrite},
+        {rwSTANDARDNATIVETEXTUREGETSIZE, rwPspNativeTextureGetSize},
+    };
+    for (unsigned i = 0; i < sizeof(table) / sizeof(table[0]); i++)
+        if (table[i].id < count)
+            functions[table[i].id] = table[i].function;
+    return TRUE;
+}
+
+// ---- the GE's start ----
+
+bool OpenGe()
+{
+    if (geOpen)
+        return true;
+    // the frame buffers and the depth buffer at VRAM's start, the rest for camera textures (rwpsp_raster.cpp)
+    rwPspDrawBuffer = (void *)0;
+    rwPspDisplayBuffer = (void *)FB_SIZE;
+    rwPspDepthBuffer = (void *)(2 * FB_SIZE);
+    sceGuInit();
+    sceGuStart(GU_DIRECT, displayList);
+    sceGuDrawBuffer(GU_PSM_5650, rwPspDrawBuffer, RWPSP_BUFFER_WIDTH);
+    sceGuDispBuffer(RWPSP_SCREEN_WIDTH, RWPSP_SCREEN_HEIGHT, rwPspDisplayBuffer, RWPSP_BUFFER_WIDTH);
+    sceGuDepthBuffer(rwPspDepthBuffer, RWPSP_BUFFER_WIDTH);
+    SetDefaultGeState();
+    sceGuClearColor(0);
+    sceGuClearDepth(0);
+    sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    sceDisplayWaitVblankStart();
+    sceGuDisplay(GU_TRUE);
+    geOpen = true;
+    frameOpen = false;
+    flipPending = false;
+    lastFlipVblank = sceDisplayGetVcount();
+    pspLog("GE: frame buffers 2 x %u KB (16-bit) and a 16-bit depth buffer in VRAM, %u KB of VRAM left\n",
+           FB_SIZE / 1024, rwPspVramFreeBytes() / 1024);
+    return true;
+}
+
+// ---- the device's system function ----
+
+RwBool System(RwInt32 request, void *out, void *inOut, RwInt32 in)
+{
+    switch (request) {
+    case rwDEVICESYSTEMREGISTER:
+        *(RwDevice *)out = *_rwDeviceGetHandle();
+        return TRUE;
+    case rwDEVICESYSTEMOPEN:
+        return TRUE;
+    case rwDEVICESYSTEMCLOSE:
+        return TRUE;
+    case rwDEVICESYSTEMSTART:
+        if (!OpenGe())
+            return FALSE;
+        rwPspPipesOpen();
+        return TRUE;
+    case rwDEVICESYSTEMSTOP:
+        if (frameOpen) {
+            FinishFrame();
+            sceGuSync(0, 0);
+        }
+        rwPspPipesClose();
+        return TRUE;
+    case rwDEVICESYSTEMGETNUMMODES:
+        *(RwInt32 *)out = 1;
+        return TRUE;
+    case rwDEVICESYSTEMGETMODEINFO: {
+        if (in != 0)
+            return FALSE;
+        RwVideoMode *mode = (RwVideoMode *)out;
+        mode->width = RWPSP_SCREEN_WIDTH;
+        mode->height = RWPSP_SCREEN_HEIGHT;
+        mode->depth = 32;  // as the game's menus list it; the frame buffer is 16-bit with dithering
+        mode->flags = rwVIDEOMODEEXCLUSIVE;
+        mode->refRate = 60;
+        mode->format = rwRASTERFORMAT8888;
+        return TRUE;
+    }
+    case rwDEVICESYSTEMUSEMODE:
+        return in == 0;
+    case rwDEVICESYSTEMGETMODE:
+        *(RwInt32 *)out = 0;
+        return TRUE;
+    case rwDEVICESYSTEMSTANDARDS:
+        return Standards(out, in);
+    case rwDEVICESYSTEMGETNUMSUBSYSTEMS:
+        *(RwInt32 *)out = 1;
+        return TRUE;
+    case rwDEVICESYSTEMGETSUBSYSTEMINFO:
+        strcpy(((RwSubSystemInfo *)out)->name, "PSP GE");
+        return TRUE;
+    case rwDEVICESYSTEMGETCURRENTSUBSYSTEM:
+        *(RwInt32 *)out = 0;
+        return TRUE;
+    case rwDEVICESYSTEMSETSUBSYSTEM:
+        return in == 0;
+    case rwDEVICESYSTEMGETTEXMEMSIZE:
+        *(RwInt32 *)out = 2 << 20;
+        return TRUE;
+    case rwDEVICESYSTEMGETMAXTEXTURESIZE:
+        *(RwInt32 *)out = 512;
+        return TRUE;
+    case rwDEVICESYSTEMGETID:
+        *(RwUInt16 *)out = rwDEVICE_NULL;
+        return TRUE;
+    case rwDEVICESYSTEMFINALIZESTART:
+    case rwDEVICESYSTEMINITIATESTOP:
+    case rwDEVICESYSTEMFOCUS:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+// ---- render states ----
+
+RwBool SetRenderState(RwRenderState state, void *value)
+{
+    RwPspState &s = rwPspState;
+    RwUInt32 v = (RwUInt32)(uintptr_t)value;
+    switch (state) {
+    case rwRENDERSTATETEXTURERASTER:
+        s.textureRaster = (RwRaster *)value;
+        break;
+    case rwRENDERSTATETEXTUREADDRESS:
+        s.addressU = s.addressV = (RwTextureAddressMode)v;
+        break;
+    case rwRENDERSTATETEXTUREADDRESSU:
+        s.addressU = (RwTextureAddressMode)v;
+        break;
+    case rwRENDERSTATETEXTUREADDRESSV:
+        s.addressV = (RwTextureAddressMode)v;
+        break;
+    case rwRENDERSTATETEXTUREFILTER:
+        s.filter = (RwTextureFilterMode)v;
+        break;
+    case rwRENDERSTATEZTESTENABLE:
+        s.zTest = v != 0;
+        break;
+    case rwRENDERSTATEZWRITEENABLE:
+        s.zWrite = v != 0;
+        break;
+    case rwRENDERSTATEVERTEXALPHAENABLE:
+        s.vertexAlpha = v != 0;
+        break;
+    case rwRENDERSTATESRCBLEND:
+        s.srcBlend = (RwBlendFunction)v;
+        break;
+    case rwRENDERSTATEDESTBLEND:
+        s.destBlend = (RwBlendFunction)v;
+        break;
+    case rwRENDERSTATEFOGENABLE:
+        s.fog = v != 0;
+        break;
+    case rwRENDERSTATEFOGCOLOR:
+        s.fogColour = v;
+        break;
+    case rwRENDERSTATECULLMODE:
+        s.cull = (RwCullMode)v;
+        break;
+    case rwRENDERSTATEALPHATESTFUNCTION:
+        s.alphaFunc = (RwAlphaTestFunction)v;
+        break;
+    case rwRENDERSTATEALPHATESTFUNCTIONREF:
+        s.alphaRef = v;
+        break;
+    case rwRENDERSTATESHADEMODE:
+        s.shade = (RwShadeMode)v;
+        break;
+    case rwRENDERSTATEBORDERCOLOR:
+        s.borderColour = v;
+        break;
+    case rwRENDERSTATESTENCILENABLE:
+        // no stencil in the 16-bit frame buffer: PC's stencil shadows are off (psp_settings.txt's shadows)
+        break;
+    default:
+        break;
+    }
+    stateDirty = true;
+    return TRUE;
+}
+
+RwBool GetRenderState(RwRenderState state, void *value)
+{
+    const RwPspState &s = rwPspState;
+    RwUInt32 v = 0;
+    switch (state) {
+    case rwRENDERSTATETEXTURERASTER:
+        *(void **)value = s.textureRaster;
+        return TRUE;
+    case rwRENDERSTATETEXTUREADDRESS:
+    case rwRENDERSTATETEXTUREADDRESSU: v = s.addressU; break;
+    case rwRENDERSTATETEXTUREADDRESSV: v = s.addressV; break;
+    case rwRENDERSTATETEXTUREFILTER: v = s.filter; break;
+    case rwRENDERSTATEZTESTENABLE: v = s.zTest; break;
+    case rwRENDERSTATEZWRITEENABLE: v = s.zWrite; break;
+    case rwRENDERSTATEVERTEXALPHAENABLE: v = s.vertexAlpha; break;
+    case rwRENDERSTATESRCBLEND: v = s.srcBlend; break;
+    case rwRENDERSTATEDESTBLEND: v = s.destBlend; break;
+    case rwRENDERSTATEFOGENABLE: v = s.fog; break;
+    case rwRENDERSTATEFOGCOLOR: v = s.fogColour; break;
+    case rwRENDERSTATECULLMODE: v = s.cull; break;
+    case rwRENDERSTATEALPHATESTFUNCTION: v = s.alphaFunc; break;
+    case rwRENDERSTATEALPHATESTFUNCTIONREF: v = s.alphaRef; break;
+    case rwRENDERSTATESHADEMODE: v = s.shade; break;
+    case rwRENDERSTATEBORDERCOLOR: v = s.borderColour; break;
+    default: v = 0; break;
+    }
+    *(RwUInt32 *)value = v;
+    return TRUE;
+}
+
+// ---- Im2D: screen space vertices, drawn in the GE's through mode (pixels, and the texture's texels) ----
+
+struct Im2DVertex
+{
+    float u, v;
+    unsigned int colour;
+    float x, y, z;
+};
+const int IM2D_VTYPE = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D;
+
+int GePrimitive(RwPrimitiveType type)
+{
+    switch (type) {
+    case rwPRIMTYPELINELIST: return GU_LINES;
+    case rwPRIMTYPEPOLYLINE: return GU_LINE_STRIP;
+    case rwPRIMTYPETRILIST: return GU_TRIANGLES;
+    case rwPRIMTYPETRISTRIP: return GU_TRIANGLE_STRIP;
+    case rwPRIMTYPETRIFAN: return GU_TRIANGLE_FAN;
+    case rwPRIMTYPEPOINTLIST: return GU_POINTS;
+    default: return -1;
+    }
+}
+
+void Im2DConvert(Im2DVertex *out, const RwIm2DVertex *in, int texWidth, int texHeight)
+{
+    out->u = in->u * texWidth;
+    out->v = in->v * texHeight;
+    out->colour = RwToGeColour(in->emissiveColor);
+    out->x = in->x;
+    out->y = in->y;
+    out->z = rwPspIm2DDepth(in->z);
+}
+
+RwBool Im2DDraw(int prim, const RwIm2DVertex *vertices, const RwImVertexIndex *indices, RwInt32 count)
+{
+    if (prim < 0 || count <= 0)
+        return TRUE;
+    rwPspFlushState();
+    Im2DVertex *out = (Im2DVertex *)rwPspFrameMemory(count * sizeof(Im2DVertex));
+    if (!out)
+        return TRUE;
+    int texWidth = 1, texHeight = 1;
+    if (rwPspState.textureRaster)
+        rwPspRasterSize(rwPspState.textureRaster, &texWidth, &texHeight);
+    for (RwInt32 i = 0; i < count; i++)
+        Im2DConvert(&out[i], &vertices[indices ? indices[i] : i], texWidth, texHeight);
+    sceGuDisable(GU_CULL_FACE);
+    ge.cull = 0;
+    sceGuDrawArray(prim, IM2D_VTYPE, count, NULL, out);
+    rwPspDrawCalls++;
+    stateDirty = true;
+    return TRUE;
+}
+
+RwBool Im2DRenderLine(RwIm2DVertex *vertices, RwInt32, RwInt32 vert1, RwInt32 vert2)
+{
+    RwImVertexIndex indices[2] = {(RwImVertexIndex)vert1, (RwImVertexIndex)vert2};
+    return Im2DDraw(GU_LINES, vertices, indices, 2);
+}
+
+RwBool Im2DRenderTriangle(RwIm2DVertex *vertices, RwInt32, RwInt32 vert1, RwInt32 vert2, RwInt32 vert3)
+{
+    RwImVertexIndex indices[3] = {(RwImVertexIndex)vert1, (RwImVertexIndex)vert2, (RwImVertexIndex)vert3};
+    return Im2DDraw(GU_TRIANGLES, vertices, indices, 3);
+}
+
+RwBool Im2DRenderPrimitive(RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32 numVertices)
+{
+    return Im2DDraw(GePrimitive(type), vertices, NULL, numVertices);
+}
+
+RwBool Im2DRenderIndexedPrimitive(RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32, RwImVertexIndex *indices,
+                                  RwInt32 numIndices)
+{
+    return Im2DDraw(GePrimitive(type), vertices, indices, numIndices);
+}
+
+}  // namespace
+
+// ---- RenderWare's device ----
+
+extern "C" RwDevice *_rwDeviceGetHandle(void)
+{
+    static RwDevice device = {
+        1.0f, System, 0.0f, 1.0f, SetRenderState, GetRenderState, Im2DRenderLine, Im2DRenderTriangle,
+        Im2DRenderPrimitive, Im2DRenderIndexedPrimitive, NULL, NULL, NULL, NULL,
+    };
+    return &device;
+}
+
+// the device's raster plugin: the GE's side of every raster
+extern "C" RwBool _rwDeviceRegisterPlugin(void) { return rwPspRasterPluginAttach(); }
+
+// ---- the platform layer's renderer questions (platform.h) ----
+
+const char *PortRenderSelected() { return "psp"; }
+const char *PortRenderDescription() { return "PSP GE"; }
+const char *PortRenderSmoothGradients() { return ""; }
+const char *PortRenderFailure() { return "The PSP's GE could not be set up"; }
+int PortRenderWaitForPresent(bool, int) { return 0; }
+bool PortRenderBackendLinked(const char *name) { return strcmp(name, "psp") == 0; }
+bool PortRenderBackendSelect(const char *name) { return strcmp(name, "psp") == 0; }
+
+// ---- the D3D9 driver's entry points the game and RenderWare's generic code call ----
+
+// D3D9's gamma ramp, which osw's CGamma sets for the menu's brightness: the PSP's screen has none to set, so the
+// device isn't given (CGamma::init then leaves the gamma alone, as for an adapter without gamma caps)
+extern "C" void *RwD3D9GetCurrentD3DDevice(void) { return NULL; }
+extern "C" RwBool RwD3D9DeviceSupportsDXTTexture(void) { return FALSE; }
+extern "C" RwBool RwD3D9ChangeVideoMode(RwInt32 modeIndex) { return modeIndex == 0; }
+extern "C" RwUInt32 RwD3D9EngineGetMaxMultiSamplingLevels(void) { return 1; }
+extern "C" void RwD3D9EngineSetMultiSamplingLevels(RwUInt32) {}
+extern "C" RwBool RwD3D9ChangeMultiSamplingLevels(RwUInt32) { return TRUE; }
+extern "C" void RwD3D9EngineSetRefreshRate(RwUInt32) {}
+
+static rwD3D9DeviceRestoreCallBack restoreCallback;
+rwD3D9DeviceRestoreCallBack _rwD3D9DeviceGetRestoreCallback(void) { return restoreCallback; }
+void _rwD3D9DeviceSetRestoreCallback(rwD3D9DeviceRestoreCallBack callback) { restoreCallback = callback; }
+extern "C" void _rpD3D9VertexShaderCacheOpen(void) {}
+extern "C" void _rpD3D9VertexShaderCachePurge(void) {}
+
+// the anisotropy plugin reads D3D9's caps: the GE has no anisotropic filtering
+extern "C" RwBool RpAnisotPluginAttach(void) { return TRUE; }
+extern "C" RwInt8 RpAnisotGetMaxSupportedMaxAnisotropy(void) { return 1; }
+extern "C" RwInt8 RpAnisotTextureGetMaxAnisotropy(RwTexture *) { return 1; }
+extern "C" RwTexture *RpAnisotTextureSetMaxAnisotropy(RwTexture *tex, RwInt8) { return tex; }
+
+// the texture pool (TexturePool.cpp pools D3D9 textures): nothing to pool
+void D3DPoolsInitialise() {}
+void D3DPoolsShutdown() {}
+void D3DPoolsClear() {}
+void D3DPoolsSetEnabled(RwInt32) {}
+void D3DPoolsReleaseTextures(RwInt32) {}
+void D3DPoolsReleaseIndexBuffers(RwInt32) {}
+
+// StencilShadows.cpp's stencil clear, and clouds.cpp's colour write mask for the moon: no stencil on the PSP's 16-bit
+// frame buffer; the colour mask is the GE's pixel mask
+void RwD3D9SetStencilClear(RwUInt32) {}
+void RwD3D9SetRenderState(RwUInt32 state, RwUInt32 value)
+{
+    static const RwUInt32 colorWriteEnable = 168;  // D3DRS_COLORWRITEENABLE
+    if (state == colorWriteEnable) {
+        EnsureFrame();
+        // the GE's mask bits are the ones *not* written
+        unsigned int mask = 0;
+        if (!(value & 1)) mask |= 0x0000ff;
+        if (!(value & 2)) mask |= 0x00ff00;
+        if (!(value & 4)) mask |= 0xff0000;
+        if (!(value & 8)) mask |= 0xff000000;
+        sceGuPixelMask(mask);
+    }
+}

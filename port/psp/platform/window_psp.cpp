@@ -331,3 +331,11 @@ void PortDescribeAddress(const void *address, char *text, unsigned size)
 {
     snprintf(text, size, "%p", address);
 }
+
+// ---- sa_modern's Discord Rich Presence (Main.cpp, the menu's row): none on the PSP ----
+
+void DiscordPresenceProcess() {}
+void DiscordPresenceShutdown() {}
+void DiscordPresenceMissionTitle(const char *) {}
+void SetDiscordPresence(unsigned char) {}
+unsigned char GetDiscordPresence() { return 0; }

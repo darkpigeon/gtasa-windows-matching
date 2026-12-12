@@ -29,6 +29,15 @@
 #undef mkdir
 #undef getcwd
 
+#if defined(PLATFORM_PSP)
+// pthreads-embedded's pthread.h declares its cleanup functions outside its extern "C" block: a C++ unit calls them by
+// their C++ names, which are passed on to the library's C ones here
+extern "C" pte_cleanup_t *pte_pop_cleanup_c(int execute) __asm__("pte_pop_cleanup");
+extern "C" void pte_push_cleanup_c(pte_cleanup_t *cleanup, void (*routine)(void *), void *arg) __asm__("pte_push_cleanup");
+pte_cleanup_t *pte_pop_cleanup(int execute) { return pte_pop_cleanup_c(execute); }
+void pte_push_cleanup(pte_cleanup_t *cleanup, void (*routine)(void *), void *arg) { pte_push_cleanup_c(cleanup, routine, arg); }
+#endif
+
 extern "C" const IID IID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
 extern "C" const IID IID_IStream = {0x0000000C, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
 // COM has nothing to start here: the audio device (audio/dsound_openal.cpp) is a plain C++ object

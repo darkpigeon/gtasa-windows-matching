@@ -32,6 +32,8 @@ if(NOT EXISTS "${GTASA_RW_INCLUDE}/rwcore.h")
 endif()
 
 include(${PORT}/platform-units.cmake)
+# PC's DirectSound units are compiled as they are, on audio/dsound_psp.cpp's DirectSound
+list(REMOVE_ITEM GTASA_PLATFORM_UNITS ${GTASA_AUDIO_DEVICE_UNITS})
 
 file(GLOB_RECURSE GAME_SOURCES RELATIVE ${ROOT} CONFIGURE_DEPENDS ${ROOT}/src/Game/*.cpp ${ROOT}/src/Game/*.c)
 file(GLOB_RECURSE RW_SOURCES RELATIVE ${ROOT} CONFIGURE_DEPENDS ${ROOT}/src/RenderWare/*.c)
@@ -50,7 +52,9 @@ set(PORT_INCLUDE ${PORT}/include)
 add_library(gtasa_psp_flags INTERFACE)
 # PLATFORM_LINUX: src/'s switch for "a port, with no DirectX SDK" (the POSIX layer the PSP shares with the Linux
 # port); PLATFORM_PSP: the PSP's own. GTASA_PSP_LITE: the PSP-1000's budgets (platform/psptune.h)
-target_compile_definitions(gtasa_psp_flags INTERFACE PLATFORM_LINUX PLATFORM_PSP NOASM _GNU_SOURCE)
+target_compile_definitions(gtasa_psp_flags INTERFACE PLATFORM_LINUX PLATFORM_PSP NOASM _GNU_SOURCE
+                           # DirectSound without Creative's EAX (audio/dsound_psp.cpp has no reverb)
+                           GTASA_PORT_NO_EAX)
 if(GTASA_PSP_LITE)
   target_compile_definitions(gtasa_psp_flags INTERFACE GTASA_PSP_LITE)
 endif()
@@ -116,8 +120,11 @@ target_compile_definitions(gtasa_game PRIVATE GTASA_PORT_IJG_JPEGLIB)
 
 # The port's own layers
 file(GLOB PLATFORM_SOURCES ${PORT}/platform/*.cpp ${PORT}/platform/*.c)
-file(GLOB RENDERER_SOURCES ${PORT}/renderer/*.cpp ${PORT}/renderer/*.c)
+file(GLOB RENDERER_SOURCES ${PORT}/renderer/*.cpp ${PORT}/renderer/pipes/*.cpp)
 file(GLOB AUDIO_SOURCES ${PORT}/audio/*.cpp ${PORT}/audio/*.c)
+if(NOT AUDIO_SOURCES)
+  set(AUDIO_SOURCES ${PORT}/stubs/audio_null.cpp)
+endif()
 set(STUB_SOURCES ${PORT}/stubs/movie_null.cpp ${PORT}/stubs/usertracks_null.cpp)
 add_library(gtasa_port OBJECT ${PLATFORM_SOURCES} ${RENDERER_SOURCES} ${AUDIO_SOURCES} ${STUB_SOURCES})
 target_link_libraries(gtasa_port PRIVATE gtasa_psp_flags)
@@ -133,7 +140,7 @@ add_executable(gta_sa $<TARGET_OBJECTS:gtasa_game> $<TARGET_OBJECTS:gtasa_render
                $<TARGET_OBJECTS:gtasa_thirdparty> $<TARGET_OBJECTS:gtasa_port>)
 target_link_libraries(gta_sa PRIVATE gtasa_psp_flags
   pspgum_vfpu pspvfpu pspgu pspge pspdisplay pspctrl psppower psprtc pspvram pspfpu psputility pspaudio
-  pspaudiocodec pspmp3 pspkernel pthread stdc++ m)
+  pspaudiocodec pspmp3 pspdebug vorbisfile vorbis ogg pthread stdc++ m)
 # the memory guard and the fast angle reduction (platform/main_psp.cpp), and the cached display list's write-back
 # (renderer/rwpsp_device.cpp), as reVC-psp does them
 target_link_options(gta_sa PRIVATE

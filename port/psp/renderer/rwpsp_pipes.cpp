@@ -1,0 +1,1109 @@
+// The pipelines on the GE: RenderWare's atomic and world sector nodes, Im3D's, the skin plugin's (hardware skinning,
+// eight bones a draw) and matfx's, with the lights and the materials' colours. After reVC-psp's librw backend
+// (vendor/librw/src/psp/psppipe.cpp and pspdevice.cpp):
+//   - a geometry is converted for the GE at its first draw: one vertex array in the GE's attribute order (texture
+//     coordinates, colour, normal as bytes, position), and the meshes' indices; a geometry locked since (the night
+//     colours' blend, a new UV set) has its vertices written again, not the whole of it;
+//   - a skinned geometry is split into batches of at most eight bones, the GE's bone matrices, each with its own copy
+//     of the vertices it uses and their weights for those eight;
+//   - the GE drops a triangle with a corner behind the camera or far outside the screen (the holes in the ground near
+//     the camera): a model whose bounding sphere reaches there has its triangles clipped on the CPU, against the near
+//     plane and a guard band, and the parts drawn as new triangles; the rest go to the GE as they are;
+//   - the material's colour and the light's maths are the GE's (reVC-psp's setMaterialLighting).
+#include "rwpsp.h"
+#include "../platform/psptune.h"
+
+#include <rwcore.h>
+#include <rpworld.h>
+#include <rpskin.h>
+#include <rphanim.h>
+#include <rpmatfx.h>
+
+extern "C" {
+#include "plugin/skin2/skin.h"
+}
+
+#include <pspgu.h>
+#include <pspkernel.h>
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace {
+
+const unsigned int NONE = 0xffffffffu;
+
+unsigned int AlignUp(unsigned int x, unsigned int a) { return (x + a - 1) & ~(a - 1); }
+
+inline signed char PackNormal(float f)
+{
+    int i = (int)(f * 127.0f);
+    if (i > 127) i = 127;
+    if (i < -127) i = -127;
+    return (signed char)i;
+}
+
+inline unsigned int GeColour(const RwRGBA &c)
+{
+    return c.red | c.green << 8 | c.blue << 16 | (unsigned int)c.alpha << 24;
+}
+
+void DestroyInstance(RwResEntry *entry)
+{
+    RwPspInstance *inst = (RwPspInstance *)(entry + 1);
+    // the GE may still be reading this frame's list: the buffers go once it's done (a sync is cheap at a model's end)
+    sceGuSync(0, 0);
+    rwPspFree16(inst->vertices);
+    rwPspFree16(inst->indices);
+    free(inst->meshes);
+    free(inst->batches);
+}
+
+RpMesh *FirstMesh(RpMeshHeader *header) { return (RpMesh *)(header + 1); }
+
+// the vertex layout of a geometry (weights: 0 for an unskinned one)
+void Layout(RwPspInstance *inst, RpGeometry *geometry, int numWeights)
+{
+    unsigned int off = 0;
+    unsigned int vtype = GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+    if (numWeights) {
+        off += numWeights;
+        vtype |= GU_WEIGHTS(numWeights) | GU_WEIGHT_8BIT;
+    }
+    inst->offUV = inst->offColour = inst->offNormal = NONE;
+    if (geometry->numTexCoordSets > 0) {
+        off = AlignUp(off, 4);
+        inst->offUV = off;
+        off += 8;
+        vtype |= GU_TEXTURE_32BITF;
+    }
+    if (geometry->flags & rpGEOMETRYPRELIT) {
+        off = AlignUp(off, 4);
+        inst->offColour = off;
+        off += 4;
+        vtype |= GU_COLOR_8888;
+    }
+    if ((geometry->flags & rpGEOMETRYNORMALS) && geometry->morphTarget[0].normals) {
+        inst->offNormal = off;
+        off += 3;
+        vtype |= GU_NORMAL_8BIT;
+    }
+    off = AlignUp(off, 4);
+    inst->offPos = off;
+    off += 12;
+    inst->stride = AlignUp(off, 4);
+    inst->vtype = vtype | GU_INDEX_16BIT;
+}
+
+void WriteVertex(const RwPspInstance *inst, uint8_t *dst, RpGeometry *geometry, int i)
+{
+    if (inst->offUV != NONE) {
+        const RwTexCoords *tc = &geometry->texCoords[0][i];
+        float *uv = (float *)(dst + inst->offUV);
+        uv[0] = tc->u;
+        uv[1] = tc->v;
+    }
+    if (inst->offColour != NONE)
+        *(unsigned int *)(dst + inst->offColour) = GeColour(geometry->preLitLum[i]);
+    if (inst->offNormal != NONE) {
+        const RwV3d *n = &geometry->morphTarget[0].normals[i];
+        signed char *p = (signed char *)(dst + inst->offNormal);
+        p[0] = PackNormal(n->x);
+        p[1] = PackNormal(n->y);
+        p[2] = PackNormal(n->z);
+    }
+    const RwV3d *v = &geometry->morphTarget[0].verts[i];
+    float *p = (float *)(dst + inst->offPos);
+    p[0] = v->x;
+    p[1] = v->y;
+    p[2] = v->z;
+}
+
+bool MeshVertexAlpha(RpGeometry *geometry, const RxVertexIndex *indices, unsigned int count)
+{
+    if (!(geometry->flags & rpGEOMETRYPRELIT) || !geometry->preLitLum)
+        return false;
+    for (unsigned int i = 0; i < count; i++)
+        if (geometry->preLitLum[indices[i]].alpha != 255)
+            return true;
+    return false;
+}
+
+// ---- skinning: batches of at most eight bones ----
+
+struct BatchBuilder
+{
+    int numBones;
+    unsigned char bones[8];
+    int Slot(unsigned char bone)
+    {
+        for (int i = 0; i < numBones; i++)
+            if (bones[i] == bone)
+                return i;
+        return -1;
+    }
+};
+
+// the bones a vertex uses (weights above zero)
+int VertexBones(const RpSkin *skin, int v, unsigned char *bones, float *weights)
+{
+    const RwMatrixWeights &w = skin->vertexMaps.matrixWeights[v];
+    RwUInt32 indices = skin->vertexMaps.matrixIndices[v];
+    const float ws[4] = {w.w0, w.w1, w.w2, w.w3};
+    int n = 0;
+    for (int k = 0; k < 4; k++) {
+        if (ws[k] <= 0.0f)
+            continue;
+        bones[n] = (indices >> (8 * k)) & 0xff;
+        weights[n] = ws[k];
+        n++;
+    }
+    if (n == 0) {
+        bones[0] = indices & 0xff;
+        weights[0] = 1.0f;
+        n = 1;
+    }
+    return n;
+}
+
+// a mesh's triangles as a list (strips unrolled), for the batches
+int MeshTriangles(RpMeshHeader *header, RpMesh *mesh, RxVertexIndex *out)
+{
+    if (!(header->flags & rpMESHHEADERTRISTRIP)) {
+        memcpy(out, mesh->indices, mesh->numIndices * sizeof(RxVertexIndex));
+        return mesh->numIndices;
+    }
+    int n = 0;
+    for (unsigned int i = 2; i < mesh->numIndices; i++) {
+        RxVertexIndex a = mesh->indices[i - 2], b = mesh->indices[i - 1], c = mesh->indices[i];
+        if (a == b || b == c || a == c)
+            continue;
+        if (i & 1) {
+            out[n++] = b; out[n++] = a; out[n++] = c;
+        } else {
+            out[n++] = a; out[n++] = b; out[n++] = c;
+        }
+    }
+    return n;
+}
+
+bool InstanceSkinned(RwPspInstance *inst, RpGeometry *geometry, RpSkin *skin)
+{
+    RpMeshHeader *header = geometry->mesh;
+    RpMesh *mesh = FirstMesh(header);
+    Layout(inst, geometry, 8);  // for the offsets: each batch has its own weight count, set below
+
+    // the worst case: every triangle a vertex of its own three, every mesh its triangles as a list
+    unsigned int maxIndices = 0;
+    for (int m = 0; m < header->numMeshes; m++)
+        maxIndices += (header->flags & rpMESHHEADERTRISTRIP) ? (mesh[m].numIndices > 2 ? (mesh[m].numIndices - 2) * 3 : 0)
+                                                              : mesh[m].numIndices;
+    RxVertexIndex *tris = (RxVertexIndex *)malloc(maxIndices * sizeof(RxVertexIndex) + 16);
+    uint16_t *indices = (uint16_t *)rwPspMalloc16(maxIndices * sizeof(uint16_t) + 16);
+    int *remap = (int *)malloc(geometry->numVertices * sizeof(int));
+    RwPspBatch *batches = (RwPspBatch *)malloc(sizeof(RwPspBatch) * (maxIndices / 3 + header->numMeshes + 1));
+    // vertices: written per batch into a growing list of (batch, source vertex) pairs first
+    struct Pending { int batch, vertex; };
+    Pending *pending = (Pending *)malloc(sizeof(Pending) * (maxIndices + 1));
+    if (!tris || !indices || !remap || !batches || !pending) {
+        free(tris); rwPspFree16(indices); free(remap); free(batches); free(pending);
+        return false;
+    }
+    int numBatches = 0, numPending = 0;
+    unsigned int numIndices = 0;
+    for (int m = 0; m < header->numMeshes; m++) {
+        RwPspMesh &out = inst->meshes[m];
+        out.firstBatch = numBatches;
+        out.numBatches = 0;
+        out.primitive = GU_TRIANGLES;
+        int count = MeshTriangles(header, &mesh[m], tris);
+        BatchBuilder b;
+        b.numBones = 0;
+        int batchStart = -1;
+        for (int t = 0; t + 2 < count; t += 3) {
+            // the bones the triangle adds
+            unsigned char need[12];
+            int numNeed = 0;
+            for (int k = 0; k < 3; k++) {
+                unsigned char bones[4];
+                float weights[4];
+                int n = VertexBones(skin, tris[t + k], bones, weights);
+                for (int j = 0; j < n; j++) {
+                    bool have = b.Slot(bones[j]) >= 0;
+                    for (int q = 0; q < numNeed && !have; q++)
+                        have = need[q] == bones[j];
+                    if (!have)
+                        need[numNeed++] = bones[j];
+                }
+            }
+            if (batchStart < 0 || b.numBones + numNeed > 8) {
+                // a new batch
+                if (batchStart >= 0) {
+                    batches[numBatches - 1].numIndices = numIndices - batches[numBatches - 1].firstIndex;
+                }
+                RwPspBatch &nb = batches[numBatches++];
+                memset(&nb, 0, sizeof(nb));
+                nb.firstIndex = numIndices;
+                out.numBatches++;
+                b.numBones = 0;
+                batchStart = numPending;
+                for (int v = 0; v < geometry->numVertices; v++)
+                    remap[v] = -1;
+                numNeed = 0;
+                for (int k = 0; k < 3; k++) {
+                    unsigned char bones[4];
+                    float weights[4];
+                    int n = VertexBones(skin, tris[t + k], bones, weights);
+                    for (int j = 0; j < n; j++)
+                        if (b.Slot(bones[j]) < 0 && b.numBones < 8)
+                            b.bones[b.numBones++] = bones[j];
+                }
+            } else {
+                for (int q = 0; q < numNeed; q++)
+                    b.bones[b.numBones++] = need[q];
+            }
+            RwPspBatch &cur = batches[numBatches - 1];
+            cur.numBones = b.numBones;
+            memcpy(cur.bones, b.bones, 8);
+            for (int k = 0; k < 3; k++) {
+                int v = tris[t + k];
+                if (remap[v] < 0) {
+                    remap[v] = numPending - batchStart;
+                    pending[numPending].batch = numBatches - 1;
+                    pending[numPending].vertex = v;
+                    numPending++;
+                }
+                indices[numIndices++] = (uint16_t)remap[v];
+            }
+        }
+        if (batchStart >= 0)
+            batches[numBatches - 1].numIndices = numIndices - batches[numBatches - 1].firstIndex;
+        out.firstIndex = 0;
+        out.numIndices = 0;
+        out.vertexAlpha = MeshVertexAlpha(geometry, mesh[m].indices, mesh[m].numIndices);
+        out.material = mesh[m].material;
+    }
+
+    // the vertices, batch by batch, each with its own weight count
+    unsigned int total = 0;
+    for (int i = 0; i < numBatches; i++) {
+        RwPspInstance layout;
+        Layout(&layout, geometry, batches[i].numBones);
+        batches[i].stride = layout.stride;
+        batches[i].vtype = layout.vtype;
+        batches[i].vertexOffset = total;
+        int count = 0;
+        for (int p = 0; p < numPending; p++)
+            if (pending[p].batch == i)
+                count++;
+        total += AlignUp(count * layout.stride, 16);
+    }
+    uint8_t *vertices = (uint8_t *)rwPspMalloc16(total + 16);
+    if (!vertices) {
+        free(tris); rwPspFree16(indices); free(remap); free(batches); free(pending);
+        return false;
+    }
+    int p = 0;
+    for (int i = 0; i < numBatches; i++) {
+        RwPspInstance layout;
+        Layout(&layout, geometry, batches[i].numBones);
+        uint8_t *dst = vertices + batches[i].vertexOffset;
+        for (; p < numPending && pending[p].batch == i; p++, dst += layout.stride) {
+            int v = pending[p].vertex;
+            WriteVertex(&layout, dst, geometry, v);
+            unsigned char bones[4];
+            float weights[4];
+            int n = VertexBones(skin, v, bones, weights);
+            float sum = 0.0f;
+            for (int k = 0; k < n; k++)
+                sum += weights[k];
+            memset(dst, 0, batches[i].numBones);
+            for (int k = 0; k < n; k++) {
+                int slot = -1;
+                for (int s = 0; s < batches[i].numBones; s++)
+                    if (batches[i].bones[s] == bones[k])
+                        slot = s;
+                if (slot >= 0)
+                    dst[slot] = (uint8_t)(weights[k] / (sum > 0.0f ? sum : 1.0f) * 128.0f + 0.5f);
+            }
+        }
+    }
+    sceKernelDcacheWritebackRange(vertices, total);
+    sceKernelDcacheWritebackRange(indices, numIndices * sizeof(uint16_t));
+    inst->vertices = vertices;
+    inst->indices = indices;
+    inst->numVertices = numPending;
+    inst->batches = (RwPspBatch *)realloc(batches, sizeof(RwPspBatch) * (numBatches ? numBatches : 1));
+    inst->numBatches = numBatches;
+    inst->skinned = true;
+    free(tris);
+    free(remap);
+    free(pending);
+    return true;
+}
+
+bool InstanceRigid(RwPspInstance *inst, RpGeometry *geometry)
+{
+    RpMeshHeader *header = geometry->mesh;
+    RpMesh *mesh = FirstMesh(header);
+    Layout(inst, geometry, 0);
+    inst->numVertices = geometry->numVertices;
+    inst->vertices = (uint8_t *)rwPspMalloc16(geometry->numVertices * inst->stride + 16);
+    inst->indices = (uint16_t *)rwPspMalloc16(header->totalIndicesInMesh * sizeof(uint16_t) + 16);
+    if (!inst->vertices || !inst->indices)
+        return false;
+    for (int i = 0; i < geometry->numVertices; i++)
+        WriteVertex(inst, inst->vertices + i * inst->stride, geometry, i);
+    unsigned int index = 0;
+    for (int m = 0; m < header->numMeshes; m++) {
+        RwPspMesh &out = inst->meshes[m];
+        out.material = mesh[m].material;
+        out.firstIndex = index;
+        out.numIndices = mesh[m].numIndices;
+        out.primitive = (header->flags & rpMESHHEADERTRISTRIP) ? GU_TRIANGLE_STRIP : GU_TRIANGLES;
+        out.vertexAlpha = MeshVertexAlpha(geometry, mesh[m].indices, mesh[m].numIndices);
+        out.firstBatch = out.numBatches = 0;
+        memcpy(inst->indices + index, mesh[m].indices, mesh[m].numIndices * sizeof(uint16_t));
+        index += mesh[m].numIndices;
+    }
+    sceKernelDcacheWritebackRange(inst->vertices, geometry->numVertices * inst->stride);
+    sceKernelDcacheWritebackRange(inst->indices, index * sizeof(uint16_t));
+    return true;
+}
+
+// a geometry locked since its instance: its vertices written again (the night colours' blend, mostly)
+void Reinstance(RwPspInstance *inst, RpGeometry *geometry)
+{
+    if (inst->skinned)
+        return;
+    for (int i = 0; i < (int)inst->numVertices && i < geometry->numVertices; i++)
+        WriteVertex(inst, inst->vertices + i * inst->stride, geometry, i);
+    sceKernelDcacheWritebackRange(inst->vertices, inst->numVertices * inst->stride);
+    for (int m = 0; m < inst->numMeshes; m++)
+        inst->meshes[m].vertexAlpha =
+            MeshVertexAlpha(geometry, inst->indices + inst->meshes[m].firstIndex, inst->meshes[m].numIndices);
+}
+
+}  // namespace
+
+RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skinned)
+{
+    RpMeshHeader *header = geometry->mesh;
+    if (!header || header->numMeshes == 0 || geometry->numVertices == 0 || !geometry->morphTarget ||
+        !geometry->morphTarget[0].verts)
+        return NULL;
+    RwResEntry *entry = geometry->repEntry;
+    if (entry) {
+        RwPspInstance *inst = (RwPspInstance *)(entry + 1);
+        if (inst->serialNum != header->serialNum || inst->skinned != skinned ||
+            (geometry->lockedSinceLastInst & (rpGEOMETRYLOCKPOLYGONS | rpGEOMETRYLOCKVERTICES))) {
+            RwResourcesFreeResEntry(entry);
+            entry = NULL;
+        } else {
+            if (geometry->lockedSinceLastInst) {
+                Reinstance(inst, geometry);
+                geometry->lockedSinceLastInst = 0;
+            }
+            RwResourcesUseResEntry(entry);
+            return inst;
+        }
+    }
+    entry = RwResourcesAllocateResEntry(geometry, &geometry->repEntry, sizeof(RwPspInstance), DestroyInstance);
+    if (!entry)
+        return NULL;
+    RwPspInstance *inst = (RwPspInstance *)(entry + 1);
+    memset(inst, 0, sizeof(*inst));
+    inst->resEntry = entry;
+    inst->serialNum = header->serialNum;
+    inst->numMeshes = header->numMeshes;
+    inst->meshes = (RwPspMesh *)calloc(header->numMeshes, sizeof(RwPspMesh));
+    bool ok = inst->meshes != NULL;
+    if (ok) {
+        RpSkin *skin = skinned ? RpSkinGeometryGetSkin(geometry) : NULL;
+        ok = skin ? InstanceSkinned(inst, geometry, skin) : InstanceRigid(inst, geometry);
+    }
+    if (!ok) {
+        RwResourcesFreeResEntry(entry);
+        return NULL;
+    }
+    geometry->lockedSinceLastInst = 0;
+    return inst;
+}
+
+// ---- lights ----
+
+namespace {
+
+int numGeLights;
+bool lightingOn;
+RwRGBAReal ambientLight;
+
+inline unsigned char ClampByte(float f)
+{
+    int i = (int)(f * 255.0f + 0.5f);
+    return i < 0 ? 0 : i > 255 ? 255 : (unsigned char)i;
+}
+
+inline unsigned int RealToGe(const RwRGBAReal &c, float scale)
+{
+    return ClampByte(c.red * scale) | ClampByte(c.green * scale) << 8 | ClampByte(c.blue * scale) << 16 | 0xff000000u;
+}
+
+void SetLighting(bool on)
+{
+    if (on == lightingOn)
+        return;
+    if (on)
+        sceGuEnable(GU_LIGHTING);
+    else
+        sceGuDisable(GU_LIGHTING);
+    lightingOn = on;
+}
+
+}  // namespace
+
+bool rwPspSetupLights(RpAtomic *, RpWorldSector *)
+{
+    RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
+    ambientLight.red = ambientLight.green = ambientLight.blue = 0.0f;
+    ambientLight.alpha = 1.0f;
+    int n = 0;
+    bool any = false;
+    if (world) {
+        RwLLLink *cur = rwLinkListGetFirstLLLink(&world->directionalLightList);
+        RwLLLink *end = rwLinkListGetTerminator(&world->directionalLightList);
+        for (; cur != end; cur = rwLLLinkGetNext(cur)) {
+            RpLight *light = rwLLLinkGetData(cur, RpLight, inWorld);
+            if (!rwObjectTestFlags(light, rpLIGHTLIGHTATOMICS))
+                continue;
+            any = true;
+            if (RpLightGetType(light) == rpLIGHTDIRECTIONAL) {
+                if (n >= 4)
+                    continue;
+                const RwV3d *at = &RwFrameGetLTM(RpLightGetFrame(light))->at;
+                ScePspFVector3 dir = {-at->x, -at->y, -at->z};
+                sceGuLight(n, GU_DIRECTIONAL, GU_DIFFUSE, &dir);
+                sceGuLightColor(n, GU_DIFFUSE, RealToGe(light->color, 1.0f));
+                sceGuEnable(GU_LIGHT0 + n);
+                n++;
+            } else if (RpLightGetType(light) == rpLIGHTAMBIENT) {
+                ambientLight.red += light->color.red;
+                ambientLight.green += light->color.green;
+                ambientLight.blue += light->color.blue;
+            }
+        }
+    }
+    for (int i = n; i < numGeLights; i++)
+        sceGuDisable(GU_LIGHT0 + i);
+    numGeLights = n;
+    return any;
+}
+
+void rwPspSetMaterial(const RwRGBA &colour, const RwSurfaceProperties &surface, RwUInt32 geometryFlags, bool prelit,
+                      bool lit)
+{
+    static const RwRGBA white = {255, 255, 255, 255};
+    const RwRGBA &mat = (geometryFlags & rpGEOMETRYMODULATEMATERIALCOLOR) ? colour : white;
+    unsigned int matGe = GeColour(mat);
+
+    if (!lit) {
+        if (!prelit) {
+            // no vertex colour: the GE draws in the material's colour
+            SetLighting(false);
+            sceGuColor(matGe);
+        } else if (matGe == 0xffffffffu) {
+            SetLighting(false);
+        } else {
+            // the vertex colour times the material's: the ambient term, with no lights
+            SetLighting(true);
+            for (int i = 0; i < numGeLights; i++)
+                sceGuDisable(GU_LIGHT0 + i);
+            numGeLights = 0;
+            sceGuColorMaterial(GU_AMBIENT);
+            sceGuAmbient(matGe);
+            sceGuModelColor(0, matGe, 0, 0);
+        }
+        return;
+    }
+
+    SetLighting(true);
+    RwRGBA amb;
+    amb.red = ClampByte(ambientLight.red * surface.ambient);
+    amb.green = ClampByte(ambientLight.green * surface.ambient);
+    amb.blue = ClampByte(ambientLight.blue * surface.ambient);
+    amb.alpha = 255;
+    unsigned int diffuse = ClampByte(mat.red / 255.0f * surface.diffuse) | ClampByte(mat.green / 255.0f * surface.diffuse) << 8 |
+                           ClampByte(mat.blue / 255.0f * surface.diffuse) << 16 | (unsigned int)mat.alpha << 24;
+    if (prelit) {
+        // emissive: the ambient light times the material; the vertex colour times the material through the ambient
+#define DIV255(x) (((unsigned int)(x) * 0x8081u) >> 23)
+        unsigned int emissive = DIV255(mat.red * amb.red) | DIV255(mat.green * amb.green) << 8 |
+                                DIV255(mat.blue * amb.blue) << 16;
+#undef DIV255
+        sceGuColorMaterial(GU_AMBIENT);
+        sceGuAmbient(matGe);
+        sceGuModelColor(emissive, matGe, diffuse, 0);
+    } else {
+        sceGuColorMaterial(0);
+        sceGuAmbient(GeColour(amb));
+        sceGuModelColor(0, matGe, diffuse, 0);
+        sceGuAmbientColor(matGe);
+    }
+}
+
+// ---- the CPU's clipping of what the GE would drop ----
+
+namespace {
+
+// how far outside the screen a corner may go, in multiples of the view window (the GE's drawing area is 4096 pixels
+// round its centre: 1800 pixels each side of a 480 pixel screen, 1900 of 272)
+const float GUARD_X = 7.0f, GUARD_Y = 13.0f;
+
+struct ClipVertex
+{
+    float view[3];        // camera space
+    uint8_t data[48];     // the instance's vertex
+};
+
+struct Clipper
+{
+    const RwPspInstance *inst;
+    ScePspFMatrix4 modelView;
+    float nearZ, vwX, vwY;
+
+    void ToView(const uint8_t *vertex, float *out) const
+    {
+        const float *p = (const float *)(vertex + inst->offPos);
+        const ScePspFMatrix4 &m = modelView;
+        out[0] = m.x.x * p[0] + m.y.x * p[1] + m.z.x * p[2] + m.w.x;
+        out[1] = m.x.y * p[0] + m.y.y * p[1] + m.z.y * p[2] + m.w.y;
+        out[2] = m.x.z * p[0] + m.y.z * p[1] + m.z.z * p[2] + m.w.z;
+    }
+    // the planes: 0 near, 1-4 the guard band's sides; > 0 inside
+    float Distance(const float *v, int plane) const
+    {
+        switch (plane) {
+        case 0: return v[2] - nearZ;
+        case 1: return GUARD_X * vwX * v[2] - v[0];
+        case 2: return GUARD_X * vwX * v[2] + v[0];
+        case 3: return GUARD_Y * vwY * v[2] - v[1];
+        default: return GUARD_Y * vwY * v[2] + v[1];
+        }
+    }
+    void Lerp(ClipVertex *out, const ClipVertex *a, const ClipVertex *b, float t) const
+    {
+        for (int k = 0; k < 3; k++)
+            out->view[k] = a->view[k] + (b->view[k] - a->view[k]) * t;
+        memcpy(out->data, a->data, inst->stride);
+        const float *pa, *pb;
+        float *po;
+        if (inst->offUV != NONE) {
+            pa = (const float *)(a->data + inst->offUV); pb = (const float *)(b->data + inst->offUV);
+            po = (float *)(out->data + inst->offUV);
+            po[0] = pa[0] + (pb[0] - pa[0]) * t;
+            po[1] = pa[1] + (pb[1] - pa[1]) * t;
+        }
+        if (inst->offColour != NONE) {
+            const uint8_t *ca = a->data + inst->offColour, *cb = b->data + inst->offColour;
+            uint8_t *co = out->data + inst->offColour;
+            for (int k = 0; k < 4; k++)
+                co[k] = (uint8_t)(ca[k] + (cb[k] - ca[k]) * t);
+        }
+        if (inst->offNormal != NONE) {
+            const signed char *na = (const signed char *)(a->data + inst->offNormal),
+                              *nb = (const signed char *)(b->data + inst->offNormal);
+            signed char *no = (signed char *)(out->data + inst->offNormal);
+            for (int k = 0; k < 3; k++)
+                no[k] = (signed char)(na[k] + (nb[k] - na[k]) * t);
+        }
+        pa = (const float *)(a->data + inst->offPos); pb = (const float *)(b->data + inst->offPos);
+        po = (float *)(out->data + inst->offPos);
+        for (int k = 0; k < 3; k++)
+            po[k] = pa[k] + (pb[k] - pa[k]) * t;
+    }
+    // a triangle clipped against the planes into a fan, written to out as triangles: the vertices written
+    int ClipTriangle(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, uint8_t *out) const
+    {
+        ClipVertex polyA[12], polyB[12];
+        ClipVertex *in = polyA, *res = polyB;
+        int n = 3;
+        const uint8_t *src[3] = {v0, v1, v2};
+        for (int i = 0; i < 3; i++) {
+            memcpy(in[i].data, src[i], inst->stride);
+            ToView(src[i], in[i].view);
+        }
+        for (int plane = 0; plane < 5 && n >= 3; plane++) {
+            int m = 0;
+            for (int i = 0; i < n; i++) {
+                const ClipVertex &a = in[i], &b = in[(i + 1) % n];
+                float da = Distance(a.view, plane), db = Distance(b.view, plane);
+                if (da >= 0.0f && m < 12)
+                    res[m++] = a;
+                if ((da >= 0.0f) != (db >= 0.0f) && m < 12)
+                    Lerp(&res[m++], &a, &b, da / (da - db));
+            }
+            ClipVertex *t = in;
+            in = res;
+            res = t;
+            n = m;
+        }
+        int written = 0;
+        for (int i = 1; i + 1 < n; i++) {
+            memcpy(out + (written++) * inst->stride, in[0].data, inst->stride);
+            memcpy(out + (written++) * inst->stride, in[i].data, inst->stride);
+            memcpy(out + (written++) * inst->stride, in[i + 1].data, inst->stride);
+        }
+        return written;
+    }
+    // whether the GE would drop it: a corner behind the near plane or outside the guard band
+    bool Needs(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, bool *visible) const
+    {
+        float a[3], b[3], c[3];
+        ToView(v0, a);
+        ToView(v1, b);
+        ToView(v2, c);
+        bool needs = false;
+        *visible = true;
+        for (int plane = 0; plane < 5; plane++) {
+            float da = Distance(a, plane), db = Distance(b, plane), dc = Distance(c, plane);
+            if (da < 0.0f && db < 0.0f && dc < 0.0f) {
+                *visible = false;  // all outside one plane: nothing to draw
+                return false;
+            }
+            if (da < 0.0f || db < 0.0f || dc < 0.0f)
+                needs = true;
+        }
+        return needs;
+    }
+};
+
+// does the atomic's bounding sphere reach behind the near plane or out of the guard band?
+bool NeedsClipping(RpAtomic *atomic)
+{
+    const RwSphere *sphere = RpAtomicGetWorldBoundingSphere(atomic);
+    const ScePspFMatrix4 &v = rwPspCamera.view;
+    const RwV3d &c = sphere->center;
+    float z = v.x.z * c.x + v.y.z * c.y + v.z.z * c.z + v.w.z;
+    float x = v.x.x * c.x + v.y.x * c.y + v.z.x * c.z + v.w.x;
+    float y = v.x.y * c.x + v.y.y * c.y + v.z.y * c.z + v.w.y;
+    float r = sphere->radius;
+    RwCamera *camera = rwPspCamera.camera;
+    if (!camera)
+        return false;
+    if (z - r < camera->nearPlane * 1.5f)
+        return true;
+    float gx = GUARD_X * camera->viewWindow.x, gy = GUARD_Y * camera->viewWindow.y;
+    // the sphere against the guard band's planes (normalised roughly)
+    if (fabsf(x) + r * 1.2f > gx * (z - r) || fabsf(y) + r * 1.2f > gy * (z - r))
+        return true;
+    return false;
+}
+
+void Multiply(ScePspFMatrix4 *out, const ScePspFMatrix4 &a, const ScePspFMatrix4 &b)
+{
+    // out = a * b (column vectors: b applied first)
+    const float *A = &a.x.x, *B = &b.x.x;
+    float *O = &out->x.x;
+    for (int col = 0; col < 4; col++)
+        for (int row = 0; row < 4; row++)
+            O[col * 4 + row] = A[0 * 4 + row] * B[col * 4 + 0] + A[1 * 4 + row] * B[col * 4 + 1] +
+                               A[2 * 4 + row] * B[col * 4 + 2] + A[3 * 4 + row] * B[col * 4 + 3];
+}
+
+// a mesh's triangles: the ones the GE would drop clipped here, the others drawn as they are
+void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world)
+{
+    Clipper clip;
+    clip.inst = inst;
+    Multiply(&clip.modelView, rwPspCamera.view, world);
+    clip.nearZ = rwPspCamera.camera->nearPlane;
+    clip.vwX = rwPspCamera.camera->viewWindow.x;
+    clip.vwY = rwPspCamera.camera->viewWindow.y;
+    const uint16_t *idx = inst->indices + mesh.firstIndex;
+    bool strip = mesh.primitive == GU_TRIANGLE_STRIP;
+    unsigned int numTris = strip ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
+    // the triangles kept as they are, as a list of indices; the clipped ones as vertices of their own
+    uint16_t *keep = (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16);
+    if (!keep)
+        return;
+    unsigned int numKeep = 0;
+    const unsigned int MAX_CLIPPED = 512;  // vertices of clipped triangles a mesh
+    uint8_t *clipped = (uint8_t *)rwPspFrameMemory(MAX_CLIPPED * inst->stride);
+    unsigned int numClipped = 0;
+    for (unsigned int t = 0; t < numTris; t++) {
+        uint16_t i0, i1, i2;
+        if (strip) {
+            i0 = idx[t]; i1 = idx[t + 1]; i2 = idx[t + 2];
+            if (i0 == i1 || i1 == i2 || i0 == i2)
+                continue;
+            if (t & 1) {
+                uint16_t s = i0; i0 = i1; i1 = s;
+            }
+        } else {
+            i0 = idx[t * 3]; i1 = idx[t * 3 + 1]; i2 = idx[t * 3 + 2];
+        }
+        const uint8_t *v0 = inst->vertices + i0 * inst->stride, *v1 = inst->vertices + i1 * inst->stride,
+                      *v2 = inst->vertices + i2 * inst->stride;
+        bool visible;
+        if (!clip.Needs(v0, v1, v2, &visible)) {
+            if (visible) {
+                keep[numKeep++] = i0;
+                keep[numKeep++] = i1;
+                keep[numKeep++] = i2;
+            }
+            continue;
+        }
+        if (clipped && numClipped + 30 <= MAX_CLIPPED)
+            numClipped += clip.ClipTriangle(v0, v1, v2, clipped + numClipped * inst->stride);
+    }
+    if (numKeep) {
+        sceGuDrawArray(GU_TRIANGLES, inst->vtype, numKeep, keep, inst->vertices);
+        rwPspDrawCalls++;
+    }
+    if (numClipped) {
+        sceGuDrawArray(GU_TRIANGLES, inst->vtype & ~GU_INDEX_BITS, numClipped, NULL, clipped);
+        rwPspDrawCalls++;
+    }
+}
+
+}  // namespace
+
+// ---- drawing an instance ----
+
+void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *inst, RwUInt32 flags, bool lit)
+{
+    const RwMatrix *ltm = RwFrameGetLTM(RpAtomicGetFrame(atomic));
+    ScePspFMatrix4 world;
+    rwPspMatrix(&world, ltm);
+    rwPspFlushState();
+    sceGuSetMatrix(GU_MODEL, &world);
+    bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
+    bool clip = !inst->skinned && NeedsClipping(atomic);
+    for (int m = 0; m < inst->numMeshes; m++) {
+        const RwPspMesh &mesh = inst->meshes[m];
+        RpMaterial *material = mesh.material;
+        rwPspSetMaterial(material->color, material->surfaceProps, flags, prelit, lit);
+        RwTexture *texture = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) ? material->texture : NULL;
+        if (texture)
+            rwPspSetTexture(texture->raster, RwTextureGetAddressingU(texture), RwTextureGetAddressingV(texture),
+                            RwTextureGetFilterMode(texture));
+        else
+            rwPspSetTextureRaster(NULL);
+        rwPspSetVertexAlpha(mesh.vertexAlpha || material->color.alpha != 255);
+        rwPspFlushState();
+        if (inst->skinned) {
+            for (int b = mesh.firstBatch; b < mesh.firstBatch + mesh.numBatches; b++) {
+                const RwPspBatch &batch = inst->batches[b];
+                if (!batch.numIndices)
+                    continue;
+                const RwMatrix *bones = _rpSkinGlobals.matrixCache.aligned;
+                for (int k = 0; k < batch.numBones; k++) {
+                    ScePspFMatrix4 bone;
+                    rwPspMatrix(&bone, &bones[batch.bones[k]]);
+                    sceGuBoneMatrix(k, &bone);
+                }
+                sceGuDrawArray(GU_TRIANGLES, batch.vtype, batch.numIndices, inst->indices + batch.firstIndex,
+                               inst->vertices + batch.vertexOffset);
+                rwPspDrawCalls++;
+                rwPspTriangles += batch.numIndices / 3;
+            }
+        } else if (clip) {
+            DrawClipped(inst, mesh, world);
+        } else {
+            sceGuDrawArray(mesh.primitive, inst->vtype, mesh.numIndices, inst->indices + mesh.firstIndex,
+                           inst->vertices);
+            rwPspDrawCalls++;
+            rwPspTriangles += mesh.primitive == GU_TRIANGLES ? mesh.numIndices / 3 : mesh.numIndices - 2;
+        }
+    }
+}
+
+// The environment map over a mesh (matfx's, the cars' shine): a second pass of the mesh with the GE's texture
+// projection from the normals, added on top
+void rwPspDrawEnvMapPass(RwPspInstance *inst, int m, RwTexture *envTexture, float coefficient)
+{
+    if (!envTexture || inst->offNormal == NONE || inst->skinned)
+        return;
+    const RwPspMesh &mesh = inst->meshes[m];
+    rwPspSetTexture(envTexture->raster, rwTEXTUREADDRESSWRAP, rwTEXTUREADDRESSWRAP, rwFILTERLINEAR);
+    RwBlendFunction src = rwPspState.srcBlend, dst = rwPspState.destBlend;
+    bool zWrite = rwPspState.zWrite;
+    rwPspState.srcBlend = rwBLENDSRCALPHA;
+    rwPspState.destBlend = rwBLENDONE;
+    rwPspState.zWrite = false;
+    rwPspSetVertexAlpha(true);
+    rwPspFlushState();
+    unsigned char a = (unsigned char)(coefficient > 1.0f ? 255 : coefficient * 255.0f);
+    sceGuDisable(GU_LIGHTING);
+    sceGuColor(0x00ffffff | (unsigned int)a << 24);
+    sceGuTexMapMode(GU_ENVIRONMENT_MAP, 1, 2);
+    sceGuTexProjMapMode(GU_NORMALIZED_NORMAL);
+    // the GE's light vectors for the map: the camera's right and up
+    ScePspFVector3 right = {-rwPspCamera.view.x.x, -rwPspCamera.view.y.x, -rwPspCamera.view.z.x};
+    ScePspFVector3 up = {rwPspCamera.view.x.y, rwPspCamera.view.y.y, rwPspCamera.view.z.y};
+    sceGuLight(1, GU_DIRECTIONAL, GU_DIFFUSE, &right);
+    sceGuLight(2, GU_DIRECTIONAL, GU_DIFFUSE, &up);
+    sceGuDrawArray(mesh.primitive, inst->vtype & ~GU_COLOR_BITS, mesh.numIndices, inst->indices + mesh.firstIndex,
+                   inst->vertices);
+    sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+    rwPspDrawCalls++;
+    rwPspState.srcBlend = src;
+    rwPspState.destBlend = dst;
+    rwPspState.zWrite = zWrite;
+    rwPspSetVertexAlpha(false);
+    lightingOn = false;
+    numGeLights = 4;  // the next lights' setup turns off what it doesn't use
+}
+
+// ---- the nodes ----
+
+namespace {
+
+RwBool AtomicNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
+{
+    RpAtomic *atomic = (RpAtomic *)RxPipelineNodeParamGetData(params);
+    RpGeometry *geometry = RpAtomicGetGeometry(atomic);
+    if (!geometry || geometry->numVertices == 0)
+        return TRUE;
+    RwPspInstance *inst = rwPspInstanceGeometry(atomic, geometry, false);
+    if (!inst)
+        return TRUE;
+    bool lit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
+    rwPspDrawInstance(atomic, geometry, inst, geometry->flags, lit);
+    return TRUE;
+}
+
+RwMatrix *PrepareSkinMatrices(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy)
+{
+    RwMatrix *matrixArray = _rpSkinGlobals.matrixCache.aligned;
+    if (!hierarchy)
+        return matrixArray;
+    const RwMatrix *skinToBone = RpSkinGetSkinToBoneMatrices(skin);
+    if (hierarchy->flags & rpHANIMHIERARCHYNOMATRICES) {
+        RwMatrix inverseAtomicLTM, tmp;
+        RwMatrixInvert(&inverseAtomicLTM, RwFrameGetLTM(RpAtomicGetFrame(atomic)));
+        for (int i = 0; i < hierarchy->numNodes; i++) {
+            RwMatrixMultiply(&tmp, &skinToBone[i], RwFrameGetLTM(hierarchy->pNodeInfo[i].pFrame));
+            RwMatrixMultiply(&matrixArray[i], &tmp, &inverseAtomicLTM);
+        }
+    } else if (hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES) {
+        for (int i = 0; i < hierarchy->numNodes; i++)
+            RwMatrixMultiply(&matrixArray[i], &skinToBone[i], &hierarchy->pMatrixArray[i]);
+    } else {
+        RwMatrix inverseAtomicLTM, tmp;
+        RwMatrixInvert(&inverseAtomicLTM, RwFrameGetLTM(RpAtomicGetFrame(atomic)));
+        for (int i = 0; i < hierarchy->numNodes; i++) {
+            RwMatrixMultiply(&tmp, &skinToBone[i], &hierarchy->pMatrixArray[i]);
+            RwMatrixMultiply(&matrixArray[i], &tmp, &inverseAtomicLTM);
+        }
+    }
+    return matrixArray;
+}
+
+RwBool SkinNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
+{
+    RpAtomic *atomic = (RpAtomic *)RxPipelineNodeParamGetData(params);
+    RpGeometry *geometry = RpAtomicGetGeometry(atomic);
+    if (!geometry || geometry->numVertices == 0)
+        return TRUE;
+    RpSkin *skin = RpSkinGeometryGetSkin(geometry);
+    RpHAnimHierarchy *hierarchy = RpSkinAtomicGetHAnimHierarchy(atomic);
+    if (!skin || !hierarchy)
+        return AtomicNodeBody(NULL, params);
+    RwPspInstance *inst = rwPspInstanceGeometry(atomic, geometry, true);
+    if (!inst)
+        return TRUE;
+    PrepareSkinMatrices(atomic, skin, hierarchy);
+    bool lit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
+    rwPspDrawInstance(atomic, geometry, inst, geometry->flags, lit);
+    return TRUE;
+}
+
+// SA's world has its models as atomics: its sectors hold no geometry to draw
+RwBool WorldSectorNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *) { return TRUE; }
+
+// Im3D: the transform node keeps the pool, the submit node draws it
+rwIm3DPool *im3DPool;
+
+RwBool Im3DInstanceNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
+{
+    im3DPool = (rwIm3DPool *)RxPipelineNodeParamGetData(params);
+    return TRUE;
+}
+
+struct Im3DVertex
+{
+    float u, v;
+    unsigned int colour;
+    float x, y, z;
+};
+
+RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
+{
+    if (!im3DPool)
+        return TRUE;
+    const _rwIm3DPoolStash *stash = &im3DPool->stash;
+    const RwIm3DVertex *vertices = (const RwIm3DVertex *)im3DPool->elements;
+    unsigned int numVertices = im3DPool->numElements;
+    int prim;
+    switch (stash->primType) {
+    case rwPRIMTYPELINELIST: prim = GU_LINES; break;
+    case rwPRIMTYPEPOLYLINE: prim = GU_LINE_STRIP; break;
+    case rwPRIMTYPETRISTRIP: prim = GU_TRIANGLE_STRIP; break;
+    case rwPRIMTYPETRIFAN: prim = GU_TRIANGLE_FAN; break;
+    case rwPRIMTYPEPOINTLIST: prim = GU_POINTS; break;
+    default: prim = GU_TRIANGLES; break;
+    }
+    unsigned int count = stash->indices ? stash->numIndices : numVertices;
+    if (!count)
+        return TRUE;
+    // without rwIM3D_VERTEXUV the D3D9 driver draws with no texture
+    RwRaster *saved = rwPspState.textureRaster;
+    if (!(stash->flags & rwIM3D_VERTEXUV))
+        rwPspSetTextureRaster(NULL);
+    rwPspFlushState();
+    Im3DVertex *out = (Im3DVertex *)rwPspFrameMemory(count * sizeof(Im3DVertex));
+    if (out) {
+        for (unsigned int i = 0; i < count; i++) {
+            const RwIm3DVertex &v = vertices[stash->indices ? stash->indices[i] : i];
+            out[i].u = v.u;
+            out[i].v = v.v;
+            out[i].colour = (v.color & 0xff00ff00u) | ((v.color >> 16) & 0xffu) | ((v.color & 0xffu) << 16);
+            out[i].x = v.objVertex.x;
+            out[i].y = v.objVertex.y;
+            out[i].z = v.objVertex.z;
+        }
+        if (stash->ltm)
+            rwPspSetWorldMatrix(stash->ltm);
+        else
+            rwPspSetIdentityWorld();
+        sceGuDisable(GU_LIGHTING);
+        lightingOn = false;
+        sceGuDrawArray(prim, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, count, NULL, out);
+        rwPspDrawCalls++;
+    }
+    if (!(stash->flags & rwIM3D_VERTEXUV))
+        rwPspSetTextureRaster(saved);
+    return TRUE;
+}
+
+RxNodeDefinition MakeNode(const char *name, RxNodeBodyFn body)
+{
+    RxNodeDefinition node;
+    memset(&node, 0, sizeof(node));
+    node.name = (RwChar *)name;
+    node.nodeMethods.nodeBody = body;
+    node.editable = rxNODEDEFCONST;
+    return node;
+}
+
+}  // namespace
+
+RxNodeDefinition *rwPspAtomicNode()
+{
+    static RxNodeDefinition node = MakeNode("nodePspAtomicAllInOne.csl", AtomicNodeBody);
+    return &node;
+}
+
+RxNodeDefinition *rwPspSkinNode()
+{
+    static RxNodeDefinition node = MakeNode("nodePspSkinAtomicAllInOne.csl", SkinNodeBody);
+    return &node;
+}
+
+void rwPspPipesOpen() {}
+void rwPspPipesClose() {}
+
+// ---- RenderWare's D3D9 names for the nodes and the world plugin's platform calls ----
+
+extern "C" {
+
+RxNodeDefinition *RxNodeDefinitionGetD3D9AtomicAllInOne(void) { return rwPspAtomicNode(); }
+
+RxNodeDefinition *RxNodeDefinitionGetD3D9WorldSectorAllInOne(void)
+{
+    static RxNodeDefinition node = MakeNode("nodePspWorldSectorAllInOne.csl", WorldSectorNodeBody);
+    return &node;
+}
+
+RxNodeDefinition *RxNodeDefinitionGetD3D9ImmInstance(void)
+{
+    static RxNodeDefinition node = MakeNode("nodePspImmInstance.csl", Im3DInstanceNodeBody);
+    return &node;
+}
+
+RxNodeDefinition *RxNodeDefinitionGetD3D9SubmitNoLight(void)
+{
+    static RxNodeDefinition node = MakeNode("nodePspSubmitNoLight.csl", Im3DSubmitNodeBody);
+    return &node;
+}
+
+RxNodeDefinition *RxNodeDefinitionGetD3D9SkinAtomicAllInOne(void) { return rwPspSkinNode(); }
+
+RwBool _rpD3D9LightPluginAttach(void) { return TRUE; }
+RwBool _rwD3D9LightsOpen(void) { return TRUE; }
+void _rwD3D9LightsClose(void) {}
+RwBool _rwD3D9Im3DRenderOpen(void) { return TRUE; }
+void _rwD3D9Im3DRenderClose(void) {}
+
+// world/pipe/p2/mbr/native.c: pre-instanced geometry, which PC's files don't have
+RpGeometry *_rpGeometryNativeRead(RwStream *, RpGeometry *geometry) { return geometry; }
+RwInt32 _rpGeometryNativeSize(const RpGeometry *) { return 0; }
+RwStream *_rpGeometryNativeWrite(RwStream *stream, const RpGeometry *) { return stream; }
+RpWorldSector *_rpWorldSectorNativeRead(RwStream *, RpWorldSector *sector) { return sector; }
+RwInt32 _rpWorldSectorNativeSize(const RpWorldSector *) { return 0; }
+RwStream *_rpWorldSectorNativeWrite(RwStream *stream, const RpWorldSector *) { return stream; }
+
+// ---- matfx: its atomics drawn by the default pipeline (the base pass); the cars' shine is the car pipeline's ----
+
+RpAtomic *_rpMatFXPipelineAtomicSetup(RpAtomic *atomic)
+{
+    atomic->pipeline = NULL;  // the default atomic pipeline
+    return atomic;
+}
+RpWorldSector *_rpMatFXPipelineWorldSectorSetup(RpWorldSector *worldSector) { return worldSector; }
+RwBool _rpMatFXPipelinesCreate(void) { return TRUE; }
+RwBool _rpMatFXPipelinesDestroy(void) { return TRUE; }
+RwTexture *_rpMatFXSetupBumpMapTexture(const RwTexture *baseTexture, const RwTexture *)
+{
+    return (RwTexture *)baseTexture;
+}
+RwBool _rpMatFXSetupDualRenderState(struct MatFXDualData *, RwRenderState) { return TRUE; }
+
+// ---- skin2's platform side ----
+
+SkinGlobals _rpSkinGlobals;
+RpGeometry *_rpSkinInitialize(RpGeometry *geometry) { return geometry; }
+RpGeometry *_rpSkinDeinitialize(RpGeometry *geometry) { return geometry; }
+RwStream *_rpSkinGeometryNativeRead(RwStream *stream, RpGeometry *) { return stream; }
+RwInt32 _rpSkinGeometryNativeSize(const RpGeometry *) { return 0; }
+RwStream *_rpSkinGeometryNativeWrite(RwStream *stream, const RpGeometry *) { return stream; }
+
+RxPipeline *_rpSkinD3D9CreatePlainPipe(void)
+{
+    RxPipeline *pipe = RxPipelineCreate();
+    if (!pipe)
+        return NULL;
+    pipe->pluginId = rwID_SKINPLUGIN;
+    RxLockedPipe *locked = RxPipelineLock(pipe);
+    if (!locked || !RxLockedPipeAddFragment(locked, NULL, rwPspSkinNode(), NULL) || !RxLockedPipeUnlock(locked)) {
+        RxPipelineDestroy(pipe);
+        return NULL;
+    }
+    return pipe;
+}
+
+RwBool _rpSkinPipelinesDestroy(void)
+{
+    for (unsigned i = 0; i < sizeof(_rpSkinGlobals.platform.pipelines) / sizeof(_rpSkinGlobals.platform.pipelines[0]);
+         i++) {
+        if (_rpSkinGlobals.platform.pipelines[i]) {
+            RxPipelineDestroy(_rpSkinGlobals.platform.pipelines[i]);
+            _rpSkinGlobals.platform.pipelines[i] = NULL;
+        }
+    }
+    return TRUE;
+}
+
+}  // extern "C"

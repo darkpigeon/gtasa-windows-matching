@@ -1,3 +1,8 @@
+#if defined(PLATFORM_PSP)
+class CAEStreamingDecoder;
+class CAEDataStream;
+CAEStreamingDecoder *PspCreateStreamDecoder(CAEDataStream *dataStream, bool bStream);
+#endif
 #include "AEStreamThread.h"
 #include "AEAudioUtility.h"
 #include "AEStreamingChannel.h"
@@ -195,7 +200,12 @@ void CAEStreamThread::Service()
         if (bUserNextTrack)
             nextTrack = userTracksStuff.CreateDecoder(NextTrackID);
         else
+#if defined(PLATFORM_PSP)
+            // the PSP's: the converted packs' MP3 on the Media Engine (port/psp/audio/mp3decoder_psp.cpp)
+            nextTrack = PspCreateStreamDecoder(m_pTrackLoader->GetDataStream(NextTrackID), false);
+#else
             nextTrack = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(NextTrackID), false);
+#endif
 
         if (nextTrack && !nextTrack->Initialise())
         {
@@ -218,7 +228,11 @@ void CAEStreamThread::Service()
         if (bUserTrack)
             track = userTracksStuff.CreateDecoder(TrackID);
         else
+#if defined(PLATFORM_PSP)
+            track = PspCreateStreamDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
+#else
             track = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
+#endif
 
         if (track && track->Initialise())
         {
