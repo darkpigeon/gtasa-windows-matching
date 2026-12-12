@@ -23,7 +23,7 @@ CPedList CFormation::m_Peds;
 Int32 CFormation::m_aPedLinkToDestinations[FORMATION_MAX_PEDS];
 Int32 CFormation::m_aFinalPedLinkToDestinations[FORMATION_MAX_PEDS];
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the gather radius's `case`s (a group of 3 or
+// The numbers left bare in this file (#4452) are Android's literals too: the gather radius's `case`s (a group of 3 or
 // 4, each named by its FORMATION_GATHER_RADIUS_*), the far-away starts of the nearest-distance searches (10000000.0f,
 // 999999.9f), a box's corners by index (`(C + 2) & 3` the one opposite C) and the tuning floats
 

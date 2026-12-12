@@ -17,7 +17,7 @@
 #include <stdlib.h>
 
 // how far back along this frame's move the i-th of n particles goes, as AddSparks, AddWheelSand and AddWheelDust write
-// it. Its own parentheses are what AddSparks needs (sa_modern#1766)
+// it. Its own parentheses are what AddSparks needs (#1766)
 // real name unknown: named from its use in Fx_c::AddSparks, AddWheelSand and AddWheelDust (was UNK_MACRO_49F040)
 #define FxStepBackFraction(i, n) (1.0f - (float)(i) / (float)(n))
 
@@ -33,7 +33,7 @@ float g_windStrength = 1.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's fx.cpp has 160 of their 160 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 Fx_c::Fx_c()
 {
@@ -467,12 +467,10 @@ void Fx_c::AddWheelSpray(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, boo
             RwV3d vel = pVeh->m_vecMoveSpeed * CGeneral::GetRandomNumberInRange(30.0f - variance, 30.0f + variance);
 
             float particlesPerMeter = 1.0f;
-            CVector moveVec = pVeh->m_vecMoveSpeed * CTimer::GetTimeStep();
-            float vehSpeed = moveVec.Magnitude();
-            // a macro clamp (sa_modern#2808): libGTASA has the conversion and the integer clamp on one row, 876:25, the
-            // initialiser's first column, which r15c gives MAX() but not Android's two statements or a written-out
-            // ternary; MAX((int32)..., 1) is 9 bytes off here
-            int32 numParticles = MAX(1, (int32)(vehSpeed * particlesPerMeter));
+            // A fix of PC's own frame-rate dependence (#4956): PC adds particlesPerMeter of this frame's travel, at
+            // least one a frame, so below 25 m/s at 25 fps it's one a frame, as many a second as there are frames.
+            // Here it's PC's count for a 25 fps frame, shared out by the game clock
+            int32 numParticles = FxParticlesThisFrameAlong(particlesPerMeter, pVeh->m_vecMoveSpeed, pVeh->RandomSeed);
 
             for (int32 i = 0; i < numParticles; i++)
             {
@@ -489,6 +487,8 @@ void Fx_c::AddWheelSpray(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, boo
     }
 }
 
+// grass, gravel and mud thrown up by a wheel, a 25 fps frame (#4956): PC's 3 a frame
+#define WHEEL_DIRT_PARTICLES_PER_FRAME 3
 
 void Fx_c::AddWheelGrass(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, float lightMult)
 {
@@ -521,7 +521,9 @@ void Fx_c::AddWheelGrass(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, flo
 
         FxPrtMult_c fxMults(0.03f, 0.09f, 0.03f, 1.0f, 0.0f, 0.0f, 0.05f);
 
-        for (int32 i = 0; i < 3; i++)
+        // A fix of PC's own frame-rate dependence (#4956): three a frame, as many a second as there are frames
+        int32 numParticles = FxParticlesThisFrame(WHEEL_DIRT_PARTICLES_PER_FRAME, pVeh->RandomSeed);
+        for (int32 i = 0; i < numParticles; i++)
         {
             fxMults.m_size = CGeneral::GetRandomNumberInRange(0.03f, 0.06f);
 
@@ -571,7 +573,9 @@ void Fx_c::AddWheelGravel(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, fl
 
         FxPrtMult_c fxMults(0.25f, 0.25f, 0.25f, 1.0f, 0.0f, 0.0f, 0.05f);
 
-        for (int32 i = 0; i < 3; i++)
+        // A fix of PC's own frame-rate dependence (#4956): three a frame, as many a second as there are frames
+        int32 numParticles = FxParticlesThisFrame(WHEEL_DIRT_PARTICLES_PER_FRAME, pVeh->RandomSeed);
+        for (int32 i = 0; i < numParticles; i++)
         {
             fxMults.m_size = CGeneral::GetRandomNumberInRange(0.03f, 0.06f);
 
@@ -621,7 +625,9 @@ void Fx_c::AddWheelMud(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, float
 
         FxPrtMult_c fxMults(0.25f, 0.12f, 0.06f, 1.0f, 0.0f, 0.0f, 0.05f);
 
-        for (int32 i = 0; i < 3; i++)
+        // A fix of PC's own frame-rate dependence (#4956): three a frame, as many a second as there are frames
+        int32 numParticles = FxParticlesThisFrame(WHEEL_DIRT_PARTICLES_PER_FRAME, pVeh->RandomSeed);
+        for (int32 i = 0; i < numParticles; i++)
         {
             fxMults.m_size = CGeneral::GetRandomNumberInRange(0.03f, 0.06f);
 
@@ -714,8 +720,9 @@ void Fx_c::AddWheelSand(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, floa
         }
 
         CVector moveVec = pVeh->m_vecMoveSpeed * CTimer::GetTimeStep();
-        float vehSpeed = moveVec.Magnitude();
-        int32 numParticles = MAX(1, (int32)(particlesPerMeter * vehSpeed));
+        // A fix of PC's own frame-rate dependence (#4956): as AddWheelSpray's, PC's count for a 25 fps frame's travel
+        // shared out by the game clock, where PC's was at least one a frame
+        int32 numParticles = FxParticlesThisFrameAlong(particlesPerMeter, pVeh->m_vecMoveSpeed, pVeh->RandomSeed);
 
         for (int32 i = 0; i < numParticles; i++)
         {
@@ -805,8 +812,9 @@ void Fx_c::AddWheelDust(CVehicle *pVeh, CVector pos, bool8 bWheelsSpinning, floa
         }
 
         CVector moveVec = pVeh->m_vecMoveSpeed * CTimer::GetTimeStep();
-        float vehSpeed = moveVec.Magnitude();
-        int32 numParticles = MAX(1, (int32)(particlesPerMeter * vehSpeed));
+        // A fix of PC's own frame-rate dependence (#4956): as AddWheelSpray's, PC's count for a 25 fps frame's travel
+        // shared out by the game clock, where PC's was at least one a frame
+        int32 numParticles = FxParticlesThisFrameAlong(particlesPerMeter, pVeh->m_vecMoveSpeed, pVeh->RandomSeed);
 
         for (int32 i = 0; i < numParticles; i++)
         {
@@ -997,6 +1005,45 @@ FxQuality_e Fx_c::GetFxQuality()
     return m_fxQuality;
 }
 
+// this frame's share of PC's countPerFrame a 25 fps frame (fx.h, #4956): one particle each time the game clock passes
+// a step of FX_FRAME_MS / countPerFrame, so a 40 ms frame gets countPerFrame, as PC at 25 fps, and the count a second
+// stays 25 fps's at every rate (a 4 ms frame gets one on every tenth frame or so). The steps are offset by ownerKey, so
+// emitters don't all add theirs on the same frame
+int32 FxParticlesThisFrame(int32 countPerFrame, uint32 ownerKey)
+{
+    // (#4427, wrapA) Counted from the previous time's place in its FX_FRAME_MS step and the frame's signed time, the
+    // same count: the two times' own products differed by about countPerFrame * 2^32 / 40 on the frame the clock
+    // wrapped at 2^32 ms (49.7 days, which a save carries on), and as an int32 that could be about 100 million
+    // particles, a frozen frame
+    // (#4427, detA) The offset came from the owner's address (pOwner >> 4), so where the heap or .bss sat decided on
+    // which frames the particles came, and with them the rand() numbers their fx systems take: two builds of the same
+    // source, or two launches with ASLR, played differently. It comes from a number of the owner's own now (fx.h)
+    // (#4956, tidyA) Some of those numbers are slots (an explosion's, an emitter particle's), one after another, and as
+    // offsets of 0, 1, 2... ms they put the owners' steps on the same frames: at 144 or 240 fps the busiest frame had 2
+    // to 4 times the particles the addresses gave. The key is spread over the step by Fibonacci hashing (times 2^32 /
+    // the golden ratio, then the product's top bits scaled to FX_FRAME_MS), so keys 0 to 7 land 0, 24, 9, 34, 18, 3, 28
+    // and 13 ms in. Still a number of the key's alone; the count a second is the same for any offset
+    UInt32 offset = (UInt32)(((UInt64)(ownerKey * 2654435769u) * FX_FRAME_MS) >> 32);
+    Int64 phase = (CTimer::GetPreviousTimeInMilliseconds() + offset) % FX_FRAME_MS;
+    Int64 elapsed = CTimer::GetTimeSince(CTimer::GetPreviousTimeInMilliseconds());
+    return (int32)((phase + elapsed) * countPerFrame / FX_FRAME_MS - phase * countPerFrame / FX_FRAME_MS);
+}
+
+// the frame counter as it would be at 25 fps (#4956): the 25 fps frames of the game clock. The emitters' tests of one
+// frame in two, four or eight (PC's CTimer::m_FrameCounter + the model) thin them out by so many frames, more of them
+// a second at a high frame rate, and at a steady rate they'd catch FxParticlesThisFrame's frames always or never
+uint32 FxFrameCounter()
+{
+    return CTimer::GetTimeInMilliseconds() / FX_FRAME_MS;
+}
+
+// this frame's share of PC's particlesPerMeter along a frame's travel, at least one a frame (#4956): PC's count for a
+// 25 fps frame's travel (FX_FRAME_TIME_STEP of moveSpeed), shared out as above
+int32 FxParticlesThisFrameAlong(float particlesPerMeter, const CVector &moveSpeed, uint32 ownerKey)
+{
+    return FxParticlesThisFrame(MAX(1, (int32)(particlesPerMeter * moveSpeed.Magnitude() * FX_FRAME_TIME_STEP)),
+                                ownerKey);
+}
 
 void Fx_c::InitEntitySystems()
 {

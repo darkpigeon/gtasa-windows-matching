@@ -24,7 +24,7 @@ static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3
    0xff is full alpha, 24, 16 and 8 the bytes of a 32-bit pixel. `/ 255` scales by a colour's alpha; L16's converter
    uses D3D9LUMINANCE's weights with one division by 25500 (its 100 times 255), then scales to 16 bits. Image
    and raster depths (4, 8, 16, 24, 32, and 64 and 128 bits a pixel) and the adapter's colour depth are counts, not
-   codes (gtasa-windows-matching#32) */
+   codes (#4452) */
 
 /* A palettised image's or raster's palette entries: 16 at a depth of 4, 256 at a depth of 8 */
 #define D3D9PAL4ENTRIES 16 /* real name unknown */
@@ -156,7 +156,7 @@ _rwD3D9RGBToPixel(void *pixelOut, void *colIn, RwInt32 format)
 
     /* These two are RWRGBALONG's shifts written out: the macro's (RwUInt32) casts are two more front-end numbers ahead
        of _rwD3D9RasterSetFromImage (8001e0), whose VC6 room is -31..+1 (one cast keeps, two break it; crU's cwprobe on
-       main 85dc4753c after sa_modern#3777) */
+       main 85dc4753c after #3777) */
     case rwRASTERFORMAT8888:
         pixel = ((col->alpha << 24) | (col->red << 16) | (col->green << 8) | col->blue);
         break;
@@ -944,7 +944,7 @@ D3D9Image32GetFromD3D9Raster(RwImage *image, RwRaster *raster)
    file scope (the count that moves the same swap in _rwD3D9RasterSetFromImage), the helper's image const or passed as a
    void *, depth read inside the helper, the outer function's unused height dropped */
 /* (rwtag, 2026-11-15) MATCHES (0 against rwcore.lib's d3d9convrt.obj) with `(void)height;` at the top and height
-   passed into the helper (then FAKEMATCH sa_modern#2667): height's first reference now comes before the true-colour arm's
+   passed into the helper (then FAKEMATCH #2667): height's first reference now comes before the true-colour arm's
    locals,
    so its range number is below the image's and its reload comes first. (rwnat, 2026-11-15) Tag removed: the
    true-colour arm reading height first into the outer variable (its loop bound) gives the same numbering with code
@@ -964,7 +964,7 @@ D3D9Image32GetFromD3D9Raster(RwImage *image, RwRaster *raster)
    variables in the 12-byte frame, as an inlined function's locals and parameters do (solo93, above), where written in
    the caller VC6 propagates image->height into the loop test and keeps no frame. Real name unknown: an inlined
    function leaves no symbol in the SDK object, and libGTASA's driver is OpenGL, with no CU for this file (was
-   sub_7ffff0_inline, then `static __inline`, FAKEMATCH sa_modern#2547). A plain static is enough: referred to once, it's always
+   sub_7ffff0_inline, then `static __inline`, FAKEMATCH #2547). A plain static is enough: referred to once, it's always
    offered to VC6's inliner, whatever its size, and its caller's budget expands it (vch, 2026-11-25) */
 static RwInt32
 D3D9ImageFindPaletteFormat(RwImage *image, RwInt32 depth, RwInt32 height)
@@ -1208,11 +1208,11 @@ _rwD3D9ImageFindFormat(RwImage *image)
         RwUInt32 alphaBits;
         RwUInt8 *pixels;
 
-        /* Accepted as the original's (class O, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2667). */
+        /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was FAKEMATCH #2667). */
         /* This order (height read first, alphaBits zeroed after the reads) only sets VC6's
            numbering; nothing but the bytes backs it. (rwnat, 2026-11-15) height read first, so it is the third
            symbol VC6 numbers (after image and depth), its range number is below the image's and the pixel row
-           loop's exit reloads height first (sa_modern#2606); alphaBits initialised where declared, or width read first,
+           loop's exit reloads height first (#2606); alphaBits initialised where declared, or width read first,
            leaves that swap */
         height = image->height;
         width = image->width;

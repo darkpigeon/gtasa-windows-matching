@@ -15,13 +15,14 @@
 #include "../Peds/PlayerPed.h"
 #include "../Renderer/Streaming.h"
 #include "../RwStuff/TxdStore.h"
+#include "../RwStuff/handy.h"
 #include "../Task/Task.h"
 #include <stdlib.h>
 #include <string.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84fe70-84ff10, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84fe70-84ff10, #383)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the rule file's keywords' lengths ("rule" 4, "end" 3) and the tattoos'
+// The numbers left bare in this file (#4452): the rule file's keywords' lengths ("rule" 4, "end" 3) and the tattoos'
 // numbers 1 to 8
 
 // stat indices (their names aren't in the DWARF)
@@ -138,7 +139,7 @@ void CClothes::LoadClothesFile()
     };
     ClothesLoadingState loadingState = LOADING_NOTHING;
     char *pLine;
-    // RV (gtasa-windows-matching#16): libGTASA's whitespace is a function-local static (DW_OP_addr, 259), but PC builds it on the stack,
+    // RV (#3296): libGTASA's whitespace is a function-local static (DW_OP_addr, 259), but PC builds it on the stack,
     // and `static const char[]` gives other bytes (sta, rvn, 2026-11-21)
     const char whitespace[] = " \t,";
     s_native fd;
@@ -415,6 +416,21 @@ void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
     if (pTask)
         pTask->MakeAbortable(pPlayer, CTask::ABORT_PRIORITY_IMMEDIATE, NULL);
 
+    // A fix of PC's own (#4427, camA): the new clump's bone matrices aren't computed until the player's PreRender,
+    // after this frame's camera, and SetModelIndex's UpdateRpHAnim (in Dress, below) computes them from keyframes no
+    // animation has written yet. So a script's rebuild (new clothes, a haircut, the fat and muscle stats) left them
+    // as the allocation's garbage for the rest of the frame, where CCamera::ImproveNearClip reads them for the near
+    // clip (MSan, #4427 msanA). Every other frame the camera reads the matrices of the frame before, so the old
+    // clump's last ones are kept for the new one: the same skeleton, in the same place
+    RpHAnimHierarchy *pOldHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPlayer->GetRwObject());
+    int32 numLastMatrices = pOldHierarchy ? pOldHierarchy->numNodes : 0;
+    RwMatrix *pLastMatrices = NULL;
+    if (numLastMatrices > 0)
+    {
+        pLastMatrices = new RwMatrix[numLastMatrices];
+        memcpy(pLastMatrices, RpHAnimHierarchyGetMatrixArray(pOldHierarchy), numLastMatrices * sizeof(RwMatrix));
+    }
+
     pPlayer->DeleteRwObject();
     CWorld::Remove(pPlayer);
 
@@ -428,6 +444,14 @@ void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
     pPlayer->Dress();
     RpAnimBlendClumpGiveAssociations((RpClump *)pPlayer->GetRwObject(), pAnims);
     gOldClothesState = *pPlayer->GetPlayerData()->m_pClothes;
+
+    if (pLastMatrices)
+    {
+        RpHAnimHierarchy *pNewHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPlayer->GetRwObject());
+        if (pNewHierarchy && pNewHierarchy->numNodes == numLastMatrices)
+            memcpy(RpHAnimHierarchyGetMatrixArray(pNewHierarchy), pLastMatrices, numLastMatrices * sizeof(RwMatrix));
+        delete[] pLastMatrices;
+    }
 }
 
 void CClothes::RebuildPlayerIfNeeded(CPlayerPed *pPlayer)

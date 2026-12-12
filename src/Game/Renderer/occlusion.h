@@ -12,7 +12,7 @@ class CMatrix;
 #define OCCLUDER_UNITS_PER_METRE 4.0f  // real name unknown
 #define OCCLUDER_ROTATION_STEPS 256.0f  // real name unknown
 
-// 0x12 bytes (AddOne's index * 18). The number left bare here (gtasa-windows-matching#32): NextInList's 15-bit field width
+// 0x12 bytes (AddOne's index * 18). The number left bare here (#4452): NextInList's 15-bit field width
 class COccluder
 {
     Int16 iCenterX;  // 0x0

@@ -68,10 +68,10 @@ bool CObject::bAircraftCarrierSamSiteDisabled = true;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Object.cpp has 33 of their 33 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 // The constructors first, as libGTASA's Object.cpp has them (:87, ahead of operator new :265 and Init :340): they wait
-// for Init, and come out after CPool's New, Delete and IsValidPtr copies, as the original's 5a1d10-5a1df0 do (sa_modern#3751)
+// for Init, and come out after CPool's New, Delete and IsValidPtr copies, as the original's 5a1d10-5a1df0 do (#3751)
 CObject::CObject()
 {
     m_pRelatedDummy = NULL;
@@ -245,7 +245,7 @@ void CObject::Init()
     m_nObjectFlags.bEnableDisabledAttractors = false;
     m_nObjectFlags.bDoPreRenderButDontRender = false;
 
-    // RV (gtasa-windows-matching#16): libGTASA inlines CBaseModelInfo::HasColModel in this test (384, Android's `&&
+    // RV (#3296): libGTASA inlines CBaseModelInfo::HasColModel in this test (384, Android's `&&
     // CModelInfo::GetModelInfo(m_nModelIndex)->HasColModel()`), but PC tests the index alone: the HasColModel test
     // gives other bytes (59f840 differs, and 4 more Object functions) (inl, 2026-11-21)
     if (m_nModelIndex != -1)
@@ -409,15 +409,28 @@ void CObject::ProcessControl()
     if (!GetIsStuck() && !GetIsStatic() && !m_nPhysicalFlags.bDoorPhysics && !m_nPhysicalFlags.bHangingPhysics &&
         !m_nPhysicalFlags.bPoolBallPhysics)
     {
-        m_vecAverageMoveSpeed = (m_vecAverageMoveSpeed + m_vecMoveSpeed) / 2.0f;
-        m_vecAverageTurnSpeed = (m_vecAverageTurnSpeed + m_vecTurnSpeed) / 2.0f;
-        if (m_vecAverageMoveSpeed.MagnitudeSqr() < CMaths::Sqr(0.003f * CTimer::GetTimeStep()) &&
-            m_vecAverageTurnSpeed.MagnitudeSqr() < CMaths::Sqr(0.003f * CTimer::GetTimeStep()))
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). An object goes static once
+        // its speeds, averaged over about two frames, have been under 0.003 times the time step for more than 10
+        // frames: 440 ms under 0.3 m/s at 25 fps, 79 ms under 0.054 m/s at 140. A traffic cone dropped tilted onto the
+        // runway came to rest leaning 21 degrees 2.2 s later at 25 fps and was still rocking 7 s later at 140 and
+        // 300 fps. Here the test is 25 fps's whatever the frame, as CAutomobile::ProcessControl's (its comment); at
+        // 25 fps nothing changes
+        float fAverageKept = CMaths::Pow(STATIC_TEST_AVERAGE_KEPT, CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP);
+        m_vecAverageMoveSpeed = m_vecAverageMoveSpeed * fAverageKept + m_vecMoveSpeed * (1.0f - fAverageKept);
+        m_vecAverageTurnSpeed = m_vecAverageTurnSpeed * fAverageKept + m_vecTurnSpeed * (1.0f - fAverageKept);
+        if (m_vecAverageMoveSpeed.MagnitudeSqr() < CMaths::Sqr(0.003f * STATIC_TEST_FRAME_TIME_STEP) &&
+            m_vecAverageTurnSpeed.MagnitudeSqr() < CMaths::Sqr(0.003f * STATIC_TEST_FRAME_TIME_STEP))
         {
-            m_nNoOfStaticFrames++;
+            if (CTimer::IsNewStep(STATIC_TEST_FRAME_MS))
+                m_nNoOfStaticFrames++;
             if (m_nNoOfStaticFrames > PHYSICAL_MAX_STATIC_FRAMES && !GetNeverGoStatic())
             {
-                m_nNoOfStaticFrames = PHYSICAL_MAX_STATIC_FRAMES;
+                // An object put to sleep stays asleep through the frames that don't count (#4956, fpsAud4), as a car
+                // does (#5401, CAutomobile::ProcessControl's comment). An animated object never goes static, so it
+                // takes this test every frame: left at the cap, it ran its physics on each frame between counts,
+                // where PC holds it still. And any object woken without moving (SetIsStatic(false)) ran one to three
+                // physics frames at 60-144 fps before going static again, where PC's goes static on its next frame
+                m_nNoOfStaticFrames = STATIC_TEST_ASLEEP_FRAMES;
 
                 if (!bIsAnimated)
                     SetIsStatic(true);
@@ -591,6 +604,9 @@ void CObject::DoBurnEffect()
     float volume = (bbMax.x - bbMin.x) * (bbMax.y - bbMin.y) * (bbMax.z - bbMin.z);
 
     int32 numParticles = m_burnMult * volume / 20.0f;
+    // A fix of PC's own frame-rate dependence (#4956): a burning object's smoke, so many particles a frame in PC
+    // (PreRender), so many a 25 fps frame here, shared out by the game clock (fx.h)
+    numParticles = FxParticlesThisFrame(numParticles, RandomSeed);
 
     for (int32 i = 0; i < numParticles; i++)
     {
@@ -628,10 +644,14 @@ void CObject::PreRender()
     if (m_nObjectFlags.bCalculateLighting)
         GetLightingFromCollisionBelow();
 
-    if (m_burnTimer > CTimer::GetTimeInMilliseconds())
+    // A fix of PC's own (#4427, wrapA): PC tests `m_burnTimer > GetTimeInMilliseconds()`, the burn's end as a time on
+    // the clock, so a plant burning when the clock wrapped at 2^32 ms (49.7 days, which a save carries on) smoked on
+    // until it came back round, and one set alight in the 10 s before it didn't smoke. Now the signed difference; 0
+    // is "not burning"
+    if (m_burnTimer != 0 && CTimer::IsAhead(m_burnTimer))
         DoBurnEffect();
 
-    // ME (gtasa-windows-matching#16): libGTASA's function-local static `scale` (980) belongs to mobile's shadow block for models 1265 and
+    // ME (#3296): libGTASA's function-local static `scale` (980) belongs to mobile's shadow block for models 1265 and
     // 1230 here (Android's text), which PC's PreRender doesn't have (rvn, 2026-11-21)
     if (m_pAttachToEntity == NULL)
         m_lightingFromCollision = CColTriangle::CalculateLighting(m_storedCollisionLighting, 0.5f);
@@ -641,7 +661,17 @@ void CObject::PreRender()
         if (m_nObjectFlags.bFadeOut)
         {
             int32 alpha = CVisibilityPlugins::GetClumpAlpha((RpClump *)GetRwObject());
-            alpha -= OBJECT_FADE_OUT_STEP;
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC takes
+            // OBJECT_FADE_OUT_STEP off a fading object's alpha each frame, so it's gone in 0.64 s at 25 fps and in
+            // 0.05 s at 300 fps. Here once for every 40 ms of the game clock the frame starts (PC's 25 fps frame), so
+            // at 25 fps nothing changes
+            // (#4427, wrapA) None when the quotients' difference is negative, as CEntity's model fade does: on the
+            // frame the clock wraps at 2^32 ms (49.7 days) it was about -107 million, and the alpha went up by about
+            // 1.7 billion instead of down, so the object never faded out
+            // Written out, not CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back) this difference
+            // is negative and the frame takes no step, where GetStepsElapsed counts the wrap's steps (docs/timers.md)
+            alpha -= OBJECT_FADE_OUT_STEP * MAX(0, (int32)(CTimer::GetTimeInMilliseconds() / CLUMP_FADE_FRAME_MS -
+                                                           CTimer::GetPreviousTimeInMilliseconds() / CLUMP_FADE_FRAME_MS));
             if (alpha < 0)
                 alpha = 0;
 
@@ -678,6 +708,14 @@ void CObject::Render()
     if (m_nObjectFlags.bDoPreRenderButDontRender)
         return;
 
+    // Fix from SilentPatch (MIT, by Silent): a detached vehicle part keeps the vehicle's colours and is drawn from both
+    // sides. The original sets the car's remap texture and colours on the model info here, but nothing applies them to
+    // the part's materials (only CVehicle::SetupRender's SetEditableMaterials does, for a whole vehicle), so the part
+    // was drawn in its model's placeholder colours (which the car pipeline turns black), and with back faces culled,
+    // where a vehicle is drawn with culling off. Now its materials get the colours for the draw and are put back after,
+    // with culling off around it. Its lighting is SpawnFlyingComponent's bLightObject (Automobile.cpp).
+    bool bCarPart = false;
+    void *savedCullMode = NULL;
 
     if (m_nParentModelIndex != -1 && ObjectCreatedBy == TEMP_OBJECT && m_nObjectFlags.bParentIsACar)
     {
@@ -685,10 +723,26 @@ void CObject::Render()
         pModelInfo->SetRemapTexture(m_pRemapTexture);
         pModelInfo->SetVehicleColour(m_colour1, m_colour2, m_colour3, m_colour4);
 
+        if (m_pRwObject)
+        {
+            bCarPart = true;
+            if (RwObjectGetType(m_pRwObject) == rpATOMIC)
+                CVehicleModelInfo::SetEditableMaterials((RpAtomic *)m_pRwObject);
+            else
+                CVehicleModelInfo::SetEditableMaterials((RpClump *)m_pRwObject);
+
+            RwRenderStateGet(rwRENDERSTATECULLMODE, &savedCullMode);
+            RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
+        }
     }
 
     CEntity::Render();
 
+    if (bCarPart)
+    {
+        CVehicleModelInfo::ResetEditableMaterials(NULL);
+        RwRenderStateSet(rwRENDERSTATECULLMODE, savedCullMode);
+    }
 }
 
 void CObject::SpecialEntityPreCollisionStuff(CPhysical *pPhysical, bool bDoingShift, bool &bSkipTestEntirely,
@@ -806,7 +860,8 @@ uint8 CObject::SpecialEntityCalcCollisionSteps(bool &bDoPreCheckAtFullSpeed, boo
     {
         if ((fStepDistSqr = m_vecMoveSpeed.MagnitudeSqr() * CTimer::GetTimeStep() * CTimer::GetTimeStep()) >=
             GetBoundRadius() * GetBoundRadius())
-            nNumChecks = CMaths::Ceil(CMaths::Sqrt(fStepDistSqr) / GetBoundRadius());
+            // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); 256 steps and more wrap
+            nNumChecks = (uint8)ClFtol(CMaths::Ceil(CMaths::Sqrt(fStepDistSqr) / GetBoundRadius()));
     }
     else if (m_nPhysicalFlags.bDoorPhysics)
     {
@@ -956,8 +1011,7 @@ void CObject::ProcessSamSiteBehaviour()
     {
         float Dist = (GetPosition() - pPotentialTarget->GetPosition()).Magnitude2D();
         if (Dist < SAMSITE_RANGE && ABS(DeltaRot) < SAMSITE_AIM_TOLERANCE &&
-            CTimer::GetTimeInMilliseconds() / SAMSITE_FIRE_INTERVAL !=
-                CTimer::GetPreviousTimeInMilliseconds() / SAMSITE_FIRE_INTERVAL)
+            CTimer::IsNewStep(SAMSITE_FIRE_INTERVAL))
         {
             CVector Speed = GetMatrix().GetForward() + GetMatrix().GetUp();
             CProjectileInfo::AddProjectile(this, WEAPONTYPE_ROCKET_HS, GetMatrix() * CVector(0.0f, 2.0f, 4.0f), 0.0f,
@@ -1385,20 +1439,23 @@ void CObject::Teleport(CVector NewCoors, Bool8 bClearOrientation)
 
 void CObject::TryToFreeUpTempObjects(int32 num)
 {
-    CObject *pObj;
+    // Fix from SilentPatch (MIT, by Silent): the vending machine crash after long use. PC frees only temporary objects
+    // that aren't on screen, so when the object pool is full and the temporary objects are in view (such as the objects
+    // a script leaves behind, which its clean-up makes temporary objects for five and a half hours) it frees none,
+    // CObject::Create's second try fails too and returns NULL, and its callers, the scripts' object creation among
+    // them, use it without a test. When the first pass (PC's) frees fewer than asked, a second one frees temporary
+    // objects in view too
     CObjectPool &pObjPool = CPools::GetObjectPool();
-    int32 i = pObjPool.GetSize();
 
-    while (i)
+    for (int32 pass = 0; pass < 2 && num > 0; pass++)
     {
-        i--;
-        if (num <= 0)
-            return;
+        int32 i = pObjPool.GetSize();
 
-        pObj = pObjPool.GetSlot(i);
-        if (pObj)
+        while (i && num > 0)
         {
-            if (pObj->ObjectCreatedBy == TEMP_OBJECT && !pObj->IsVisible())
+            i--;
+            CObject *pObj = pObjPool.GetSlot(i);
+            if (pObj && pObj->ObjectCreatedBy == TEMP_OBJECT && (pass > 0 || !pObj->IsVisible()))
             {
                 CWorld::Remove(pObj);
                 delete pObj;
@@ -1478,6 +1535,9 @@ void CObject::DeleteAllTempObjectsInArea(CVector Centre, float Radius)
 float CObject::GetRopeHeight()
 {
     Int32 RopeIndex = CRopes::FindRope((u_native)this);
+    // none when the rope wasn't made (#4427, see CRopes::RegisterRope)
+    if (RopeIndex < 0)
+        return 0.0f;
 
     return CRopes::aRopes[RopeIndex].m_fWinchHeight;
 }
@@ -1485,6 +1545,9 @@ float CObject::GetRopeHeight()
 void CObject::SetRopeHeight(float Val)
 {
     Int32 RopeIndex = CRopes::FindRope((u_native)this);
+    // none when the rope wasn't made (#4427, see CRopes::RegisterRope)
+    if (RopeIndex < 0)
+        return;
 
     CRopes::aRopes[RopeIndex].m_fWinchHeight = Val;
 }
@@ -1492,6 +1555,9 @@ void CObject::SetRopeHeight(float Val)
 CPhysical *CObject::GetObjectCarriedWithRope()
 {
     Int32 RopeIndex = CRopes::FindRope((u_native)this);
+    // none when the rope wasn't made (#4427, see CRopes::RegisterRope)
+    if (RopeIndex < 0)
+        return NULL;
 
     return CRopes::aRopes[RopeIndex].m_pWinchCarriedObject;
 }
@@ -1499,6 +1565,9 @@ CPhysical *CObject::GetObjectCarriedWithRope()
 void CObject::ReleaseObjectCarriedWithRope()
 {
     Int32 RopeIndex = CRopes::FindRope((u_native)this);
+    // none when the rope wasn't made (#4427, see CRopes::RegisterRope)
+    if (RopeIndex < 0)
+        return;
 
     CRopes::aRopes[RopeIndex].ReleasePickedUpObject();
 }
@@ -1506,6 +1575,9 @@ void CObject::ReleaseObjectCarriedWithRope()
 void CObject::GrabObjectToCarryWithRope(CPhysical *pTarget)
 {
     Int32 RopeIndex = CRopes::FindRope((u_native)this);
+    // none when the rope wasn't made (#4427, see CRopes::RegisterRope)
+    if (RopeIndex < 0)
+        return;
 
     CRopes::aRopes[RopeIndex].ReleasePickedUpObject();
     CRopes::aRopes[RopeIndex].m_pWinchCarriedObject = pTarget;

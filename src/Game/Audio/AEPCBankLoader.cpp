@@ -3,8 +3,8 @@
 // order within a folder, code and .rdata alike. This object's code (4dfb10-4e0930) and strings (85f118-85f178) sit
 // between AEGlobalWeaponAudioEntity.cpp's and AEPedAudioEntity.cpp's, where those two units sort, and AEBankLoader.cpp's
 // own slot, after AEAudioUtility.cpp's, is empty. The one object interleaves what Android splits between
-// AEBankLoader.cpp and AEMP3BankLoader.cpp, so all those functions are here, in the original's order (sa_modern#3751,
-// the symptom of 2026-11-22-0700 (docs/symptoms/README.md) *). The class names are Android's, as PC's aren't known: the PC units have no code, and
+// AEBankLoader.cpp and AEMP3BankLoader.cpp, so all those functions are here, in the original's order (#3751,
+// docs/symptoms/2026-11-22-0700-*). The class names are Android's, as PC's aren't known: the PC units have no code, and
 // the exe names no loader class.
 #include <string.h>
 
@@ -14,7 +14,7 @@
 #include "../RwStuff/MemoryMgr.h"
 #include "../IOP/cdstream/CdStream.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the subscripts of UpdateVirtualChannels' FAKEMATCH block (the virtual
+// The numbers left bare in this file (#4452): the subscripts of UpdateVirtualChannels' FAKEMATCH block (the virtual
 // channels written out, explained there), a lone sound's first 4 sectors, the headroom's hundredths, the sectors' >> 11
 // (CDSTREAM_SECTOR_SIZE's 2048, as shifts) and the pak file name's buffer
 
@@ -159,14 +159,26 @@ char *CAEBankLoader::GetBankSlotBuffer(UInt16 BankSlotID, UInt32 *pNumBytes)
 
 void CAEBankLoader::readAudioStreams()
 {
-    for (int i = 0; i < BANK_MAX_REQUESTS; i++)
+    // A fix of PC's own race (#4677, GTA_FIXES: docs/decompiling.md): the requests share one CD stream channel, and PC
+    // asks for its status again at each request, in slot order. Two requests for the same bank slot can then end in the
+    // wrong order: the loading tune's half, asked for first (slot 5, request 4), waits in state 3 for the channel while
+    // the weapons bank (request 13) reads; that read ends between request 4's look and request 13's, so the bank is
+    // copied first and the tune's half after it, over the slot's Bank. CAudioEngine::InitialisePostLoading then waits
+    // for the weapons bank for good (4 of 14 headless x86-64 loads of a save; PC has the same race, rarer at its
+    // speed). Here the channel's status is read once per pass and is busy after a read starts in it, and the requests
+    // are served oldest first (from the next free one, field_668, round the ring), so a slot's requests end in the
+    // order they were made.
+    int ChannelStatus = CdStreamGetStatus(field_66a);
+
+    for (int Age = 0; Age < BANK_MAX_REQUESTS; Age++)
     {
+        int i = (field_668 + Age) % BANK_MAX_REQUESTS;
         tBankRequest *pRequest = &field_24[i];
 
         switch (pRequest->Status)
         {
         case BANK_REQUEST_READING_SOUND:
-            if (CdStreamGetStatus(field_66a) == 0 && pRequest->Sound != -1)
+            if (ChannelStatus == 0 && pRequest->Sound != -1)
             {
                 memcpy(pRequest->pBankSlot->SRAMAddress + field_1c, pRequest->pData, pRequest->NumBytes);
                 m_pBankSlotData[pRequest->BankSlot].Bank = pRequest->Bank;
@@ -186,7 +198,7 @@ void CAEBankLoader::readAudioStreams()
             }
             break;
         case BANK_REQUEST_READING:
-            if (CdStreamGetStatus(field_66a) == 0)
+            if (ChannelStatus == 0)
             {
                 if (pRequest->Sound == -1)
                 {
@@ -237,11 +249,12 @@ void CAEBankLoader::readAudioStreams()
                     CdStreamRead(field_66a, pRequest->pBuffer, field_20[pRequest->PackFile] | (Sector & CDSTREAM_SECTOR_MASK),
                                  NumSectors);
                     pRequest->Status = BANK_REQUEST_READING_SOUND;
+                    ChannelStatus = CDSTREAM_STATUS_READING;
                 }
             }
             break;
         case BANK_REQUEST_WAITING:
-            if (CdStreamGetStatus(field_66a) == 0)
+            if (ChannelStatus == 0)
             {
                 UInt32 NumSectors;
 
@@ -257,6 +270,7 @@ void CAEBankLoader::readAudioStreams()
                 CdStreamRead(field_66a, pRequest->pBuffer, field_20[pRequest->PackFile] | (Sector & CDSTREAM_SECTOR_MASK),
                              NumSectors);
                 pRequest->Status = BANK_REQUEST_READING;
+                ChannelStatus = CDSTREAM_STATUS_READING;
             }
             break;
         }
@@ -347,7 +361,7 @@ UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
     return 0;
 }
 
-// Matched (asm11, 2026-11-16) with two dead flag blocks, FAKEMATCH gtasa-windows-matching#7: asm8's block at the top (below) for the
+// Matched (asm11, 2026-11-16) with two dead flag blocks, FAKEMATCH #2740: asm8's block at the top (below) for the
 // address sum's wrap, and a dead read of LoopStartOffset after `LoopStartOffset *= 2;` and the call (now a dead store, below), which keeps the
 // doubled value a def of LoopStartOffset, coloured in edi: `add edi, edi; push edi` with no scratch pick, so the two
 // stores after it take the original's edx/ecx. `LoopStartOffset * 2` passed directly (or `*=` with nothing reading it
@@ -372,7 +386,7 @@ UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
 // i.e. made after it. KeepIt round m_pBankSlotData, the Bank read, curSound or curBankSlot, a false bDebug flag's dead
 // def ahead of the Bank read, `(m_pBankSlotData + curBankSlot)->Bank` and an int index all leave the numbers and the
 // code as they are (16 masked).
-// (rotsweep, 2026-11-15) cl 13's picker log (sa_modern#2612): the scratch renames all follow from the address sum's order
+// (rotsweep, 2026-11-15) cl 13's picker log (#2612): the scratch renames all follow from the address sum's order
 // below, not from a turn of their own. Summing (slot + sound * 12) first, as the original does, frees the slot
 // offset's eax at that lea while the base holds edx, so the round-robin pick from edx wraps to eax; replaying the
 // picks from there gives the original's registers in the SoundBytes arm (lea edx / load eax) and at the two stores
@@ -401,7 +415,7 @@ UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
 // round each early read, compare and subtraction leave it at 16 (integer brackets add no node).
 void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings, Int16 *pSoundLengths, Int16 *pLoopTimes)
 {
-    // FAKEMATCH (gtasa-windows-matching#7): a dead debug block, folded away with no code. Its flag survives to value numbering, so its 49
+    // FAKEMATCH (#2740): a dead debug block, folded away with no code. Its flag survives to value numbering, so its 49
     // statements move C2's late temporaries by +721 and the slot offset's and bank-slot base's straddle the 1024 wrap:
     // the address is summed as the original's. Without it, 15 bytes at +5b; pointer locals 202+ (pal, 7208039294).
     // The block's subscripts are the virtual channels, 0 to 47, written out one statement each.
@@ -504,12 +518,12 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings, In
                         }
 
                         // A stand-in for code the PC binary proves was there and neither binary's text recovers (was
-                        // FAKEMATCH gtasa-windows-matching#7), on class K's footing (gtasa-windows-matching#16, 2026-11-20: a dead store the PC binary proves,
+                        // FAKEMATCH #2740), on class K's footing (#3296, 2026-11-20: a dead store the PC binary proves,
                         // in PC-only code). The original doubles the offset in LoopStartOffset's own register (`add
                         // edi, edi; push edi`), so the doubled value was LoopStartOffset's def, read again after the
                         // call: with nothing reading it, `*= 2` is a scratch temporary, `lea edx, [edi + edi]`, whose
                         // pick also turns the pSoundLengths/pLoopTimes reloads' edx and ecx round
-                        // (the symptom of 2026-11-16-0048 (docs/symptoms/README.md) *). Nothing in the binary reads it there, so that later
+                        // (docs/symptoms/2026-11-16-0048-*). Nothing in the binary reads it there, so that later
                         // reference left no code; this store, overwritten below with no call between, stands in for it
                         // (dbg, 2026-11-26: without it the 72 differing bytes are only the lea, those reloads and the
                         // branch displacements the lea's extra byte moves, from +38)

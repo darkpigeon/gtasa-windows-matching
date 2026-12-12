@@ -2,7 +2,7 @@
 #include "../Core/dma.h"
 #include "../Templates/Pool.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: a node's child is one bit of each channel at
+// The numbers left bare in this file (#4452) are Android's literals too: a node's child is one bit of each channel at
 // its level (red 4, green 2, blue 1), and the palette's entries are four bytes (RGBA) with the reduced colours at
 // alpha 128 and the first entry's alpha 0
 

@@ -48,7 +48,7 @@ public:
         UInt8 bEngineOnFire : 1;
         UInt8 bWheelieForCamera : 1;
     };
-    RwFrame *m_aBikeNodes[10];  // 0x5a0: HierarchyIds.h's MAX_BIKE_NODES, not included here (gtasa-windows-matching#32)
+    RwFrame *m_aBikeNodes[10];  // 0x5a0: HierarchyIds.h's MAX_BIKE_NODES, not included here (#4452)
     bool m_bLeanMatrix;  // 0x5c8
     CMatrix m_LeanMatrix;  // 0x5cc
     CBikeFlags m_nBikeFlags;  // 0x614

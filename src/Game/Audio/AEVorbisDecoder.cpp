@@ -6,13 +6,13 @@
 // PC only, so the original's layout is the evidence for this place: its constructor (5026b0) comes out after every
 // other function and `??_G` (502700) right after it, so the constructor was defined first, making the vtable's first
 // store, and waited on the four callbacks it takes the addresses of, defined after it
-// (the symptom of 2026-11-28-0533 (docs/decompiling.md; listed in docs/symptoms/README.md)*)
+// (docs/symptoms/2026-11-28-0533-cpx-a-g-that-waits-*)
 size_t vorbisReadCB(void *ptr, size_t size, size_t nmemb, void *datasource);
 int vorbisSeekCB(void *datasource, ogg_int64_t offset, int whence);
 int vorbisCloseCB(void *datasource);
 long vorbisTellCB(void *datasource);
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the 1000 ms a second of vorbisfile's times
+// The numbers left bare in this file (#4452): the 1000 ms a second of vorbisfile's times
 
 CAEVorbisDecoder::CAEVorbisDecoder(CAEDataStream *dataStream, bool bStream)
     : CAEStreamingDecoder(dataStream), m_bInitialised(false), m_bCheckLength(bStream), m_pDataStream(dataStream),

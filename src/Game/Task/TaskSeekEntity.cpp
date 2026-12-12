@@ -18,7 +18,7 @@
 #include "TaskCollisionResponse.h"
 #include "TaskGoTo.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the vehicle seek's positions by m_posId (0 to
+// The numbers left bare in this file (#4452) are Android's literals too: the vehicle seek's positions by m_posId (0 to
 // 2 down the left side, 3 to 5 down the right; the comment in ComputeEntitySeekPos says which), the follow offsets'
 // eight moving slots by index and their 0.25 gap, the footsteps' route of up to 8 points (CPointRoute's own
 // MAX_NUM_ROUTE_ELEMENTS, private to it), a 1 in 50 chance, the 8.0f blend deltas (tuning, as in every task) and the
@@ -477,7 +477,7 @@ CTaskComplexSeekEntityAiming::~CTaskComplexSeekEntityAiming()
 // The early-out sets NULL although pNextSubTask already holds it: the original's null test returns a literal NULL
 // (695cfc, `xor eax, eax`, the new's own NULL exit), where the default returns the local (695d11, `mov eax, edi`), and
 // cl only takes that jump with a store on the path (with a bare `break;` it goes to 695d11). cl adds no store the source
-// lacks (docs/decompiling.md, "Statements the asm shows"); clang drops a redundant store, rows and all (sa_modern#3423).
+// lacks (docs/decompiling.md, "Statements the asm shows"); clang drops a redundant store, rows and all (#3423).
 CTask *CTaskComplexSeekEntityAiming::CreateNextSubTask(CPed *pPed)
 {
     CTask *pNextSubTask = NULL;
@@ -700,7 +700,7 @@ CTask *CTaskComplexFollowPedFootsteps::CreateFirstSubTask(CPed *pPed)
 // The original keeps the constant 1 in ebx from the top and pNewSubTask only in its slot. Android's two
 // `return pNewSubTask;` (KeepWithin without a clear LOS, and the route arm's last `else`) give pNewSubTask a register;
 // here those paths set no task and fall through to the end, whose `newTaskType != TASK_NONE` test cl folds on every
-// other path, so all of them reach the one return without a read of their own (sa_modern#2691).
+// other path, so all of them reach the one return without a read of their own (#2691).
 CTask *CTaskComplexFollowPedFootsteps::ControlSubTask(CPed *pPed)
 {
     int32 newTaskType = CTaskTypes::TASK_NONE;

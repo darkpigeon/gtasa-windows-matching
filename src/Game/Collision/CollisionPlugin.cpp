@@ -5,7 +5,7 @@
 #include "../Core/FileLoader.h"
 #include "../ModelInfo/ClumpModelInfo.h"
 #include "../RwStuff/MemoryMgr.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (849390-849430, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (849390-849430, #383)
 #include "../Vehicles/handlingMgr.h"
 
 // PC_Scratch
@@ -37,7 +37,7 @@ void *ClumpCollisionDestructor(void *pClump, RwInt32 offset, RwInt32 size)
 // the header's name and ID bytes, which its `size` counts besides the model's
 #define COL_TAG_NAME_SIZE 24  // real name unknown
 
-// The numbers left bare in this file (gtasa-windows-matching#32): ColTag's four-character tag, and the first version's model at
+// The numbers left bare in this file (#4452): ColTag's four-character tag, and the first version's model at
 // PC_Scratch[8], just past the header's 32 bytes (sizeof(ColTag), counted in PC_Scratch's ints)
 
 // the record's header: a four-character tag, the size of what follows and the model's name and ID, as libGTASA's DWARF

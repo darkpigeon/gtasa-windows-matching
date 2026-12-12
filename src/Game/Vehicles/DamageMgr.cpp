@@ -1,11 +1,11 @@
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (853700-8537a0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (853700-8537a0, #383)
 #include "../Core/Camera.h"
 #include "DamageMgr.h"
 #include "Automobile.h"
 #include "../Core/General.h"
 #include "../Renderer/HierarchyIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the 1 in 8 random chances, the 0.6f damage scale,
+// The numbers left bare in this file (#4452), Android's literals too: the 1 in 8 random chances, the 0.6f damage scale,
 // the wheel the PC code picks from 0 to 2 (its GTA_FIXES block says why) and the bumpers' three damage steps
 
 const float DAMAGE_THESHOLD = 150.0f;
@@ -154,7 +154,7 @@ uint32 CDamageManager::GetDoorStatus(eDoors DoorID) const
 uint32 CDamageManager::GetDoorStatus(int32 iDoorIndex) const
 {
     // libGTASA's DWARF: `uint32 r` (234), =4 from the entry, and one inlined GetDoorStatus record (247), i.e. one
-    // return. The default's store is sa_modern#3418's form (class U): an r15c splice gives libGTASA's code, r's location list
+    // return. The default's store is #3418's form (class U): an r15c splice gives libGTASA's code, r's location list
     // and the single record with it and without it, and it has no row; cl needs it (without it, the initialiser's
     // `mov eax, 4` goes ahead of the `ja`)
     uint32 r = DT_DOOR_MISSING;
@@ -341,8 +341,10 @@ void CDamageManager::FuckCarCompletely(bool bKeepWheels)
 {
     int32 i;
 
+    // Fix from SilentPatch (MIT, by Silent): any of the four wheels can come off. PC's range is 0 to 2 (the int
+    // GetRandomNumberInRange leaves out its max), so the rear right one (REAR_RIGHT_WHEEL, 3) never did
     if (!bKeepWheels)
-        m_Wheel[CGeneral::GetRandomNumberInRange(0, 3)] = DT_WHEEL_MISSING;
+        m_Wheel[CGeneral::GetRandomNumberInRange(0, MAX_WHEELS)] = DT_WHEEL_MISSING;
 
     for (i = 0; i < MAX_DOORS; i++)
         m_Door[i] = DT_DOOR_MISSING;
@@ -354,10 +356,6 @@ void CDamageManager::FuckCarCompletely(bool bKeepWheels)
     }
 
     m_Lights = 0;
-    // Fix from SilentPatch (MIT, by Silent), off under GTA_FIXES: this set every panel intact again, the bumpers just
-    // damaged above included, so BlowUpCar's SetBumperDamage found them intact and a blown-up car's bumpers never
-    // swung loose or fell off
-    m_Panels = 0;
     m_Engine = DT_ENGINE_MAX;
 }
 

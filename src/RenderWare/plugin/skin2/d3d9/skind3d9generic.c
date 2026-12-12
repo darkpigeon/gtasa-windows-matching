@@ -1,5 +1,5 @@
 /* Direct3D 9 first, so that rwcore.h gives the driver's macros */
-#include "../../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include <rwcore.h>
 #include <rpworld.h>
 #include <rpskin.h>
@@ -30,7 +30,7 @@ static const RwReal One = (RwReal)1.0;
    its address temporaries' ranks (their numbers mod 4, its commute log), not by the source, and the brackets
    renumber them: these texts, the same at all five places the general blend uses them, give rpskin.lib's object
    (= the exe). The point z's and the normals' first two terms summed first are what make the normals load as the
-   object does, with no volatile read (was FAKEMATCH sa_modern#2762; r4e, 2026-11-25) */
+   object does, with no volatile read (was FAKEMATCH #2762; r4e, 2026-11-25) */
 #define D3D9SKINPOINTX(_in, _m) ((_m)->_11 * (_in)->x) + (_m)->_12 * (_in)->y + ((_m)->_13 * (_in)->z) + (_m)->_14
 #define D3D9SKINPOINTY(_in, _m) ((_m)->_21 * (_in)->x) + (_m)->_22 * (_in)->y + (_m)->_23 * (_in)->z + (_m)->_24
 #define D3D9SKINPOINTZ(_in, _m) ((_m)->_31 * (_in)->x + ((_m)->_32) * ((_in)->y)) + (_m)->_33 * ((_in)->z) + (_m)->_34
@@ -161,7 +161,7 @@ _rpD3D9SkinGenericMatrixBlend(RwInt32 numVertices, const RwMatrixWeights *matrix
 /* The matrix index read into its own local first, as the general blend reads matrixIndices (and Android's): only
    then does vertices' priority pass originalNormals' (VC6's colour log: 164 against 176 with the index read inline),
    which gives the SDK object's registers (vertices in edx, originalNormals in esi). The sums are bracketed as in
-   Blend1Matrix, found the same way (sa_modern#2715) */
+   Blend1Matrix, found the same way (#2715) */
 void
 _rpD3D9SkinGenericMatrixBlend1Weight(RwInt32 numVertices, const RwUInt32 *matrixIndexMap, const D3DMATRIX *matrixArray,
                                      RwUInt8 *vertices, const RwV3d *originalVertices, RwUInt8 *normals,
@@ -175,7 +175,7 @@ _rpD3D9SkinGenericMatrixBlend1Weight(RwInt32 numVertices, const RwUInt32 *matrix
         /* The brackets set VC6's operand order: a product loads its higher-ranked operand (its commute log), and a
            bracket renumbers the address temporaries, whose rank is their number mod 4. The point y's first two terms
            summed first give matrix->_21's temporary the rank under originalNormals->x's that the normal y needs, so
-           it loads the normal (was a volatile read, FAKEMATCH sa_modern#2715; r4e, 2026-11-25) */
+           it loads the normal (was a volatile read, FAKEMATCH #2715; r4e, 2026-11-25) */
         ((RwV3d *)vertices)->x = matrix->_11 * originalVertices->x + (matrix->_12 * originalVertices->y) +
                                  (matrix->_13 * originalVertices->z) + matrix->_14;
         ((RwV3d *)vertices)->y = (matrix->_21 * originalVertices->x + (matrix->_22) * (originalVertices->y)) +
@@ -213,7 +213,7 @@ _rpD3D9SkinGenericMatrixBlend1Matrix(RwInt32 numVertices, const D3DMATRIX *matri
 {
     do
     {
-        /* The brackets in these six sums set VC6's operand order (was FAKEMATCH sa_modern#2715, accepted as readable) */
+        /* The brackets in these six sums set VC6's operand order (was FAKEMATCH #2715, accepted as readable) */
         ((RwV3d *)vertices)->x = (matrix->_11 * originalVertices->x) + matrix->_12 * (originalVertices->y) +
                                  matrix->_13 * (originalVertices->z) + matrix->_14;
         ((RwV3d *)vertices)->y = ((matrix->_21 * originalVertices->x)) + matrix->_22 * (originalVertices->y) +
@@ -243,10 +243,10 @@ _rpD3D9SkinGenericMatrixBlend1Matrix(RwInt32 numVertices, const D3DMATRIX *matri
    by their ranks, the brackets renumber its address temporaries (rank class = number mod 4) and add paren nodes the
    scheduler counts. The vertex's normal is read through its own pointer, inNormal: VC6 numbers locals by first use, so
    it outranks matrix0 in the early pass, and the one-bone normal x's y-product, an exact tie of two class-3
-   temporaries, then loads the normal as the exe does (b2s, 2026-11-26; was a volatile read, FAKEMATCH sa_modern#2799). The
+   temporaries, then loads the normal as the exe does (b2s, 2026-11-26; was a volatile read, FAKEMATCH #2799). The
    brackets were found by compiling every bracketing of each line against rpskin.lib's object (= the exe). Matrix0's
    point x is the same text in both arms, as VC6 hoists it above the weight test. Earlier notes: rw25 (a plain for
-   loop gives the prologue), tri4 and rwsdk3 (only float order was left), rword (sa_modern#2285, function order), asm18, b2w */
+   loop gives the prologue), tri4 and rwsdk3 (only float order was left), rword (#2285, function order), asm18, b2w */
 void
 _rpD3D9SkinGenericMatrixBlend2Weights(RwInt32 numVertices, const RwMatrixWeights *matrixWeightsMap,
                                       const RwUInt32 *matrixIndexMap, const D3DMATRIX *matrixArray, RwUInt8 *vertices,

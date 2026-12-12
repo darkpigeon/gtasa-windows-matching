@@ -11,11 +11,11 @@
 #include "../RwStuff/MemoryMgr.h"
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/handy.h"
-// OctTree.h after the model info and handy.h headers (sa_modern#3751, uil2): the original's ClothesBuilder.obj has
+// OctTree.h after the model info and handy.h headers (#3751, uil2): the original's ClothesBuilder.obj has
 // COctTreeBase::IncludeAlpha's copy (5a4130) after the precompiled Streaming.h's GetStreamingBuffer and
 // GetStreamingBufferSize (5a4110, 5a4120), so the unit had parsed more of its own IL ahead of OctTree.h than its
 // second place gives. Android's include list is sorted by path, so its order isn't evidence
-// FAKEMATCH (gtasa-windows-matching#22): the original's unit parsed about 0x5100 more IL of its own ahead of OctTree.h (its
+// FAKEMATCH (#4331): the original's unit parsed about 0x5100 more IL of its own ahead of OctTree.h (its
 // GetStreamingBuffer copies lead the object); Ped.h is one of several headers that give it
 #include "../Peds/Ped.h"
 #include "OctTree.h"
@@ -29,7 +29,7 @@
 #include "../win/osw.h"
 #include "../RwStuff/NodeNamePlugin.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the three shapes BlendGeometry blends (normal,
+// The numbers left bare in this file (#4452) are Android's literals too: the three shapes BlendGeometry blends (normal,
 // fat, muscular: the arrays of 3), a vertex's 4 bone weights (the arrays of 9 hold the 8 AddBoneWeight may collect
 // and the 0 after them; a fifth one means the four kept are renormalised), RGBA's 4 bytes a pixel and alpha at [3], the
 // fat and muscle stats' scales (200.0f, 800.0f, 1000.0f) and 255.0f for an alpha blend
@@ -79,7 +79,7 @@ bool CClothesBuilder::ms_ratiosHaveChanged = true;
 bool CClothesBuilder::ms_geometryHasChanged = true;
 bool CClothesBuilder::ms_textureHasChanged = true;
 
-// Accepted as the original's: ME, mobile edited the function here (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#795).
+// Accepted as the original's: ME, mobile edited the function here (maintainer, 2026-11-20, #3296; was FAKEMATCH #795).
 // The original clamps with x evaluated more than once, but this mix of forms and casts is a guess.
 // (spl3, 2026-11-19) Mobile's text can't back it: in libGTASA's 5-argument BlendTextures, Android's unclamped
 // `destColour.red = destColour.red * r1 + srcColour.red * r2;` gives its code and DWARF exactly under r15c. The
@@ -125,7 +125,7 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     RwTexture *pTexture;
     RwTexDictionary *pTxd;
     // Accepted as the original's: ME, mobile edited the function here
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#795).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #795).
     // One variable for each of the frame's other slots, and the original probably had more; the
     // three below are the DWARF's (1093-1095, no location in mobile's rewrite), and the feet's own gives the same code
     int32 txd10, txd18, txd14;
@@ -142,7 +142,7 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
         if (i < CLOTHES_TEX_TATTOOS9)
         {
             pTattoos = PutOnClothes(pTattoos, txd, pTextureKeys[i + 1], &txd14);
-            // in both arms, as the frame shows (sa_modern#795): the frame is packed before cross-jumping merges the two copies,
+            // in both arms, as the frame shows (#795): the frame is packed before cross-jumping merges the two copies,
             // and txd14 needs both for 7 references against txd18's 6 and the slot below it (one copy after the if
             // ties at 6, and txd18 takes the slot)
             txd = txd14;
@@ -199,7 +199,7 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_TROUSERS]);
     RwTexDictionaryAddTexture(pTargetTxd, pTexture);
 
-    // ME (gtasa-windows-matching#16): libGTASA's faceKey is mobile's texture lookup by key (GetClothesTexture, Android's text); PC streams
+    // ME (#3296): libGTASA's faceKey is mobile's texture lookup by key (GetClothesTexture, Android's text); PC streams
     // each part's txd slot ahead and finds the textures by name (rvn2, 2026-11-21)
     // face
     CStreaming::LoadAllRequestedModels(true);
@@ -256,7 +256,7 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     if (txd != -1)
     {
         CStreaming::LoadAllRequestedModels(true);
-        // two statements (sa_modern#795): in the allocator's log only a named variable gives the first texture a range of its
+        // two statements (#795): in the allocator's log only a named variable gives the first texture a range of its
         // own, which takes esi and leaves txd edi, as the original has them (one statement gives txd esi)
         pTexture = GetFirstTexture(CTxdStore::GetTxd(txd));
         pTexture = CopyTexture(pTexture);
@@ -321,6 +321,30 @@ int32 CClothesBuilder::RequestTexture(uint32 key)
     return txd;
 }
 
+// Ours (#4427, saveA): RequestGeometry and RequestTexture look each key up in player.img's directory and request what
+// FindItem left in posn and size even when it found nothing, so a key from a broken or edited save streamed garbage
+// and BlendGeometry crashed on a clump with no atomics. A save's clothes are loaded only when every key is there.
+// The directory is read here as CreateSkinnedClump reads it, since a load can come before the player is dressed
+bool CClothesBuilder::AreClothesKeysInImage(CPedClothesDesc &clothesDesc)
+{
+    uint32 posn, size;
+
+    LoadCdDirectory();
+
+    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
+    {
+        uint32 key = clothesDesc.GetModel(i);
+        if (key && !gPlayerImageDir.FindItem(CKeyGen::AppendStringToKey(key, ".DFF"), posn, size))
+            return false;
+    }
+    for (int32 i = 0; i < CLOTHES_MAX_TEXTURES; i++)
+    {
+        uint32 key = clothesDesc.GetTexture(i);
+        if (key && !gPlayerImageDir.FindItem(CKeyGen::AppendStringToKey(key, ".TXD"), posn, size))
+            return false;
+    }
+    return true;
+}
 
 // a file static, so cl gives it its own calling convention: the arguments arrive in eax, ebx, esi and edi
 static void WorkOutRatios(CPedClothesDesc &clothesDesc, float &normal, float &fatness, float &strength)
@@ -635,7 +659,7 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
         if (pTexture)
         {
             // Accepted as the original's: RV, PC's own code excludes mobile's form
-            // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3489).
+            // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
             // libGTASA's DWARF declares white as a CRGBA (685, as Android's `CRGBA white(...)`
             // with `(RwRGBA *)&white`); with that form cl calls PC's out-of-line CRGBA::CRGBA and differs (442 bytes)
             RwRGBA white = {255, 255, 255, 255};

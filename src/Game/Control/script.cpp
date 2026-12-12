@@ -59,7 +59,7 @@
 #include "../Text/text.h"
 #include "../skeleton/skeleton.h"
 // 463530: the original's layout places EmptyScriptFunction2 here, as cl writes a function where its body is parsed (untagged:
-// maintainer's ruling 2026-11-28 12:43Z, sa_modern#3750). Its copy run has it after Streaming.h's EnableStreaming (463520) and ahead of
+// maintainer's ruling 2026-11-28 12:43Z, #3750). Its copy run has it after Streaming.h's EnableStreaming (463520) and ahead of
 // TaskBasic.h's CTaskSimpleNone (463540)
 void EmptyScriptFunction2() // real name unknown: an empty function nothing calls (was nullsub_237)
 {
@@ -70,12 +70,12 @@ void EmptyScriptFunction2() // real name unknown: an empty function nothing call
 // CEntryExitManager::DisableAllEntryExits and CShopping::GetShopLoaded (463700, 463710) after
 // CTaskSimpleCarSetPedInAsDriver::SetIsWarpingPedIntoCar (4636f0); the unit parses them itself, as it does Streaming.h
 // (build.SHORT_PCH_UNITS), so EnableStreaming (463520) comes where Streaming.h is included, after CDecisionMakerTypes::Flush
-// (includes fitted to the original's layout, sa_modern#3751 fpa)
+// (includes fitted to the original's layout, #3751 fpa)
 #include "entryexits.h"
 #include "shopping.h"
 // LoadMonitor.h after TaskCarAccessories.h (Android has it at its script.cpp:30), as the original's copy run has
 // CLoadMonitor::EnableAmbientCrime (463720) after CTaskSimpleCarSetPedInAsDriver::SetIsWarpingPedIntoCar (4636f0) and
-// ahead of stuck_car_data's constructor (463730) (an include fitted to the original's layout, sa_modern#3751 wp5)
+// ahead of stuck_car_data's constructor (463730) (an include fitted to the original's layout, #3751 wp5)
 #include "../Core/LoadMonitor.h"
 #include "../Task/TaskManager.h"
 #include "../Task/TaskPlayer.h"
@@ -94,7 +94,7 @@ void EmptyScriptFunction2() // real name unknown: an empty function nothing call
 #include <string.h>
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the mission cleanup's defaults (fires spread
+// The numbers left bare in this file (#4452) are Android's literals too: the mission cleanup's defaults (fires spread
 // for 99999 generations, the player's gang limited to 99, i.e. not at all), a car's 4 wheels on the ground, 4 bytes a
 // script variable in the array accesses, the intro text and rectangles' CRGBA colours and full alpha, and one-off
 // tuning (a text box's 200.0f, the off-screen check's 4.0f radius, a shake's 0.001f a unit)
@@ -197,10 +197,10 @@ uint8 CTheScripts::m_nMenuIndex = 0xff;
 
 Int32 ScriptParams[NUM_SCRIPT_PARAMS];
 
-// PC-only stubs with no name or use in any source (was FAKEMATCH sa_modern#2904; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stubs with no name or use in any source (was FAKEMATCH #2904; closed as unimprovable, maintainer 2026-11-19)
 // EmptyScriptFunction2 (above, among the include lines) is written as a free function with an invented name: nothing in
 // the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here. Of the other
-// empty functions, 4633d0 is Timer.h's CTimer::GetDebugTimer, the copy CTheScripts::Process's use gives (sa_modern#3751), and
+// empty functions, 4633d0 is Timer.h's CTimer::GetDebugTimer, the copy CTheScripts::Process's use gives (#3751), and
 // 4634f0 and 4650e0 are PedIntelligence.h's CDecisionMakerTypes::Flush and Init, the copies CTheScripts::Init's call gives.
 
 void CMissionCleanup::Process()
@@ -1316,6 +1316,44 @@ void CRunningScript::Init()
     ThisMustBeTheOnlyMissionRunning = false;
 }
 
+// Widescreen (#5554): whether this frame's opaque script sprites and rectangles drawn in this pass (bBeforeFade's) cover
+// the whole 640 x 448 screen between them, as a minigame's own full-screen picture does: the arcade games' tiled
+// backgrounds, video poker's, the betting screens' backdrop, the schools' TV set around their test's picture. A grid of
+// points across the screen each has to be inside one of them; what the sprites' textures leave see-through (the TV
+// set's screen) still counts, as it's the picture's own. Nothing in normal play's HUD covers it. Not a function of
+// PC's: real name unknown, named from its use in DrawScriptSpritesAndRectangles
+static Bool8 ScriptRectanglesCoverScreen(Bool8 bBeforeFade)
+{
+    // the grid's points: the middle of each of 16 x 12 cells
+    const int32 numColumns = 16;
+    const int32 numRows = 12;
+
+    for (int32 row = 0; row < numRows; row++)
+    {
+        const float y = (row + 0.5f) * RsGlobal.screenHeight / numRows;
+        for (int32 column = 0; column < numColumns; column++)
+        {
+            const float x = (column + 0.5f) * RsGlobal.screenWidth / numColumns;
+            Bool8 bCovered = false;
+            for (UInt16 loop = 0; loop < NUM_INTRO_RECTANGLES && !bCovered; loop++)
+            {
+                const intro_script_rectangle &rect = CTheScripts::IntroRectangles[loop];
+                if (rect.ScriptRectBeforeFade != bBeforeFade || rect.ScriptRectColour.alpha != 255 ||
+                    (rect.eWindowType != WINDOW_SOLID_COLOUR && rect.eWindowType != WINDOW_SPRITE_NO_ROTATION))
+                    continue;
+                // a sprite drawn mirrored has its min and max the other way round
+                bCovered = x >= CMaths::Min(rect.ScriptRectMinX, rect.ScriptRectMaxX) &&
+                           x <= CMaths::Max(rect.ScriptRectMinX, rect.ScriptRectMaxX) &&
+                           y >= CMaths::Min(rect.ScriptRectMinY, rect.ScriptRectMaxY) &&
+                           y <= CMaths::Max(rect.ScriptRectMinY, rect.ScriptRectMaxY);
+            }
+            if (!bCovered)
+                return false;
+        }
+    }
+    return true;
+}
+
 void CTheScripts::DrawScriptSpritesAndRectangles(Bool8 bBeforeFade)
 {
     UInt16 loop;
@@ -1347,10 +1385,20 @@ void CTheScripts::DrawScriptSpritesAndRectangles(Bool8 bBeforeFade)
                 break;
 
             case WINDOW_SOLID_COLOUR:
-                CSprite2d::DrawRect(CRect(IntroRectangles[loop].ScriptRectMinX, IntroRectangles[loop].ScriptRectMinY,
-                                          IntroRectangles[loop].ScriptRectMaxX, IntroRectangles[loop].ScriptRectMaxY),
-                                    IntroRectangles[loop].ScriptRectColour);
+            {
+                // Widescreen (#5554): the HUD draws these inside its 4:3 transform; a rectangle across the whole
+                // 640 x 448 screen (a script's cover) still covers the whole screen
+                CRect rect(IntroRectangles[loop].ScriptRectMinX, IntroRectangles[loop].ScriptRectMinY,
+                           IntroRectangles[loop].ScriptRectMaxX, IntroRectangles[loop].ScriptRectMaxY);
+                if (CMaths::Min(rect.left, rect.right) <= 0.0f &&
+                    CMaths::Max(rect.left, rect.right) >= RsGlobal.screenWidth)
+                {
+                    rect.left = CSprite2d::UnmapScreenX(rect.left);
+                    rect.right = CSprite2d::UnmapScreenX(rect.right);
+                }
+                CSprite2d::DrawRect(rect, IntroRectangles[loop].ScriptRectColour);
                 break;
+            }
 
             case WINDOW_SPRITE_NO_ROTATION:
                 ScriptSprites[IntroRectangles[loop].ScriptSpriteIndex].Draw(
@@ -1400,6 +1448,21 @@ void CTheScripts::DrawScriptSpritesAndRectangles(Bool8 bBeforeFade)
             }
         }
     }
+
+    // Widescreen (#5554): a minigame's full-screen picture is drawn in the 4:3 box in the middle, and the 3D world
+    // showed at the sides. While this pass's sprites and rectangles cover the box, the sides are black, as the front
+    // end's. They're drawn over what was drawn here, so what a picture draws past the 640 x 448 screen (the bee game's
+    // sky, Duality's scrolling tiles), which PC's screen cut off, is gone again too. A 4:3 screen has no sides
+    if (CSprite2d::ms_fScreenXScale < 1.0f && ScriptRectanglesCoverScreen(bBeforeFade))
+    {
+        const float extra = 5.0f;
+        // the sides in the box's x: -5 and the screen's width + 5 taken back through the transform
+        CSprite2d::DrawRect(CRect(CSprite2d::UnmapScreenX(-extra), -extra, 0.0f, RsGlobal.screenHeight + extra),
+                            CRGBA(0, 0, 0, 255));
+        CSprite2d::DrawRect(CRect(RsGlobal.screenWidth, -extra, CSprite2d::UnmapScreenX(RsGlobal.screenWidth + extra),
+                                  RsGlobal.screenHeight + extra),
+                            CRGBA(0, 0, 0, 255));
+    }
 }
 
 void CTheScripts::WipeLocalVariableMemoryForMissionScript()
@@ -1434,11 +1497,31 @@ void CRunningScript::AddScriptToList(CRunningScript **ppList)
     *ppList = this;
 }
 
+// A fix of PC's own crash (#4427, GTA_FIXES: the wiki's Fixes page). The game has NUM_SCRIPTS (96) scripts, and PC's
+// StartNewScript takes the first idle one with no test, so with all of them running it reads the next one through
+// NULL (0x464c20). The commands that start a script (START_NEW_SCRIPT, LAUNCH_MISSION, START_NEW_STREAMED_SCRIPT,
+// LOAD_AND_LAUNCH_MISSION_INTERNAL) ask this first and wait on the command until a script is free; StartNewScript
+// starts none and gives NULL, and an object's brain waits (StartNewStreamedScriptBrain)
+Bool8 CTheScripts::AllScriptsRunning()
+{
+    static Bool8 bSaid;
+
+    if (pIdleScripts != NULL)
+        return FALSE;
+    if (!bSaid)
+    {
+        bSaid = TRUE;
+        fprintf(stderr, "CTheScripts: all %d scripts are running: a new one waits until one ends\n", NUM_SCRIPTS);
+    }
+    return TRUE;
+}
 
 CRunningScript *CTheScripts::StartNewScript(UInt8 *pStartPC)
 {
     CRunningScript *pNewOne;
 
+    if (AllScriptsRunning())
+        return NULL;
     pNewOne = pIdleScripts;
     pNewOne->RemoveScriptFromList(&pIdleScripts);
     pNewOne->Init();
@@ -1553,9 +1636,15 @@ void CRunningScript::GetCorrectPedModelIndexForEmergencyServiceType(Int32 PedTyp
     case MODEL_LAPD1:
     case MODEL_SFPD1:
     case MODEL_LVPD1:
-    case MODEL_LAPDM1:
         if (PedType == PEDTYPE_COP)
             *pPedModelIndex = COPTYPE_NORMAL;
+        break;
+    // Fix from SilentPatch (MIT, by Silent; contributed there by Wesser): a script asking for the bike cop (lapdm1) as
+    // a PEDTYPE_COP got COPTYPE_NORMAL, the area's foot cop, since lapdm1 shared the city cops' case. It's the bike
+    // cop's own type, which CCopPed gives the lapdm1 model
+    case MODEL_LAPDM1:
+        if (PedType == PEDTYPE_COP)
+            *pPedModelIndex = COPTYPE_MOTORCYCLE;
         break;
     case MODEL_SWAT:
         if (PedType == PEDTYPE_COP)
@@ -1798,7 +1887,7 @@ void CUpsideDownCarCheck::UpdateTimers()
 
 // The original loads all three members of each CVector FindNodeCoorsForScript returns before storing them, as cl does
 // once it can read the three-argument CCamera::IsSphereVisible that AttemptToWarpVehicle passes NewCoords to: a
-// Camera.h inline, as in Android's header (the symptom of 2026-11-12-1651 (docs/symptoms/README.md) )
+// Camera.h inline, as in Android's header (docs/symptoms/2026-11-12-1651)
 void CStuckCarCheck::Process()
 {
     UInt32 TimeStep;
@@ -1828,7 +1917,11 @@ void CStuckCarCheck::Process()
             {
                 if (pVehicle->pDriver)
                 {
-                    if (TimeStep > Cars[loop].LastChecked + Cars[loop].CheckTime)
+                    // A fix of PC's own (#4427, wrapA): PC tests `TimeStep > LastChecked + CheckTime`, so once the
+                    // clock wrapped past 2^32 ms (49.7 days) a car added before it was never checked again for 49.7
+                    // days: IS_CAR_STUCK and the stuck warp kept their last answer. The time since LastChecked, an
+                    // unsigned difference, is PC's answer otherwise (its -1 at the start too)
+                    if (TimeStep - (UInt32)Cars[loop].LastChecked > (UInt32)Cars[loop].CheckTime)
                     {
                         const CVector &NewPos = pVehicle->GetPosition();
                         DiffVec = NewPos - Cars[loop].LastPos;
@@ -1988,6 +2081,10 @@ void CTheScripts::RemoveScriptTextureDictionary()
         {
             CTxdStore::RemoveTxd(txdIndex);
         }
+        // A fix of PC's own slip (#4427): PC left the refs that COMMAND_LOAD_TEXTURE_DICTIONARY adds (one a load), so
+        // they grew with every load. The streamer never loads or removes this slot, so they had no effect
+        while (CTxdStore::GetNumRefs(txdIndex) > 0)
+            CTxdStore::RemoveRefWithoutDelete(txdIndex);
     }
 }
 
@@ -2060,17 +2157,21 @@ void CRunningScript::GivePedScriptedTask(int32 iPedID, CTask *pTask, int32 CurrC
         {
             if (CScriptedBrainTaskStore::SetTask(pPed, pTask))
             {
+                // -1 when the table is full: PC wrote the record before the array (#4427, see GetVacantSlot)
                 const int iVacantSlot = CPedScriptedTaskRecord::GetVacantSlot();
-                CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].SetAsAttractorScriptTask(pPed, CurrCommand,
-                                                                                               pTask);
+                if (iVacantSlot >= 0)
+                    CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].SetAsAttractorScriptTask(pPed, CurrCommand,
+                                                                                                   pTask);
             }
         }
         else if (pPedGroup && !pPed->IsPlayer())
         {
             pPedGroup->GetGroupIntelligence()->SetScriptCommandTask(pPed, *pTask);
             const CTask *pTaskInGroup = pPedGroup->GetGroupIntelligence()->GetTaskScriptCommand(pPed);
+            // -1 when the table is full: PC wrote the record before the array (#4427, see GetVacantSlot)
             const int iVacantSlot = CPedScriptedTaskRecord::GetVacantSlot();
-            CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].SetAsGroupTask(pPed, CurrCommand, pTaskInGroup);
+            if (iVacantSlot >= 0)
+                CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].SetAsGroupTask(pPed, CurrCommand, pTaskInGroup);
             delete pTask;
         }
         else
@@ -2079,15 +2180,25 @@ void CRunningScript::GivePedScriptedTask(int32 iPedID, CTask *pTask, int32 CurrC
             CEvent *pEvent = pPed->GetPedIntelligence()->AddEvent(event, false);
             if (pEvent)
             {
+                // -1 when the table is full: PC wrote the record before the array (#4427, see GetVacantSlot)
                 const int iVacantSlot = CPedScriptedTaskRecord::GetVacantSlot();
-                CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].Set(pPed, CurrCommand,
-                                                                          (const CEventScriptCommand *)pEvent);
+                if (iVacantSlot >= 0)
+                    CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].Set(pPed, CurrCommand,
+                                                                              (const CEventScriptCommand *)pEvent);
             }
         }
     }
     else
     {
-        CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+        // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES: the wiki's Fixes page). With no sequence open, as
+        // when OPEN_SEQUENCE_TASK found no free slot (it gives the script -1 and goes on), ms_iActiveSequence is -1,
+        // and PC adds the task to the sequence before the array: its task pointers land on ms_bIsOpened's last 24
+        // flags, the missions' half, which then stay set, so those slots are never given out again. Here the task is
+        // dropped, as AddTask drops one when the sequence is full
+        if (CTaskSequences::ms_iActiveSequence >= 0)
+            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+        else
+            delete pTask;
     }
 }
 
@@ -2530,6 +2641,13 @@ Int8 CRunningScript::ProcessCommands0To99(Int32 CurrCommand)
         CRunningScript *pNewOne;
         Int32 NewScriptStartIndex;
 
+        // all the scripts running: this one waits on this command, which is read again next frame
+        // (CTheScripts::AllScriptsRunning)
+        if (CTheScripts::AllScriptsRunning())
+        {
+            PCPointer -= sizeof(Int16);
+            return 1;
+        }
         CollectParameters(1);
         if (ScriptParams[0] >= 0)
             NewScriptStartIndex = ScriptParams[0];
@@ -2579,7 +2697,7 @@ Int8 CRunningScript::ProcessCommands0To99(Int32 CurrCommand)
         *pGlobalVar += *pGlobalVar2;
         return 0;
     case COMMAND_ADD_FLOAT_VAR_TO_FLOAT_VAR:
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#1118).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1118).
         // Android's pGlobalVar and pGlobalVar2 load the source first, the other way round from the original
         pLocalVar = GetPointerToScriptVariable(SCOPE_GLOBAL);
         pLocalVar2 = GetPointerToScriptVariable(SCOPE_GLOBAL);
@@ -2917,11 +3035,14 @@ Int8 CRunningScript::ProcessCommands100To199(Int32 CurrCommand)
         CGeneral::GetRandomNumber();
         CGeneral::GetRandomNumber();
         CGeneral::GetRandomNumber();
-        *(float *)pGlobalVar = CGeneral::GetRandomNumber() / 65536.0f;
+        // Fix from SilentPatch (MIT, by Silent): 16 bits, as the PS2's script gets. PC's rand() has 15, so this float
+        // went only from 0 to 0.5 and GENERATE_RANDOM_INT below only to 32767
+        *(float *)pGlobalVar = (CGeneral::GetRandomNumber31() & 0xffff) / 65536.0f;
         return 0;
     case COMMAND_GENERATE_RANDOM_INT:
         pGlobalVar = GetPointerToScriptVariable(SCOPE_GLOBAL);
-        *pGlobalVar = CGeneral::GetRandomNumber();
+        // Fix from SilentPatch (MIT, by Silent): 16 bits, as above
+        *pGlobalVar = CGeneral::GetRandomNumber31() & 0xffff;
         return 0;
     case COMMAND_CREATE_CHAR:
         CollectParameters(5);
@@ -3153,6 +3274,12 @@ Int8 CRunningScript::ProcessCommands100To199(Int32 CurrCommand)
         pString = TheText.Get(TextLabel);
         CollectParameters(2);
         CMessages::AddBigMessage(pString, ScriptParams[0], ScriptParams[1] - 1);
+        if (ScriptParams[1] - 1 == BIG_MESSAGE_TITLE)
+        {
+            // the mission's name, as main.scm prints it at a mission's start: Discord Rich Presence's (#5599)
+            void DiscordPresenceMissionTitle(const char *text);  // port/linux/platform/discord_presence.cpp's
+            DiscordPresenceMissionTitle(pString);
+        }
         return 0;
     case COMMAND_PRINT:
         ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
@@ -3543,6 +3670,12 @@ Int8 CRunningScript::ProcessCommands200To299(Int32 CurrCommand)
     {
         CRunningScript *pNewOne;
 
+        // all the scripts running: this one waits on this command (CTheScripts::AllScriptsRunning)
+        if (CTheScripts::AllScriptsRunning())
+        {
+            PCPointer -= sizeof(Int16);
+            return 1;
+        }
         CollectParameters(1);
         pNewOne = CTheScripts::StartNewScript(&CTheScripts::ScriptSpace[ScriptParams[0]]);
         return 0;
@@ -3896,6 +4029,29 @@ Int8 CRunningScript::ProcessOneCommand()
     NotForLatestExpression = (CurrentCommand & COMMAND_NOT_FLAG) ? TRUE : FALSE;
     CurrentCommand &= COMMAND_ID_MASK;
 
+    // A memory-safety fix of PC's own code (#4427, saveB): PC indexes the table by the command / 100 with no test, so a
+    // command from 2700 to 32767 calls what lies after its 27 handlers (0x8a61d4: DbgLineColour's 0xffff, then
+    // CShopping::ms_sectionNames' strings) as code. No script that runs on PC has one, as PC's last command is
+    // COMMAND_DO_DEBUG_STUFF (2638): only corrupt script bytes do, such as a broken or edited save's PC that isn't at
+    // a command's start. That script ends here as TERMINATE_THIS_SCRIPT ends it, with a line on stderr. (Android
+    // sends 2700 and up to its last handler, which has its 2700-2704; a command a handler doesn't have returns -1
+    // there and here, and the script carries on next frame)
+    if (CurrentCommand >= NUM_COMMANDS_PER_PROCESS_FUNCTION *
+                              (Int16)(sizeof(processCommandFuncs) / sizeof(processCommandFuncs[0])))
+    {
+        static int said;  // the first ten, as a broken script started again would say it each time
+        if (said < 10)
+        {
+            UInt8 *pCommand = PCPointer - sizeof(Int16);
+            said++;
+            fprintf(stderr, "CRunningScript::ProcessOneCommand: script %.8s's command %d at %s%d has no handler "
+                            "(its script bytes are broken): the script ends\n",
+                    ScriptName, (int)CurrentCommand, bIsThisAStreamedScript ? "streamed script offset " : "",
+                    bIsThisAStreamedScript ? (int)(pCommand - BaseAddressOfThisScript)
+                                           : (int)(pCommand - CTheScripts::ScriptSpace));
+        }
+        return ProcessCommands0To99(COMMAND_TERMINATE_THIS_SCRIPT);
+    }
     fn = processCommandFuncs[CurrentCommand / NUM_COMMANDS_PER_PROCESS_FUNCTION];
     return (this->*fn)(CurrentCommand);
 }
@@ -3929,7 +4085,13 @@ Bool8 CRunningScript::Process()
 
     CTheScripts::ReinitialiseSwitchStatementData();
 
-    if (CTimer::GetTimeInMilliseconds() >= ActivateTime)
+    // A fix of PC's own (#4427, wrapA): PC runs the script once `GetTimeInMilliseconds() >= ActivateTime`, its WAIT's
+    // end. The clock is saved and wraps to 0 after 2^32 ms (49.7 days), and a load starts it again from 1 when the
+    // save's count is over 4140000000 (savegame_overlay.cpp) but keeps each script's ActivateTime, so after either
+    // every script that was waiting has an ActivateTime far above the clock: all of main.scm stopped for 49.7 days.
+    // The time left is now the clock's signed difference from it, PC's answer for any wait under 24.8 days; 0 (no
+    // wait: a new script, a skipped cutscene, a death or arrest) still runs at once whatever the clock
+    if (ActivateTime == 0 || CTimer::HasReached(ActivateTime))
     {
         while (!ProcessOneCommand())
             ;
@@ -3949,7 +4111,15 @@ void CTheScripts::Process()
 
     CommandsExecuted = 0;
     ScriptsUpdated = 0;
-    TimeStep = CTimer::GetTimeElapsedInMillisecondsNonClipped();
+    {
+        // A fix of PC's own frame-rate dependence (#4937, GTA_FIXES: docs/decompiling.md, as CTimer's clocks): the
+        // scripts' TIMERA and TIMERB count the frame's time step in whole milliseconds, so they lost each frame's
+        // fraction and ran slow at high frame rates. The fraction is carried to the next frame
+        static double TimeStepFraction;
+        double Milliseconds = (CTimer::GetTimeStepNonClipped() / TIMER_STEPS_PER_SECOND) * 1000.0 + TimeStepFraction;
+        TimeStep = (UInt32)Milliseconds;
+        TimeStepFraction = Milliseconds - TimeStep;
+    }
 
     UpsideDownCars.UpdateTimers();
 
@@ -4009,7 +4179,7 @@ void CTheScripts::Process()
 
     Bool8 bBreakOutDueToSingleStep = FALSE;
 
-    // ME (gtasa-windows-matching#16): libGTASA's statics TimeToWaitTill and RestoredHealth belong to mobile's mission-retry switch on
+    // ME (#3296): libGTASA's statics TimeToWaitTill and RestoredHealth belong to mobile's mission-retry switch on
     // AllowMissionReplay here (Android's text), which PC doesn't have (rvn, 2026-11-21)
     LocalVariablesForCurrentMission[SCRIPT_TIMERA] += TimeStep;
     LocalVariablesForCurrentMission[SCRIPT_TIMERB] += TimeStep;
@@ -4017,7 +4187,7 @@ void CTheScripts::Process()
     // libGTASA's DWARF keeps this `Timer` (script.cpp:3823) with no location, a value computed and dropped, and
     // GetDebugTimer (Timer.h:96) is the CTimer inline that has no code anywhere: its copy is 4633d0, right after
     // GetTimeElapsedInMillisecondsNonClipped's (a no-location local backs a header inline's use: maintainer,
-    // 2026-11-27). Where in the function it was isn't known; the copy is all it leaves (sa_modern#3751, pch7)
+    // 2026-11-27). Where in the function it was isn't known; the copy is all it leaves (#3751, pch7)
     Timer = CTimer::GetDebugTimer();
 
     pCurrent = pActiveScripts;

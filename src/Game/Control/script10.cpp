@@ -49,7 +49,7 @@
 // the original's copy run has CStreaming::RequestScript and HasScriptLoaded (46a570, 46a590), then
 // CShopping::GetNumItemsInShop and GetItemInShop (46a5b0, 46a5c0), after
 // CTaskSimpleCarSetPedInAsPassenger::SetIsWarpingPedIntoCar (46a560) and ahead of TaskSeekEntity.h's (46a5d0)
-// (includes fitted to the original's layout, sa_modern#3751 fpa)
+// (includes fitted to the original's layout, #3751 fpa)
 #include "../Renderer/Streaming.h"
 #include "shopping.h"
 #include "../Task/TaskCarUtils.h"
@@ -87,7 +87,7 @@ const float default_object_activation_range = 5.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script10.cpp has 7 of their 7 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints left are Android's literals too: the local text buffers' sizes, a brain's percentage chance (0-100), a
 // heli's cruise speed of 100 and a seek task's 1000 ms.
 
@@ -141,8 +141,10 @@ void CRunningScript::ScriptTaskPickUpObject(Int32 CurrCommand)
         else
             pPed->GetPedIntelligence()->AddTaskSecondaryAttack(pTaskSecond);
         {
+            // -1 when the table is full: PC wrote the record before the array (#4427, see GetVacantSlot)
             const int iVacantSlot = CPedScriptedTaskRecord::GetVacantSlot();
-            CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].Set(pPed, CurrCommand, pTaskSecond);
+            if (iVacantSlot >= 0)
+                CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].Set(pPed, CurrCommand, pTaskSecond);
         }
     }
     else
@@ -151,7 +153,11 @@ void CRunningScript::ScriptTaskPickUpObject(Int32 CurrCommand)
         {
             pTask =
                 new CTaskSimpleAffectSecondaryBehaviour(true, TASK_SECONDARY_PARTIAL_ANIM, pTaskSecond);
-            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see CRunningScript::GivePedScriptedTask
+            if (CTaskSequences::ms_iActiveSequence >= 0)
+                CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            else
+                delete pTask;
         }
     }
 }
@@ -479,6 +485,15 @@ void CScriptsForBrains::StartOrRequestNewStreamedScriptBrain(UInt8 ScriptBrainIn
 void CScriptsForBrains::StartNewStreamedScriptBrain(UInt8 ScriptBrainIndex, CEntity *pEntity,
                                                     Bool8 bPedCreatedAtAttractor)
 {
+    // A fix of PC's own crash (#4427, GTA_FIXES: the wiki's Fixes page). An object's brain starts as soon as the object
+    // is made if its script is already loaded (StartOrRequestNewStreamedScriptBrain), whatever its activation range, so
+    // in a casino, with the machines' and tables' scripts still loaded, dozens of brains can start in one frame. The
+    // game has 96 scripts, and main.scm's own take 32 of them in a late save, so they run out, and PC's
+    // CTheScripts::StartNewScript then reads the next idle script through NULL. Here the brain waits instead: an object
+    // stays in the waiting list, which starts it as it starts the others (ProcessWaitingForScriptBrainArray), and a
+    // ped goes without, as when its chance roll fails
+    if (CTheScripts::pIdleScripts == NULL)
+        return;
     CRunningScript *pNewOne =
         CTheScripts::StreamedScripts.StartNewStreamedScript(ScriptBrainArray[ScriptBrainIndex].StreamedScriptIndex);
     pNewOne->ScriptBrainType = ScriptBrainArray[ScriptBrainIndex].TypeOfBrain;
@@ -1442,11 +1457,11 @@ Int8 CRunningScript::ProcessCommands1800To1899(Int32 CurrCommand)
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptSpriteIndex =
             ScriptParams[0] - 1;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMinX =
-            ((CentreX - Width) * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)));
+            (CentreX - Width) * HUD_STRETCH_X;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMinY =
             ((CentreY - Height) * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)));
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMaxX =
-            ((CentreX + Width) * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)));
+            (CentreX + Width) * HUD_STRETCH_X;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMaxY =
             ((CentreY + Height) * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)));
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectRotation =

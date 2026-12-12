@@ -16,7 +16,7 @@
 #define CDSTREAM_STATUS_QUEUED 250
 #define CDSTREAM_STATUS_READ_ERROR 254
 
-extern char gCdImageNames[MAX_CDIMAGES][64];  // gtasa-windows-matching#32: an image name's 64 bytes, as Android has them
+extern char gCdImageNames[MAX_CDIMAGES][64];  // #4452: an image name's 64 bytes, as Android has them
 
 // PC only: the first image's size
 int32 GetGTA3ImgSize();

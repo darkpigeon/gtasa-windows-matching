@@ -34,6 +34,8 @@ public:
     static void RequestGeometry(int32 index, uint32 key);
     // real name unknown: named from what it does, after RequestGeometry: a clothes texture into the next special txd slot (was sub_5a4220)
     static int32 RequestTexture(uint32 key);
+    // ours (#4427, saveA): whether each of a clothes description's keys is in player.img, for a save's load
+    static bool AreClothesKeysInImage(CPedClothesDesc &clothesDesc);
     static void PreprocessClothesDesc(CPedClothesDesc &clothesDesc, bool bCutscene);
     static void ReleaseGeometry(int32 num);
     static void StoreBoneArray(RpClump *pClump, int32 num);

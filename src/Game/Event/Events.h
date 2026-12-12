@@ -9,7 +9,7 @@
 // Placeable.h before Vehicle.h's AEVehicleAudioEntity.h brings in the audio headers' bodies, so
 // CPlaceable::GetPosition's IL stays ahead of matrix.h's precompiled GetTranslate and holds its callers, as the
 // original's carai.obj has EntitiesGoHeadOn, the GetCarToGoToCoors* and GetCarToParkAtCoors after
-// MellowOutChaseSpeedBoat (sa_modern#3751, aeh)
+// MellowOutChaseSpeedBoat (#3751, aeh)
 #include "../Objects/Object.h"
 #include "../Core/player.h"
 #include "../Peds/PedType.h"
@@ -113,7 +113,7 @@ public:
         return GetEventPriority() >= otherEvent.GetEventPriority();
     }  // vtable 11
     // the event's loudness where it happens, in dB, for GetSoundLevel: each class's own, written in its body as
-    // Android writes them (gtasa-windows-matching#32)
+    // Android writes them (#4452)
     virtual float GetLocalSoundLevel() const { return 0.0f; }  // vtable 12
     virtual bool DoInformVehicleOccupants(CPed *pPed) const { return false; }  // vtable 13
     float GetSoundLevel(const CEntity *pSourceEnt, const CVector &vecMicPos) const;
@@ -140,13 +140,13 @@ public:
 
 // The queues' limits are the DWARF's anonymous enums in the two classes (Events.h:138, 193), as Android's Events.h has
 // them. SetFacialResponseTaskType (Events.h:239) is a libGTASA DWARF declaration that no unit of libGTASA defines
-// (Android's Events.h has it too); it pays for the count-fragile units' header moves (sa_modern#3499). ms_iQueueSize,
+// (Android's Events.h has it too); it pays for the count-fragile units' header moves (#3499). ms_iQueueSize,
 // CountEvents and CountTasks are the DWARF's declarations in both queues too (Events.h:158, 153-154 and 211, 206-207),
 // Android's Events.h has them, and no unit of libGTASA defines them: PC has nothing of them (no code, data, row or
-// symbol). sa_modern#3528 added them as count payments and sa_modern#4251 took them back as one (-10, for the GetEventPriority bodies
+// symbol). #3528 added them as count payments and #4251 took them back as one (-10, for the GetEventPriority bodies
 // below and Store.h's ForAllItemsUsed). ms_iQueueSize and CountEvents are back as the payment (+6 in Events.h's
 // readers) for PedGroup.cpp's TaskAnims.h line, where the original's copy order puts it, which moves
-// AllocateDefaultTasks' (5f8180) key -7 (sa_modern#3750). CountTasks stays out: its SArray (Android's std::vector) isn't
+// AllocateDefaultTasks' (5f8180) key -7 (#3750). CountTasks stays out: its SArray (Android's std::vector) isn't
 // declared ahead of Events.h in every reader
 class CInformFriendsEventQueue
 {
@@ -2026,7 +2026,7 @@ public:
 // Each body here costs one more symbol number than one in its class, so the seventy move every later symbol by +6;
 // the queues' declarations taken back above pay for it.
 // Each priority is its class's own (a higher one takes over a lower one, TakesPriorityOver), written as a number as
-// Android writes them: the getter names it (gtasa-windows-matching#32).
+// Android writes them: the getter names it (#4452).
 inline int CEventDanger::GetEventPriority() const { return 20; }
 inline int CEventEscalator::GetEventPriority() const { return 56; }
 inline int CEventVehicleOnFire::GetEventPriority() const { return 54; }

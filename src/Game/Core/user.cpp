@@ -57,9 +57,14 @@ void CPlaceName::ProcessAfterFrontEndShutDown()
 void CPlaceName::Display()
 {
     GxtChar *DisplayName;
-    // the original's bug: with no zone this passes an uninitialised pointer on
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), Android's form. With no zone, PC passes the
+    // uninitialised DisplayName on. That read is undefined behaviour, and clang 23 (-O3) takes it as proof that there
+    // always is a zone: it drops the test and calls GetTranslatedName on a NULL zone. No zone gives no name, which
+    // CHud::SetZoneName and the HUD take as none
     if (pNavZone)
         DisplayName = pNavZone->GetTranslatedName();
+    else
+        DisplayName = NULL;
     CHud::SetZoneName((char *)DisplayName, false);
 }
 

@@ -25,6 +25,8 @@ class CVehicle;
 // a falling pane's fall per time step: a car's windscreen and any other pane. Real names unknown
 #define GLASS_WINDSCREEN_PANE_GRAVITY 0.01f  // real name unknown
 #define GLASS_PANE_GRAVITY 0.02f  // real name unknown
+// a falling pane's Spin is its turn a 25 fps frame (CFallingGlassPane::Update, #4956): this share of it a time step
+#define GLASS_PANE_SPIN_PER_TIME_STEP 0.5f
 // GeneratePanesForWindow makes no more than this many rows and columns of panes. Real name unknown
 #define GLASS_MAX_PANE_REPETITIONS 3  // real name unknown
 // SLOWLY_FROM_POINT: a pane falls this many ms per unit away from the point. Real name unknown

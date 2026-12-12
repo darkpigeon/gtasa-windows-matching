@@ -1,15 +1,15 @@
-// FAKEMATCH (gtasa-windows-matching#38): TaskCarAccessories.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): TaskCarAccessories.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Task/TaskCarAccessories.h"
 #include "Clock.h"
 #include "Stats.h"
 #include "Timer.h"
 #include "../Control/cheat.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84d7a0-84d840, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84d7a0-84d840, #383)
 #include "Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): daysInMonth's days (February's 29, as Android has them all)
+// The numbers left bare in this file (#4452): daysInMonth's days (February's 29, as Android has them all)
 
 uint8 CClock::daysInMonth[CLOCK_MONTHS_PER_YEAR] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 uint32 CClock::ms_nMillisecondsPerGameMinute;
@@ -110,8 +110,13 @@ bool CClock::GetIsTimeInRange(uint8 nStartHour, uint8 nEndHour)
 
 void CClock::Update()
 {
-    if ((int32)(CTimer::GetTimeInMilliseconds() - ms_nLastClockTick) > (int32)ms_nMillisecondsPerGameMinute ||
-        CCheat::IsCheatActive(CCheat::FASTWEATHER_CHEAT))
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The time-lapse cheat
+    // (FASTWEATHER_CHEAT) moves the clock on a minute a frame, so a game day went by in 58 s at 25 fps, 10 s at 140
+    // and 5 s at 300. Here it moves on a minute for every 40 ms of the game clock the frame starts (PC's 25 fps
+    // frame), so at 25 fps nothing changes
+    if (CTimer::GetTimeSince(ms_nLastClockTick) > (int32)ms_nMillisecondsPerGameMinute ||
+        (CCheat::IsCheatActive(CCheat::FASTWEATHER_CHEAT) &&
+         CTimer::IsNewStep(CLOCK_TIME_LAPSE_FRAME_MS)))
     {
         if (!CCheat::IsCheatActive(CCheat::MIDNIGHT_CHEAT) && !CCheat::IsCheatActive(CCheat::DUSK_CHEAT))
         {

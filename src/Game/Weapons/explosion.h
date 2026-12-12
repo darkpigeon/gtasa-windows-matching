@@ -38,6 +38,9 @@ class CEntity;
 // the small and the tiny ones'
 #define EXPLOSION_SMALL_RADIUS 3.0f  // real name unknown
 #define EXPLOSION_SMALL_FORCE 90.0f  // real name unknown
+// what CExplosion::Update's chances (a fire beside a vehicle's wreck, a helicopter's explosion throwing out another)
+// count instead of frames (#4956): PC's frame at its 25 fps
+#define EXPLOSION_FRAME_MS 40
 
 enum eExplosionType
 {
@@ -66,7 +69,7 @@ public:
     float m_fExplosionPropagationRate;
     CEntity *m_pEntExplosionOwner;
     CEntity *m_pExplodingEntity;
-    float m_TimeExpires;
+    UInt32 m_TimeExpires;  // the clock's time it ends (#4427, wrapA): a float in PC, see CExplosion::Update
     float m_DamagePercentage;
     uint8 m_cExplosionActive;
     uint8 m_nTriggerExplosionSfx;

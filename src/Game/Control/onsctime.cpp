@@ -8,7 +8,7 @@
 #include "../Core/Camera.h"
 #include "../Core/Timer.h"
 #include "../FrontEnd/hud_colour.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (849ec0-849f60, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (849ec0-849f60, #383)
 #include "../Vehicles/handlingMgr.h"
 #include "replay.h"
 
@@ -16,7 +16,7 @@
 
 #include "../FrontEnd/hud.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the timers' 1000 ms a second and 60 seconds a
+// The numbers left bare in this file (#4452), Android's literals too: the timers' 1000 ms a second and 60 seconds a
 // minute (Clock.h's CLOCK_SECONDS_PER_MINUTE, which only the precompiled header brings in: VC10's compile of the
 // file has no Clock.h), the clock's two digits of minutes (% 100), and SetClockBeepCountdownSecs' 4 (its comment says
 // why)
@@ -189,6 +189,12 @@ void COnscreenTimer::AddClock(UInt32 NewClockIndex, Char *pTextKey, bool bCountd
         {
             pTempEntry->ClockIndex = NewClockIndex;
             pTempEntry->bCountDown = bCountdown;
+            // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). Only Init (at a new game or load) sets a
+            // timer's SecsToStartBeeping, to ONSCREEN_TIMER_BEEP_SECS; a script's SET_TIMER_BEEP_COUNTDOWN_TIME changes
+            // it and neither ClearClock nor this (nor Android's) sets it back. After a driving school test (DSKOOL sets
+            // 3 s) or FINALEB (32 s), every later mission's countdown beeped over that many seconds rather than 12.
+            // A new timer starts at the default; a script sets its own after displaying it, as both of those do
+            pTempEntry->SecsToStartBeeping = ONSCREEN_TIMER_BEEP_SECS;
             if (pTextKey)
                 strncpy(pTempEntry->ClockTextKey, pTextKey, ONSCREEN_TEXT_KEY_LENGTH);
             else
@@ -201,7 +207,7 @@ void COnscreenTimer::AddClock(UInt32 NewClockIndex, Char *pTextKey, bool bCountd
 }
 
 // Equivalent: Two encodings only, which the same code in AddCounterCounter doesn't have: the lea's base and index are swapped, and the
-// original's push 10 is the 5-byte form. See docs/decompiling.md (symptom 2026-11-06-2358, listed in docs/symptoms/README.md)
+// original's push 10 is the 5-byte form. See docs/symptoms/2026-11-06-2358-some-of-the-original-isnt-what-cl-emits.md
 void COnscreenTimer::AddCounter(UInt32 NewCounterIndex, UInt16 DisplayMethod, Char *pTextKey, UInt16 CounterSlot)
 {
     UInt16 loop = 0;  // unused (libGTASA's DWARF: const 0)
@@ -288,8 +294,12 @@ void COnscreenTimer::SetClockBeepCountdownSecs(UInt32 TimerIndex, UInt32 Secs)
 {
     UInt16 loop;
 
-    // 4 here, past the one entry: Android has 1
-    for (loop = 0; loop < 4; loop++)
+    // PC loops 4 times over the one entry (Android has 1). "Entries" 1-3 are the counters' bytes: entry 1's ClockIndex
+    // is counter 0's CounterIndex, so with counter 0 showing the timer's own variable the seconds were written over
+    // the end of counter 0's string and its Counter and flash flags (hiding it); entries 2 and 3 compare its colour
+    // and counter 1's string. Indexing past the array is undefined, so a compiler may also drop or change the loop
+    // (#4427, msnSan: UBSan's bounds check, in FINALEB). The loop now covers the timers there are
+    for (loop = 0; loop < NUM_ONSCREEN_TIMERS; loop++)
     {
         if (TimerEntry[loop].ClockIndex == TimerIndex)
             TimerEntry[loop].SecsToStartBeeping = Secs;

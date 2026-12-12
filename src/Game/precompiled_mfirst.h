@@ -1,5 +1,5 @@
 // The game's seventh precompiled header: precompiled_short.h's headers without Renderer.h, and with math.h, Draw.h,
-// Maths.h, Vector.h and ColStore.h first (sa_modern#3751). build.py makes it with /Yc of PCH_UNIT, as it does the empty one, and
+// Maths.h, Vector.h and ColStore.h first (#3751). build.py makes it with /Yc of PCH_UNIT, as it does the empty one, and
 // compiles build.MFIRST_PCH_UNITS with /FI and /Yu of it. Camera.obj's run starts with math.h's modff and tanf, then
 // CDraw's four, CMaths' Tan and ASin and CVector's operator!=, all ahead of Camera.h's own inlines (5096c0-509760):
 // with these headers first their records' offsets come under the unit's first ones, where precompiled.h's order puts

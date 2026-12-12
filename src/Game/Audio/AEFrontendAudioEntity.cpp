@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#35): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include "AEFrontendAudioEntity.h"
 #include "PC/GameAudioEvents.h"
@@ -15,7 +15,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's AEFrontendAudioEntity.cpp has 22 of their 22 values as literals too,
-// and no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// and no name is known for them, so they stay numbers (#4452).
 
 void CAEFrontendAudioEntity::Terminate()
 {
@@ -49,15 +49,19 @@ Bool8 CAEFrontendAudioEntity::IsRadioTuneSoundActive()
 // TIMER_COUNT and LOADING_TUNE_START cases, where ebx holds the case's event constant (10h, 21h, 32h) and the zeros are
 // immediates. Steam's VC10 build (4e8030) is this text's VC10 code but for the radio clicks' SetEnvironment constant
 // (0x15b, changed by the re-release), so this can't be dual.
-// 2026-11-17 (sa_modern#2830): with `break;` the logging C2's pre-colouring order ("order regs") has the case's exits joined in
+// 2026-11-17 (#2830): with `break;` the logging C2's pre-colouring order ("order regs") has the case's exits joined in
 // one block at the break's line after the last case (52 blocks). With `return;` the case keeps its own exit block before
 // the last case, and the switch's end and the return stay apart (54 blocks); the il and final orders are the same in
 // both. With `break;`, none of these change the code (each is 0x19c2, as plain `break;` is): braces round the
 // case, `if (Playing) break;` inside the if, the three tests in one `&&`, `break;` in the outer if, no `break;` in the
 // last case, a `default: break;`, a `return;` after the switch, a `return;` in the last case or in TIMER_COUNT's inner
 // test, and fEventVolume declared where it's set or the two scaling factors declared in the RESPRAY case.
-#define FRONTEND_EVENT_NOW CTimer::m_FrameCounter
-#define FRONTEND_EVENT_DUE(last) (CTimer::m_FrameCounter >= (last) + 5)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC keeps a pick-up's, a bullet
+// pass's and a part-mission's sounds 5 frames apart, so they could come 5 times a second at 25 fps and 60 at 300.
+// Here they're 200 ms of the game clock apart (5 of PC's 25 fps frames), so at 25 fps nothing changes. The difference
+// is unsigned, so a save loaded with an earlier clock doesn't hold them back
+#define FRONTEND_EVENT_NOW CTimer::GetTimeInMilliseconds()
+#define FRONTEND_EVENT_DUE(last) (CTimer::GetTimeInMilliseconds() - (last) >= 200)
 
 void CAEFrontendAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, float fVolumeOffsetdB, float fFrequencyScaling)
 {
@@ -671,7 +675,7 @@ void CAEFrontendAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, float fVolume
                 AESoundManager.RequestNewSound(&newSound);
             }
         }
-        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2830).
+        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2830).
         // Android has `break;`. With it the zero loses ebx to this case's constant (32h) and is
         // pushed as immediates everywhere; with the return, its piece cut away from the 10h/21h/32h cases keeps ebx.
         return;
@@ -727,7 +731,10 @@ void CAEFrontendAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
             if (PlayTime > 0)
             {
                 CurrentTimeMs = CTimer::GetTimeInMilliseconds();
-                if (CurrentTimeMs > m_nResprayStartTimeMs + 1900)
+                // A fix of PC's own (#4427, wrapA): PC tests `now > start + 1900` (and the timer beep's `+ 100`); the
+                // game clock is saved and wraps to 0 after 2^32 ms (49.7 days of play), and a sound started just
+                // before the wrap was cut at once. Tested as the time since the start (unsigned), PC's answer below it
+                if ((UInt32)CurrentTimeMs - m_nResprayStartTimeMs > 1900)
                     pSound->StopSoundAndForget();
             }
             break;
@@ -735,7 +742,7 @@ void CAEFrontendAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
             if (PlayTime > 0)
             {
                 CurrentTimeMs = CTimer::GetTimeInMilliseconds();
-                if (CurrentTimeMs > m_nLastFrontendTimerCountTimeMs + 100)
+                if ((UInt32)CurrentTimeMs - m_nLastFrontendTimerCountTimeMs > 100)  // PC: now > last + 100
                     pSound->StopSoundAndForget();
             }
             break;

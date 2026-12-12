@@ -8,7 +8,7 @@
 typedef struct
 {
     int32 nCarIndex;
-    char szNumPlate[9];  // the plate's text and its 0: VehicleModelInfo.h's CARPLATE_TEXT_LENGTH + 1 (gtasa-windows-matching#32)
+    char szNumPlate[9];  // the plate's text and its 0: VehicleModelInfo.h's CARPLATE_TEXT_LENGTH + 1 (#4452)
 } TSpecialPlate;
 
 class CSpecialPlateHandler
@@ -99,7 +99,9 @@ class CCarGenerator
 public:
     float GetRot() { return rot * ((2.0f * PI) / CARGEN_ROT_STEPS); }
     // PC's has no while (Radians < 0) loop: 6f2c30 is only the multiply
-    void SetRot(float Radians) { rot = (UInt8)(Radians * (CARGEN_ROT_STEPS / (2.0f * PI))); }
+    // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); a negative heading (down to
+    // -64) wraps into the byte, where arm64 makes it 0
+    void SetRot(float Radians) { rot = (UInt8)ClFtol(Radians * (CARGEN_ROT_STEPS / (2.0f * PI))); }
     float GetX() { return (nX / CARGEN_COORD_SCALE); }
     float GetY() { return (nY / CARGEN_COORD_SCALE); }
     float GetZ() { return (nZ / CARGEN_COORD_SCALE); }

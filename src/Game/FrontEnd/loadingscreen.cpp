@@ -10,12 +10,15 @@
 #include "../RwStuff/handy.h"
 #include "../RwStuff/setup.h"
 #include "../skeleton/skeleton.h"
+#include "../Core/Pad.h"
+#include "../win/osw.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <windows.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: percentages out of 100.0f, alpha out of 255
+// The numbers left bare in this file (#4452) are Android's literals too: percentages out of 100.0f, alpha out of 255
 // (the fades and the loading tune's volume follow it), seconds as RsTimer's milliseconds / 1000.0f, the white
 // rectangle's 5 pixels past each screen edge, and the message and texture name buffers' sizes; loadingscreen.h names
 // the screen's own values (LOADING_*, NUM_*_SPLASHES)
@@ -47,6 +50,7 @@ char CLoadingScreen::m_PopUpMessage[16];
 int32 CLoadingScreen::m_currDisplayedSplash = -1;
 int CLoadingScreen::m_numChunksLoaded = -1;
 int CLoadingScreen::m_chunkBarAppeared = -1;
+bool CLoadingScreen::m_bTitleSkipped;
 
 void CLoadingScreen::Shutdown(bool bForce)
 {
@@ -89,7 +93,14 @@ void CLoadingScreen::NewChunkLoaded()
         return;
     }
 
-    if ((m_currDisplayedSplash == 0 && timeSince >= LOADING_FIRST_SPLASH_TIME) || (m_currDisplayedSplash != 0 && timeSince >= LOADING_SPLASH_TIME))
+    // A fix of PC's own bug (#4676): PC's (590d00) moves to the next splash every 5 seconds with no test of the last
+    // index (DisplayNextSplash has one, this path doesn't: DoPCScreenChange(false) increments m_currDisplayedSplash as
+    // it is), so a load longer than the 7 splashes (about 35 s: a slow machine or disc, a debug build, qemu) draws
+    // m_aSplashes[7] and on, the statics after the array, as sprites: m_timeSinceLastScreen's float as a texture
+    // pointer. Here the last splash stays up until the load ends
+    if (m_currDisplayedSplash < NUM_LOADING_SPLASHES - 1 &&
+        ((m_currDisplayedSplash == 0 && timeSince >= LOADING_FIRST_SPLASH_TIME) ||
+         (m_currDisplayedSplash != 0 && timeSince >= LOADING_SPLASH_TIME)))
     {
         DoPCScreenChange(false);
         m_timeSinceLastScreen = time;
@@ -112,10 +123,21 @@ void CLoadingScreen::RenderSplash()
 
     RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
 
+    // Widescreen (#5554): the splashes are 4:3 art, drawn as PC drew them on a 4:3 screen in the middle (CSprite2d's
+    // 2D transform, as the loading bar's) with black at the sides; the sides being black, a fade from or to black
+    // covers the middle only
+    if (CDraw::GetWideScreenScale() > 1.0f)
+    {
+        CSprite2d::DrawRect(ScreenRect, CRGBA(0, 0, 0, 255));
+        RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
+    }
+    CSprite2d::BeginCentred43();
+
     if (!m_bFading)
     {
         if (!m_bReadyToDelete)
             m_aSplashes[m_currDisplayedSplash].Draw(ScreenRect, ScreenColor);
+        CSprite2d::EndCentred43();
         return;
     }
 
@@ -137,9 +159,14 @@ void CLoadingScreen::RenderSplash()
         ScreenColor.alpha = 255 - m_FadeAlpha;
         m_aSplashes[m_currDisplayedSplash - 1].Draw(ScreenRect, ScreenColor);
     }
+
+    CSprite2d::EndCentred43();
 }
 
-void CLoadingScreen::LoadSplashes(bool8 use_splash_id, uint8 id)
+// PC's took (use_splash_id, id): WinMain's legal screens set one of loadscs.txd's "eax" (0) or "nvidia" (1) textures in
+// every slot. Those screens are gone (#5539: this build has no EAX or Nvidia code), so it always sets the title and
+// the loading splashes
+void CLoadingScreen::LoadSplashes()
 {
     uint8 splashOrder[NUM_LOADSCS_SPLASHES];
     uint8 choices[NUM_LOADSCS_SPLASHES];
@@ -182,14 +209,7 @@ void CLoadingScreen::LoadSplashes(bool8 use_splash_id, uint8 id)
 
     for (i = 0; i < NUM_LOADING_SPLASHES; i++)
     {
-        if (use_splash_id)
-        {
-            if (id == 1)
-                sprintf(texName, "nvidia");
-            else
-                sprintf(texName, "eax");
-        }
-        else if (i == 0)
+        if (i == 0)
             sprintf(texName, "title_pc_US");
         else
             sprintf(texName, "loadsc%d", splashOrder[i]);
@@ -235,13 +255,14 @@ float CLoadingScreen::GetClockTime(bool bRealTime)
         return time - m_PauseTime;
 }
 
-void CLoadingScreen::Init(bool bLegalScreen, bool dont_reload)
+// PC's took a second argument, dont_reload, true only for WinMain's EAX and Nvidia screens, whose splashes were
+// already loaded (#5539 removed them), so the splashes are always loaded here
+void CLoadingScreen::Init(bool bLegalScreen)
 {
     if (m_bActive)
         return;
 
-    if (!dont_reload)
-        LoadSplashes(false, 0);
+    LoadSplashes();
 
     m_currDisplayedSplash = -1;
     m_timeSinceLastScreen = GetClockTime(true);
@@ -285,8 +306,11 @@ void CLoadingScreen::RenderLoadingBar()
 
     if (!m_bLegalScreen && m_PercentLoaded > 0.0f && m_PercentLoaded < 100.0f)
     {
+        // on the splash's art, drawn as a 4:3 screen in the middle (#5554, RenderSplash)
+        CSprite2d::BeginCentred43();
         CSprite2d::DrawBarChart(barXPos, barYPos, barWidth, barHeight, m_PercentLoaded, 0, false, true, BarColor,
                                 CRGBA(0, 0, 0, 0));
+        CSprite2d::EndCentred43();
 
         if (m_TimeBarAppeared == 0.0f)
             m_TimeBarAppeared = GetClockTime(false);
@@ -417,6 +441,46 @@ void CLoadingScreen::Update()
     }
 }
 
+bool ReadRegistryNumber(const char *name, int32 *value);  // osw.cpp's (osw_linux.cpp's): a REG_SZ or a REG_DWORD
+LONG WriteRegistryString(const char *name, const char *value);
+
+// #5539: the registry's SkipIntro (the ports' settings.ini, [GTA:San Andreas]): 1 skips every start-up screen, WinMain's
+// two movies and the title's hold after the first load (TitleSkipped), as a key at each would. Anything else or none
+// shows them, as PC does. Read once; a registry without it gets "0" written, so the choice is there to find
+bool CLoadingScreen::SkipIntroSetting()
+{
+    static int skip = -1;
+
+    if (skip < 0)
+    {
+        int32 value;
+
+        if (!ReadRegistryNumber("SkipIntro", &value))
+            WriteRegistryString("SkipIntro", "0");
+        skip = value == 1;
+    }
+
+    return skip == 1;
+}
+
+// #5539: whether the title around the first load (DoPCTitleFadeIn before it, DoPCTitleFadeOut after) is skipped, tested
+// at each frame of their fades and hold. PC drew those frames (51, then 250: about 5 seconds at 60 Hz) with no skip and
+// no message loop; here the window's messages are read and a key, mouse button or
+// pad button skips the rest of the title (CPad::StartUpSkipJustDown, the movies' test), as does SkipIntro=1 or the
+// window being closed. The load between the title's fade in and its fade out is never skipped. DoPCTitleFadeOut ends
+// the skip
+bool CLoadingScreen::TitleSkipped()
+{
+    if (!m_bTitleSkipped)
+    {
+        MessageLoop();
+        CPad::UpdatePads();
+        m_bTitleSkipped = RsGlobal.quit || SkipIntroSetting() || CPad::StartUpSkipJustDown();
+    }
+
+    return m_bTitleSkipped;
+}
+
 void CLoadingScreen::DoPCTitleFadeIn()
 {
     UInt32 i;
@@ -425,7 +489,7 @@ void CLoadingScreen::DoPCTitleFadeIn()
     m_currDisplayedSplash = 0;
     m_bFading = true;
 
-    for (i = 0; i < LOADING_FADE_FRAMES; i++)
+    for (i = 0; i < LOADING_FADE_FRAMES && !TitleSkipped(); i++)
     {
         m_FadeAlpha = i * LOADING_FADE_ALPHA_STEP;
         DisplayPCScreen();
@@ -445,19 +509,30 @@ void CLoadingScreen::DoPCTitleFadeOut()
     m_currDisplayedSplash = 0;
     m_bFading = true;
 
-    for (i = 0; i < LOADING_TITLE_HOLD_FRAMES; i++)
+    for (i = 0; i < LOADING_TITLE_HOLD_FRAMES && !TitleSkipped(); i++)
     {
         m_FadeAlpha = 255;
         DisplayPCScreen();
     }
 
-    for (i = LOADING_FADE_FRAMES; i > 0; i--)
+    for (i = LOADING_FADE_FRAMES; i > 0 && !TitleSkipped(); i--)
     {
         m_FadeAlpha = i * LOADING_FADE_ALPHA_STEP;
         DisplayPCScreen();
     }
 
     m_bFadeInNextSplashFromBlack = true;
+    m_bTitleSkipped = false;
+
+    // A fix (#5617): the title's time counts as passed once it has faded out, so a game's load starts on a loading
+    // screen. PC's NewChunkLoaded keeps the title (m_aSplashes[0]) up until LOADING_FIRST_SPLASH_TIME (5.5 s) has
+    // passed since Init, before the start-up's load, and only then moves to loadscs.txd's splashes. On PC that time had
+    // always gone by the game's load: the title's fade in, the start-up's load, its 250 frames of hold and fade out
+    // (about 4 s at 60 Hz) and the menu. The title skipped (#5539), or a fast refresh (the hold and fades are counted in
+    // frames), reaches the game's load sooner, and a load shorter than what's left drew the title all through it, with
+    // no loading screen or bar. Its last change then faded the title in again, as m_bFadeInNextSplashFromBlack was
+    // still set from here, and it stayed on screen until the game's first frame
+    m_timeSinceLastScreen = GetClockTime(true) - LOADING_FIRST_SPLASH_TIME;
 }
 
 void CLoadingScreen::DoPCScreenChange(Bool bLastOne)

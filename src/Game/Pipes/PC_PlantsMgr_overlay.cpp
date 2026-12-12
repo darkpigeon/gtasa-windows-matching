@@ -11,10 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-// the original's file works out Camera.h's constants at startup (8509a0, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (8509a0, #383)
 #include "../Core/Camera.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): LoadPlantsDat's `case`s are plants.dat's columns in order
+// The numbers left bare in this file (#4452): LoadPlantsDat's `case`s are plants.dat's columns in order
 // (NUM_PLANT_CONFIG_FIELDS of them, each case naming its field), the grass sets' subscripts are the four slots' and
 // models', written out one by one as Android has them, and the rest are buffer sizes, full white and the streaming
 // space made for the grass models
@@ -100,9 +100,9 @@ static RpAtomic *copyAtomicGeometry(RpAtomic *pAtomic)
     return pAtomic;
 }
 
-// FAKEMATCH (gtasa-windows-matching#37): cover.h is read here only for its IL: it puts setGeometryPreLitLum and loadGrassModelSet past the
+// FAKEMATCH (#4966): cover.h is read here only for its IL: it puts setGeometryPreLitLum and loadGrassModelSet past the
 // precompiled CRGBA::~CRGBA they reach, so they come out in place (5dd1e0, 5dd220) under the one precompiled
-// header (gtasa-windows-matching#34)
+// header (#4885)
 #include "../Task/cover.h"
 
 // The colour is a CRGBA by value: a parameter of a class with a destructor keeps cl from inlining this into

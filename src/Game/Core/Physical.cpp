@@ -77,7 +77,7 @@ static const float POOL_BALL_MAX_POT_SPEED = 0.03f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Physical.cpp has 87 of their 90 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CPhysical::CPhysical()
 {
@@ -102,7 +102,12 @@ CPhysical::CPhysical()
     m_pMovingListNode = NULL;
     m_nNoOfStaticFrames = 0;
     m_nNoOfCollisionRecords = 0;
-    // PC leaves m_LastMaterialToHaveBeenStandingOn alone
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC leaves m_LastMaterialToHaveBeenStandingOn
+    // as the pool's slot held it (the surface the slot's last car or ped stood on) until the entity's own collision
+    // sets it. A car the traffic makes in STATUS_SIMPLE (on its path, no collision) never sets it, yet
+    // ProcessVehicleRoadNoise picks its road noise by it, so it drove by with the grass or gravel sound of an older
+    // car. It starts at 0 (SURFACE_TYPE_DEFAULT), as Android's constructor sets it
+    m_LastMaterialToHaveBeenStandingOn = 0;
 
     for (loop = 0; loop < PHYSICAL_MAX_COLLISION_RECORDS; loop++)
     {
@@ -119,6 +124,12 @@ CPhysical::CPhysical()
     SetUsesCollision(true);
 
     m_fPrevDistFromCam = 100.0f;
+    // A fix of PC's own (#4427, msanA): PC left m_LastCollisionTime as the pool slot held it until the entity's first
+    // collision (AddCollisionRecord): 0 in a slot never used, the previous car's or ped's last collision in a reused
+    // one. A car made within 0.5 s of that collision took it for its own: CCarAI::UpdateCarAI didn't renew its
+    // LastTimeNotStuck, the start of its stuck time (CARAI_STUCK_TIME), and a car tipped over within 1 s was "just
+    // crashed" to CanPedJumpOutCar. It starts at 0, "no collision", a new slot's value
+    m_LastCollisionTime = 0;
 
     m_vecCOM = CVector(0.0f, 0.0f, 0.0f);
     m_nPhysicalFlags.bExtraHeavy = false;
@@ -295,7 +306,11 @@ void CPhysical::SetDamagedPieceRecord(float fImpulseMagnitude, CEntity *pEntity,
 {
     if (fImpulseMagnitude > m_fDamageImpulseMagnitude)
     {
-        m_nDamagedPieceType = colPoint.GetPieceTypeA();
+        // Fix from SilentPatch (MIT, by Silent): colliding cars both got damaged the same way. The collision's point
+        // has piece A for the entity processing it and piece B for the other one, which gets its record with
+        // fReverseNormal -1, but both records took piece A, so the car that was hit was damaged where the other was
+        // (CAutomobile::VehicleDamage picks the bumper, door, wing or panel by it). The other entity takes piece B now
+        m_nDamagedPieceType = fReverseNormal < 0.0f ? colPoint.GetPieceTypeB() : colPoint.GetPieceTypeA();
         m_fDamageImpulseMagnitude = fImpulseMagnitude;
         TIDYREF(m_pDamageEntity, (CEntity **)&m_pDamageEntity);
         m_pDamageEntity = pEntity;
@@ -519,7 +534,7 @@ void CPhysical::ApplyFrictionForce(CVector vecForce, CVector vecOffset)
 
 // SetWasPostponed(false) here and in ProcessControl, where Android clears the bit itself: the original has
 // CEntity::SetWasPostponed's copy (542020) among this file's, between GetIsInSafePosition's and SetHasHitWall's, and
-// these two are the only places this file writes the bit (sa_modern#3751)
+// these two are the only places this file writes the bit (#3751)
 void CPhysical::SkipPhysics()
 {
     if (!GetIsTypePed() && m_info.nType != ENTITY_TYPE_VEHICLE)
@@ -603,7 +618,7 @@ bool CPhysical::GetHasCollidedWithAnyObject()
 bool CPhysical::ApplyCollision(CEntity *pEntity, CColPoint &colPoint, float &fImpulseMagnitude)
 {
     // The three named constants come first, as the original numbers three more locals ahead of the ped branch (fmb,
-    // 2026-11-24; was FAKEMATCH sa_modern#1153's three unused locals): with fewer, its dot product loads m_vecMoveSpeed.x and
+    // 2026-11-24; was FAKEMATCH #1153's three unused locals): with fewer, its dot product loads m_vecMoveSpeed.x and
     // multiplies by the normal's x, where the original loads the normal first. A vehicle hit on a steep slope (a normal
     // below fSteepNormalZ) keeps only part of the force's z
     const float fSteepNormalZ = 0.7f;
@@ -740,7 +755,7 @@ bool CPhysical::ApplySpringCollision(float fSpringStrength, CVector &vecDirectio
         return true;
 
     float timeStep = MIN(CTimer::GetTimeStep(), PHYSICAL_SPRING_MAX_TIMESTEP);
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2504).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
     // the original's product is Android's,
     // timeStep * (fCompression * (m_fMass * 0.008f * 2.0f * fSpringStrength)) * fSuspensionBias
     fImpulseMagnitude = timeStep * (fCompression * m_fMass * fSpringStrength * 0.016f) * fSuspensionBias;
@@ -765,7 +780,7 @@ bool CPhysical::ApplySpringCollisionAlt(float fSpringStrength, CVector &vecDirec
         vecColNormal *= -1.0f;
 
     float timeStep = MIN(CTimer::GetTimeStep(), PHYSICAL_SPRING_MAX_TIMESTEP);
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2504).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
     // the original's product is Android's,
     // timeStep * (fCompression * (m_fMass * 0.008f * 2.0f * fSpringStrength)) * fSuspensionBias
     fImpulseMagnitude = timeStep * m_fMass * fCompression * fSpringStrength * fSuspensionBias * 0.016f;
@@ -1137,6 +1152,9 @@ void CPhysical::Add()
     }
 }
 
+// the turn speed's damping a time step (#4956): 0.99 a frame at PC's 25 fps, per time step (its square root, a 25 fps
+// frame being 2.0 of time step)
+#define TURN_SPEED_DAMP_PER_TIME_STEP 0.9949874f
 
 void CPhysical::ApplyAirResistance()
 {
@@ -1155,7 +1173,13 @@ void CPhysical::ApplyAirResistance()
             dragDv *= CVehicle::m_fAirResistanceMult;
 
         m_vecMoveSpeed *= CMaths::Pow(1.0f - dragDv, CTimer::GetTimeStep());
-        m_vecTurnSpeed *= 0.99f;
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC damps the turn speed of
+        // every vehicle (and of anything with little air resistance) by 0.99 a frame, not a time step, so the faster
+        // the frame rate, the faster a spin dies: a car thrown up spinning turns 219 degrees in its first 2 s at
+        // 30 fps, 97 at 140, 48 at 300 and 11 uncapped (cars float round slowly in the air, flips and the driving
+        // school's 360 can't be done). Here the damping is per time step: PC's 0.99 a frame at its 25 fps, a frame of
+        // 2.0 of time step, is its square root a time step, raised to the time step, so at 25 fps nothing changes
+        m_vecTurnSpeed *= CMaths::Pow(TURN_SPEED_DAMP_PER_TIME_STEP, CTimer::GetTimeStep());
     }
 }
 
@@ -1324,6 +1348,13 @@ bool CPhysical::ApplyCollisionAlt(CEntity *pEntity, CColPoint &colPoint, float &
     }
 }
 
+// the share of a ped's speed along a surface that its friction takes a time step (#4956): all of it a frame at PC's
+// 25 fps, a frame of 2.0 of time step
+#define PED_FRICTION_SHARE_PER_TIME_STEP 0.5f
+// friction's sparks (#4956): PC's frame at 30 fps, the fastest rate the fix leaves as PC's, in the game clock's whole
+// milliseconds and as a time step (1000/30 ms less the clock's millisecond, so a 30 fps frame of 33 ms is one)
+#define FRICTION_SPARKS_FRAME_MS 33
+#define FRICTION_SPARKS_FRAME_TIME_STEP 1.6f
 
 bool CPhysical::ApplyFriction(float fAdhesiveLimit, CColPoint &colPoint)
 {
@@ -1344,6 +1375,16 @@ bool CPhysical::ApplyFriction(float fAdhesiveLimit, CColPoint &colPoint)
             float fImpulseMagnitude = -fSpeedAlongSurface;
 
             fAdhesiveLimit *= CTimer::GetTimeStep() / m_fMass;
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A ped whose body
+            // rests on something without his feet on it (sliding down a face too steep to stand on, held on a slope
+            // in a fall, dead) loses here all of his speed along it, but for its z, once a frame; ApplyCollisionAlt
+            // then takes his speed into it, so what's left is a share of each frame's fall. He slides at a speed of
+            // so much a frame, not a second: down a 72 degree face of Mount Chiliad CJ slid at 7.3 m/s at 25 fps,
+            // 3.4 at 60, 1.9 at 140, 1.0 at 300 and 0.2 uncapped, and on a 68 degree face he stuck from 140 fps.
+            // Here the share is per time step, all of it in a 25 fps frame. The frame's own time step is the
+            // non-clipped one: CPhysical::ProcessCollision's steps change GetTimeStep(), and the friction is taken
+            // once a frame (SetHasContacted). At 25 fps (and below) nothing changes
+            fImpulseMagnitude *= MIN(1.0f, CTimer::GetTimeStepNonClipped() * PED_FRICTION_SHARE_PER_TIME_STEP);
             if (fImpulseMagnitude < -fAdhesiveLimit)
                 fImpulseMagnitude = -fAdhesiveLimit;
 
@@ -1411,7 +1452,22 @@ bool CPhysical::ApplyFriction(float fAdhesiveLimit, CColPoint &colPoint)
                             CVector vec = CrossProduct(colPoint.GetNormal(), m_vecMoveSpeed);
                             vec.Normalise();
 
-                            for (int32 i = 0; i < TWEAK_FRICTION_NUM_SPARKS; i++)
+                            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC
+                            // makes TWEAK_FRICTION_NUM_SPARKS (8) sparks at each point that scrapes, once a frame: 240
+                            // a second at 30 fps, 8,000 at 1,000. At high frame rates one car scraping a wall took all
+                            // 1,000 of the effects' particles, so no other effect (smoke, blood, dust, an explosion's
+                            // fire) could show while it went on. Here a frame shorter than a 30 fps frame gets its share
+                            // of 8 a FRICTION_SPARKS_FRAME_MS, one each time the game clock passes an eighth of it (as
+                            // FxParticlesThisFrame shares out a 25 fps frame's count), so the count a second stays 30
+                            // fps's. The frame's own time step is the non-clipped one: ProcessCollision's steps change
+                            // GetTimeStep(). At 25 and 30 fps nothing changes
+                            Int64 now = CTimer::GetTimeInMilliseconds();
+                            Int64 previous = CTimer::GetPreviousTimeInMilliseconds();
+                            int32 numSparks = TWEAK_FRICTION_NUM_SPARKS;
+                            if (CTimer::GetTimeStepNonClipped() < FRICTION_SPARKS_FRAME_TIME_STEP)
+                                numSparks = (int32)(now * TWEAK_FRICTION_NUM_SPARKS / FRICTION_SPARKS_FRAME_MS -
+                                                    previous * TWEAK_FRICTION_NUM_SPARKS / FRICTION_SPARKS_FRAME_MS);
+                            for (int32 i = 0; i < numSparks; i++)
                             {
                                 CVector sparkPos = colPoint.GetPosition() + CGeneral::GetRandomNumberInRange(
                                                                                 -2.0f * TWEAK_FRICTION_SPARK_DIRECTION,
@@ -2321,6 +2377,29 @@ void CPhysical::ProcessControl()
 // `z * -1.0f < 0.7f`. The infinite-mass test sets bPhysicalMovingInfiniteMass before clearing
 // bThisStandingOnPhysical, as the original stores them.
 // ProcessCollisionSectorList only matches with this compiled above it.
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A ped standing and walking into
+// a car or an object (ApplyCollision's and ApplySoftCollision's branch for a ped against anything but a ped) gets its
+// walking speed back from its animation every frame (CPed::UpdatePosition), so it hits the thing again every frame,
+// and each hit gives the thing the speed of an inelastic collision. At PC's 30 fps a parked car's tyres
+// (CVehicle::ProcessWheel) take that speed off again by the next frame, their grip being a speed change of so much a
+// time step, and the car creeps along at about 0.27 m/s while CJ runs into it. At high frame rates the hits come more
+// often while the grip a frame gets smaller, so what's left of each hit adds up and the car is shoved along at nearly
+// CJ's running speed: 1-2 m/s at 140 fps, 3.5 at 300, 4.8 uncapped (1400 fps). Here, above PC's 25 fps (a time step
+// under PED_PUSH_REFERENCE_TIME_STEP), a standing ped's hit gives the thing no more speed along
+// the normal than it would get from rest, which is what each low-rate hit gives it, so it moves as at PC's frame
+// rates; a hit on something already moving
+// away that fast gives nothing. Impacts (a ped falling or thrown, not standing) and the ped's own response are PC's
+#define PED_PUSH_REFERENCE_TIME_STEP 2.0f  // PC's 25 fps frame in time steps
+static float PedPushSpeed(CPhysical *pPed, CPhysical *pPhysical, float Va, float Vb, float Ma, float Mb, float E,
+                          float Vb2)
+{
+    if (!pPed->GetIsTypePed() || !((CPed *)pPed)->GetIsStanding() ||
+        CTimer::GetTimeStep() >= PED_PUSH_REFERENCE_TIME_STEP)
+        return Vb2;
+    float VcogFromRest = Ma * Va / (Ma + Mb);
+    float Vb2FromRest = pPhysical->GetHasHitWall() ? VcogFromRest : VcogFromRest - E * (0.0f - VcogFromRest);
+    return MAX(Vb2, MIN(Vb, Vb2FromRest));
+}
 
 bool CPhysical::ApplyCollision(CPhysical *pPhysical, CColPoint &colPoint, float &fImpulseMagnitudeA,
                                float &fImpulseMagnitudeB)
@@ -2393,7 +2472,7 @@ bool CPhysical::ApplyCollision(CPhysical *pPhysical, CColPoint &colPoint, float 
     CVector vecCOMb = Multiply3x3(pPhysical->GetMatrix(), pPhysical->m_vecCOM);
     // bPhysicalStatic and fSmashImpulse below name values the text uses: without them the x term of three
     // DotProduct(m_vecMoveSpeed, normal) and one MagnitudeSqr's sum come out in another order (cl orders them on its
-    // count of the function's valued locals and temporaries, as in sa_modern#1153). They replace FAKEMATCH sa_modern#2116's dead CVector
+    // count of the function's valued locals and temporaries, as in #1153). They replace FAKEMATCH #2116's dead CVector
     // temporary (pad2, 2026-11-24)
 
     if (m_nPhysicalFlags.bHangingPhysics)
@@ -2673,6 +2752,8 @@ bool CPhysical::ApplyCollision(CPhysical *pPhysical, CColPoint &colPoint, float 
                 Vb2 = Vcog;
             else
                 Vb2 = Vcog - E * (Vb - Vcog);
+            if (!bPhysicalMovingInfiniteMass)
+                Vb2 = PedPushSpeed(this, pPhysical, Va, Vb, Ma, Mb, E, Vb2);
 
             fImpulseMagnitudeA = (Va2 - Va) * Ma;
             fImpulseMagnitudeB = -(Vb2 - Vb) * Mb;
@@ -2914,7 +2995,7 @@ bool CPhysical::ApplyCollision(CPhysical *pPhysical, CColPoint &colPoint, float 
 // normal is tested as `z * -1.0f < 0.7f`. Android declares TurnMassA and TurnMassB and never uses them; here each holds
 // the cross product's term of its mass, which is what gives the ped-ped branch's dot product the original's operand
 // order (one more valued local each) and keeps the last branch's second CrossProduct call inside its scheduling
-// region (the symptom of 2026-11-13-0407 (docs/decompiling.md; listed in docs/symptoms/README.md)).
+// region (docs/symptoms/2026-11-13-0407-a-declared-local).
 // ProcessCollisionSectorList only matches with this compiled above it.
 bool CPhysical::ApplySoftCollision(CPhysical *pPhysical, CColPoint &colPoint, float &fImpulseMagnitudeA,
                                    float &fImpulseMagnitudeB)
@@ -3184,6 +3265,8 @@ bool CPhysical::ApplySoftCollision(CPhysical *pPhysical, CColPoint &colPoint, fl
                 Vb2 = Vcog;
             else
                 Vb2 = Vcog - E * (Vb - Vcog);
+            if (!bPhysicalMovingInfiniteMass)
+                Vb2 = PedPushSpeed(this, pPhysical, Va, Vb, Ma, Mb, E, Vb2);
 
             fImpulseMagnitudeA = (Va2 - Va) * Ma;
             fImpulseMagnitudeB = -(Vb2 - Vb) * Mb;
@@ -3398,6 +3481,7 @@ bool CPhysical::ApplySoftCollision(CPhysical *pPhysical, CColPoint &colPoint, fl
 // test's SetDamagedPieceRecord written in both arms, `nDone > 0` and `this == FindPlayerPed(-1)`. The two bounding
 // boxes are read through CModelInfo::GetBoundingBox(index): with Android's GetModelInfo(index)->GetBoundingBox(), the
 // reciprocal of nDone and the fAdhesiveLimit products are scheduled differently (two bytes long)
+#define POOL_BALL_TOUCH_REFERENCE_TIME_STEP 2.0f  // PC's 25 fps frame in time steps (#5647)
 bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
 {
     static CColPoint aColPoints[MAX_COLLISION_POINTS];
@@ -3654,6 +3738,35 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
                     nNoOfCollisions = ProcessEntityCollision(pEntity, aColPoints);
 
                     CPhysical *pPhysical = (CPhysical *)pEntity;
+
+                    // A fix of PC's own frame-rate dependence (#5647, the wiki's Fixes page). Any touch with another
+                    // physical after this frame's move makes the move undone (ProcessCollision puts the matrix back),
+                    // and racked pool balls start out overlapping a little. A ball knocked out of the rack gets away
+                    // only once a frame's move takes it clear of that overlap: at PC's 25 fps a frame's move (8 mm at
+                    // 0.2 m/s) mostly does, and three balls of the break reach the cushions; at high frame rates a
+                    // frame's move is far smaller than the overlap, so no ball gets away and each stands still while
+                    // the table's friction takes its speed. Uncapped the break moved no ball out of the rack ("Foul!
+                    // No balls hit the rail"). Here, between two pool balls above PC's 25 fps, a touch the two are
+                    // leaving fast enough to be clear of it after a 25 fps frame's move doesn't count, so a ball gets
+                    // away from the rack when it would at 25 fps; closing touches count as on PC. At 25 fps and below
+                    // nothing changes
+                    if (nNoOfCollisions > 0 && m_nPhysicalFlags.bPoolBallPhysics &&
+                        pPhysical->m_nPhysicalFlags.bPoolBallPhysics &&
+                        CTimer::GetTimeStep() < POOL_BALL_TOUCH_REFERENCE_TIME_STEP)
+                    {
+                        Int32 nKept = 0;
+                        for (i = 0; i < nNoOfCollisions; i++)
+                        {
+                            CVector vecSpeedA = GetSpeed(aColPoints[i].GetPosition() - GetPosition());
+                            CVector vecSpeedB =
+                                pPhysical->GetSpeed(aColPoints[i].GetPosition() - pPhysical->GetPosition());
+                            float fLeavingSpeed = DotProduct(vecSpeedA - vecSpeedB, aColPoints[i].GetNormal());
+                            if (fLeavingSpeed * (POOL_BALL_TOUCH_REFERENCE_TIME_STEP - CTimer::GetTimeStep()) <
+                                aColPoints[i].GetDepth())
+                                aColPoints[nKept++] = aColPoints[i];
+                        }
+                        nNoOfCollisions = nKept;
+                    }
 
                     nNoOfSoftCollisions = 0;
 
@@ -3926,8 +4039,13 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
                                 ((CObject *)this)
                                     ->ObjectDamage(fMaxImpulseB, &aColPoints[0].GetPosition(),
                                                    &aColPoints[0].GetNormal(), pEntity, WEAPONTYPE_RUNOVERBYCAR);
-                            // original bug: pPhysical is the vehicle here (this is the object), read as a CObject
-                            else if (((CObject *)pPhysical)->m_nCollisionDamageEffect >= D_EFFECT_SMASH_COMPLETELY)
+                            // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC reads pPhysical, the
+                            // vehicle here (this is the object), as a CObject: the byte at the object's damage-effect
+                            // offset inside a CVehicle, which is part of the vehicle's scratch sound (a pointer's low
+                            // byte on 32-bit builds), so by that byte an object under a car took the run-over damage
+                            // (50) whatever its own effect. The object's own effect decides, as in the branch above
+                            // where the car is this
+                            else if (((CObject *)this)->m_nCollisionDamageEffect >= D_EFFECT_SMASH_COMPLETELY)
                             {
                                 CMatrix matInv;
                                 CVector vecCentre =

@@ -69,7 +69,7 @@ public:
     void SetRotate(float ax, float ay, float az);
     void SetRotate(const CQuaternion &q);
 
-    // The numbers left bare in the Scale loops (gtasa-windows-matching#32) are CMatrix's floats as rows of four (an axis and its pad).
+    // The numbers left bare in the Scale loops (#4452) are CMatrix's floats as rows of four (an axis and its pad).
     // Loops over the three axes (right, forward, up), scaling each one's x, y and z. The row index steps by 4 up to 12,
     // as C3dMarkers::DirectionArrowsDraw's inlined copies count it ([esp + eax*4 + 0x40]); a loop over i < 3 with
     // i * 4 unrolls, and an inner loop over the columns walks a pointer with a down-counter there. The original's
@@ -141,7 +141,7 @@ inline CMatrix &CMatrix::operator*=(const CMatrix &m)
 }
 
 // after the class, where libGTASA's DWARF has it (matrix.h:242). The in-class Translate(const CVector &) calls it before
-// its body, so cl 13 compiles that one, and every caller, at the end of the unit (sa_modern#3750: CQuadBike::PreRender waits in
+// its body, so cl 13 compiles that one, and every caller, at the end of the unit (#3750: CQuadBike::PreRender waits in
 // the original)
 inline void CMatrix::Translate(float tx, float ty, float tz)
 {

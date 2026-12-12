@@ -96,7 +96,7 @@ public:
 // as libGTASA's rows have them (both ABIs: PtrList.h:126 for CPtrListSingleLink::Add, 141-151 its Remove, 175
 // CPtrListDoubleLink::Add, 189-199 its Remove, the nodes' 220-293; the declarations are 97/98 and 115/116). They call
 // the node's functions before their bodies, so cl 13 compiles them, and every caller, at the end of the unit, as the
-// original does (sa_modern#3750), and the lists' copies come out in this order (Entity.obj: 5335e0, 533610, 533670, 5336b0).
+// original does (#3750), and the lists' copies come out in this order (Entity.obj: 5335e0, 533610, 533670, 5336b0).
 inline CPtrNodeSingleLink *CPtrListSingleLink::Add(void *pPtr)
 {
     CPtrNodeSingleLink *pNode = new CPtrNodeSingleLink(pPtr);

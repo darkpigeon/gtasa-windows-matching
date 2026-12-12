@@ -2,7 +2,7 @@
 
 #include <rwcore.h>
 #include <rpworld.h>
-#include "RenderWare/tool/anim/rtanim.h"
+#include <rtanim.h>
 #include <rpuvanim.h>
 
 /* The file's RCS id, which the exe holds with these bytes: hanim's stdkey.c's, which the uvanim files were made from */
@@ -14,8 +14,9 @@ void RpUVAnimParamKeyFrameApply(void *pMatrix, void *pVoidIFrame)
 
     {
         RwV3d zAxis = {0.0f, 0.0f, 1.0f};
-        /* read through RpUVAnimKeyFrame, whose data is at 8 as in the interpolated frame */
-        RpUVAnimParamKeyFrameData *param = &((RpUVAnimKeyFrame *)pVoidIFrame)->data.param;
+        /* the interpolated frame's own data: RpUVAnimKeyFrame's is at the same offset only with 4-byte pointers (12
+           against 16 with 8-byte ones, which read every field one float early: #4719) */
+        RpUVAnimParamKeyFrameData *param = &((RpUVAnimInterpFrame *)pVoidIFrame)->data.param;
 
         matrix->right.x = param->s0;
         matrix->right.y = param->skew;

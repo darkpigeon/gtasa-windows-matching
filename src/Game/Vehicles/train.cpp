@@ -7,10 +7,10 @@
 // train.cpp:6-52), Android's Planes.h, CustomBuildingDNPipeline.h, Ped.h, PedType.h and TaskTypes.h included, then
 // the PC-only headers. AddNearbyPedAsRandomPassenger (6f8170) has a tie in its frame (k and pool, 4 bytes and 3
 // references each) that goes the other way at one count in 64 of the symbols ahead of
-// CEntitySeekPosCalculatorXYOffset's vtable (the symptom of 2026-11-13-0710 (docs/decompiling.md; listed in docs/symptoms/README.md)*): in this order that's 13 more
-// (crU's cwprobe on main 85dc4753c after sa_modern#3777: it keeps from 31 fewer to 12 more; 18 more after sa_modern#3698's include order,
+// CEntitySeekPosCalculatorXYOffset's vtable (docs/symptoms/2026-11-13-0710-a-frame-tie-*): in this order that's 13 more
+// (crU's cwprobe on main 85dc4753c after #3777: it keeps from 31 fewer to 12 more; 18 more after #3698's include order,
 // 2 more with the order before it); if a header change lands on the bad count, forward declarations here move it off
-// (sa_modern#1204)
+// (#1204)
 #include "train.h"
 #include "handlingMgr.h"
 #include "Heli.h"
@@ -114,7 +114,7 @@ static Int32 TrainConfigs[NUM_TRAIN_CONFIGS][MAX_TRAIN_CARRIAGES] = {
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's train.cpp has 78 of their 78 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CTrain::CTrain(int nModelIndex, UInt8 CreatedBy)
     : CVehicle(CreatedBy)
@@ -814,17 +814,17 @@ CTrain *CTrain::FindCarriage(CTrain *pEngine, UInt8 CarriageNumber)
 // form the SF track's search loop keeps the y difference on the x87 stack as the original does (c13, 2026-11-26: the
 // pointers take 26 early C2 temporaries of the repeated indexing out, and the reused variables are four locals fewer).
 // The node lookup after CreateMissionTrain is written out: a pointer taken before the call isn't reloaded after it.
-// This replaced 20 one-use locals (sa_modern#2101: sa_modern#4067's payment of an unused-local pad, ruled a pad by aud44 on 2026-11-24).
+// This replaced 20 one-use locals (#2101: #4067's payment of an unused-local pad, ruled a pad by aud44 on 2026-11-24).
 void CTrain::DoTrainGenerationAndRemoval()
 {
     float CamFromTrackToCreateTrain, Dist;
     Int32 SearchFreq;
     static bool bPlayerNearStation;
 
-    if (CTimer::GetTimeInMilliseconds() / TRAIN_NEAR_STATION_CHECK_TIME != CTimer::GetPreviousTimeInMilliseconds() / TRAIN_NEAR_STATION_CHECK_TIME)
+    if (CTimer::IsNewStep(TRAIN_NEAR_STATION_CHECK_TIME))
     {
         bPlayerNearStation = false;
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
         // libGTASA's DWARF has S (2709) in a block of its own, as Android's
         // `for (Int32 S = 0; S < 6; S++)` gives it; here it's in the if's block. With the for, cl inlines SetTrainSpeed
         // (792-813 bytes from +ba at 0-28 unused ints, jnt2 2026-11-20). A bare block round this while gives the
@@ -850,7 +850,7 @@ void CTrain::DoTrainGenerationAndRemoval()
         CamFromTrackToCreateTrain = TRAIN_CREATE_RANGE;
     }
 
-    if (CTimer::GetTimeInMilliseconds() / SearchFreq == CTimer::GetPreviousTimeInMilliseconds() / SearchFreq)
+    if (!CTimer::IsNewStep(SearchFreq))
         return;
     else
     {
@@ -1202,7 +1202,7 @@ bool CTrain::IsNextStationAllowed(CTrain *pTrain)
     PosOnTrack = pEngine->PositionOnTrack;
     FindNextStationPositionInDirection(pEngine->m_nTrainFlags.bDirection, PosOnTrack, &PosOnTrack, &Station);
     // libGTASA's DWARF declares Level an eLevelName (3095), and 3097's columns put it first, converted where it starts
-    // (:6), with GetStatValue at :15 and the `<=` at :12 (was FAKEMATCH sa_modern#3324, a float Level compared last)
+    // (:6), with GetStatValue at :15 and the `<=` at :12 (was FAKEMATCH #3324, a float Level compared last)
     eLevelName Level = CTheZones::GetLevelFromPosition(&aStationCoors[Station]);
     if (Level <= CStats::GetStatValue(CITIES_PASSED) + 1.0f)
         return true;
@@ -1221,7 +1221,7 @@ void CTrain::SkipToNextAllowedStation(CTrain *pTrain)
     {
         FindNextStationPositionInDirection(pEngine->m_nTrainFlags.bDirection, PosOnTrack, &PosOnTrack, &Station);
         // libGTASA's DWARF declares Level an eLevelName (3127), and 3129's columns put it first, converted where it
-        // starts (:7), with GetStatValue at :16, as in IsNextStationAllowed (was FAKEMATCH sa_modern#3324)
+        // starts (:7), with GetStatValue at :16, as in IsNextStationAllowed (was FAKEMATCH #3324)
         eLevelName Level = CTheZones::GetLevelFromPosition(&aStationCoors[Station]);
         if (Level <= CStats::GetStatValue(CITIES_PASSED) + 1.0f)
             break;
@@ -1579,13 +1579,13 @@ void CTrain::AddNearbyPedAsRandomPassenger()
 // libGTASA's row 1428 has its multiply at column 77, which only `(m_vecAverageTurnSpeed.MagnitudeSqr()) <=` gives (75
 // without), and 1427's 79 is the same one-character excess CAutomobile's first line has. Same bytes here; under the
 // if/return GetPosition the two paren nodes open the C2 temporary pool that numbers the bend's and the end's split
-// members past 2048, so the function matches there too (the symptom of 2026-11-14-2001 (docs/symptoms/README.md) *).
+// members past 2048, so the function matches there too (docs/symptoms/2026-11-14-2001-*).
 // (solo38, 2026-11-14) Matches in the DWARF's form, with CMaths::Min/Max the original's if/else (Maths.h): DerailSpeed
 // and BendyLimit are statics declared in the function where the DWARF has them (lines 1052 and 1072, no location), the
-// bend test is the DWARF's inlined DotProduct, and the three reference locals FAKEMATCH sa_modern#2323 had are gone. Under the
+// bend test is the DWARF's inlined DotProduct, and the three reference locals FAKEMATCH #2323 had are gone. Under the
 // ternary Min/Max those locals were what turned the average speeds' x terms round; under the if/else body, without
 // these three changes, the end's (OldPosition - GetPosition()).Magnitude() summed x last instead of first.
-// (u45, 2026-11-13) Matched then with three reference locals (FAKEMATCH sa_modern#2323): `const CColModel &colModel` for the
+// (u45, 2026-11-13) Matched then with three reference locals (FAKEMATCH #2323): `const CColModel &colModel` for the
 // wheel height and `const CVector &vecMax`/`&vecMin` for WagonLength.
 // (ch9, 2026-11-13) The original's instruction count now and one byte longer, 23 lines of an aligned diff from 87,
 // with five statements read off the asm that aren't Android's: the node tests are `NextNode >= NumTrackNodes_T` with the
@@ -2076,20 +2076,27 @@ void CTrain::ProcessControl()
                 fDistanceLimit = 0.005f;
             }
 
-            m_vecAverageMoveSpeed = (m_vecAverageMoveSpeed + m_vecMoveSpeed) / 2.0f;
-            m_vecAverageTurnSpeed = (m_vecAverageTurnSpeed + m_vecTurnSpeed) / 2.0f;
-            if ((m_vecAverageMoveSpeed.MagnitudeSqr()) <= CMaths::Sqr(fMoveSpeedLimit * CTimer::GetTimeStep()) &&
-                (m_vecAverageTurnSpeed.MagnitudeSqr()) <= CMaths::Sqr(fTurnSpeedLimit * CTimer::GetTimeStep()) &&
-                GetDistanceTravelled() < fDistanceLimit &&
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): the still test that
+            // puts a derailed train to sleep is 25 fps's whatever the frame, as CAutomobile::ProcessControl's (its comment)
+            float fAverageKept =
+                CMaths::Pow(STATIC_TEST_AVERAGE_KEPT, CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP);
+            m_vecAverageMoveSpeed = m_vecAverageMoveSpeed * fAverageKept + m_vecMoveSpeed * (1.0f - fAverageKept);
+            m_vecAverageTurnSpeed = m_vecAverageTurnSpeed * fAverageKept + m_vecTurnSpeed * (1.0f - fAverageKept);
+            if ((m_vecAverageMoveSpeed.MagnitudeSqr()) <= CMaths::Sqr(fMoveSpeedLimit * STATIC_TEST_FRAME_TIME_STEP) &&
+                (m_vecAverageTurnSpeed.MagnitudeSqr()) <= CMaths::Sqr(fTurnSpeedLimit * STATIC_TEST_FRAME_TIME_STEP) &&
+                GetDistanceTravelled() < fDistanceLimit * CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP &&
                 !(GetDamageImpulseMagnitude() > 0.0f && GetDamageEntity() && GetDamageEntity()->GetIsTypePed()))
             {
-                m_nNoOfStaticFrames++;
+                if (CTimer::IsNewStep(STATIC_TEST_FRAME_MS))
+                    m_nNoOfStaticFrames++;
                 if (m_nNoOfStaticFrames > 10)
                 {
                     if (!CCarCtrl::MapCouldMoveInThisArea(GetPosition().x, GetPosition().y))
                     {
                         if (m_nNoOfStaticFrames > 10)
-                            m_nNoOfStaticFrames = 10;
+                            // a derailed train put to sleep stays asleep through the frames that don't count (#5401),
+                            // as a car does (CAutomobile::ProcessControl's comment)
+                            m_nNoOfStaticFrames = STATIC_TEST_ASLEEP_FRAMES;
                         m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
                         m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
                         bSkipPhysics = true;

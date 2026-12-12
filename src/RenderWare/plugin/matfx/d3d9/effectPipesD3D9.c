@@ -1,5 +1,5 @@
 /* Direct3D 9 first, so that rwcore.h gives the driver's state-caching macros (RwD3D9SetIndices and the rest) */
-#include "../../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include "../../../driver/d3d9/d3d9rendst.h"
 #include "../effectPipes.h"
 #include "effectPipesD3D9.h"
@@ -15,7 +15,7 @@
 
 /* The numbers left in this file are the formats': an environment map's 0-1 coefficient scaled to a byte (* 255),
    a vertex shader constant's four floats (shaderConstant[0..3]), a triangle's three corners (% 3), the vertex
-   declaration's most elements (declaration[18]) and the texture factor's opaque black (0xff000000) (gtasa-windows-matching#32) */
+   declaration's most elements (declaration[18]) and the texture factor's opaque black (0xff000000) (#4452) */
 
 /* The pixel shaders' byte code */
 const DWORD dwBumpMapPixelShader[] = {
@@ -119,7 +119,7 @@ struct _rpMatFXD3D9BumpVertex
 
 /* One vertex of a triangle: the tangent from the triangle's edges and its texture coordinates' v, the binormal
    from it and the normal, and the bumped coordinates from the light along the two. _lightRecip is the variable the
-   light vector is normalised through (was FAKEMATCH sa_modern#2951, accepted as class O on gtasa-windows-matching#16) */
+   light vector is normalised through (was FAKEMATCH #2951, accepted as class O on #3296) */
 #define CALCULATEBUMPEDVERTEX(_index0, _index1, _index2, _lightRecip)                                     \
     {                                                                                                     \
         RwV3d edge1, edge2, lightVector, tangent, binormal;                                               \
@@ -1222,7 +1222,7 @@ void _rpMatFXD3D9AtomicMatFXEnvRender(RxD3D9ResEntryHeader *resEntryHeader, RxD3
    coordinates as the second set. The tangent comes from the vertex data where it has one, or else from each vertex's
    triangle. Written from the asm; static in the SDK's effectPipesD3D9.obj, which has the game's bytes, and its frame
    (read with ida/vc6frame2's frame log hook) gave the scopes: VC6 keeps an address-taken local live through its whole
-   scope (sa_modern#2883), so locals that share a slot in the SDK's frame were declared in scopes that don't overlap.
+   scope (#2883), so locals that share a slot in the SDK's frame were declared in scopes that don't overlap.
    - pos1, pos2, texCoords1, texCoords2 and scale are function-scope locals, one each for both triangle blocks; normal
      is declared in each triangle loop's body (in the macro's block VC6 schedules the last block's normal copy
      differently);
@@ -1578,7 +1578,7 @@ static RwBool CalculatePerturbedUVs(RxD3D9ResEntryHeader *resEntryHeader, RxD3D9
         {
             RwUInt32 index0, index1, index2;
             RwV3d normal;
-            /* Accepted as the original's (class O, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2951). */
+            /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was FAKEMATCH #2951). */
             /* This block normalises the light vector through a reciprocal of its own; with
                scale, as the indexed block does, VC6 keeps it on the x87 stack after the last multiply */
             RwReal recip;
@@ -2638,7 +2638,7 @@ void _rpMatFXD3D9VertexShaderAtomicEnvRender(RxD3D9ResEntryHeader *resEntryHeade
    uvAnim is read through MATFXMATERIALGETDATA again, as _rpMatFXD3D9AtomicMatFXDefaultRender reads it, not through
    matFXData: VC6 then holds it in a register of its own up to the call (eax, so the matrix takes ecx) and keeps its
    NULL test. Through matFXData, as the fixed function dual pass has it, the copy is forwarded into every read and
-   the test dropped; dualData assigned before it, as there, or the two swap places (sa_modern#2992). */
+   the test dropped; dualData assigned before it, as there, or the two swap places (#2992). */
 void _rpMatFXD3D9VertexShaderAtomicDualRender(RxD3D9ResEntryHeader *resEntryHeader, RxD3D9InstanceData *instancedData,
                                               RwTexture *baseTexture, RwTexture *dualTexture,
                                               const _rpD3D9VertexShaderDescriptor *desc,

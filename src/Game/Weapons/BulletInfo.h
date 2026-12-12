@@ -17,7 +17,8 @@ class CBulletInfo
 public:
     eWeaponType m_eBulletType;
     CEntity *m_pEntBulletOwner;
-    float m_fTimeExpires;
+    // the clock's time the bullet ends (#4427, wrapA): a float in PC, see AddBullet
+    UInt32 m_fTimeExpires;
     bool m_bBulletActive;
     CVector m_vecPosition;
     CVector m_vecVelocity;

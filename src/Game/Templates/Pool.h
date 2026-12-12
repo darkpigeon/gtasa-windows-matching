@@ -10,7 +10,7 @@
 // class and in declaration order, and the members first used by those bodies make the next batch. That's the
 // original's order: Pools.obj has every pool's GetIsFree, SetIsFree and SetReference, then every Flush (54fa10-54ff10),
 // and entryexits.obj GetSize, GetIsFree, SetCanDealWithNoMemory, GetJustIndex, GetSlot, then GetReference, SetIsFree,
-// SetReference, Flush (43edc0-43eeb0) (sa_modern#3750)
+// SetReference, Flush (43edc0-43eeb0) (#3750)
 // A slot's flag byte: the top bit says it's free, the low seven count its reuses, and a handle (GetIndex) is the slot's
 // index above that byte. Real names unknown: Android's Pool.h has the literals
 #define POOL_FLAG_IS_FREE 0x80  // real name unknown
@@ -216,7 +216,12 @@ inline T *CPool<T, S>::GetSlot(int32 index)
 template <typename T, typename S>
 inline T *CPool<T, S>::GetAt(int32 index)
 {
-    if (m_aFlags[index >> POOL_INDEX_SHIFT] == (index & POOL_INDEX_FLAGS_MASK))
+    // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): the scripts pass -1, their handle of
+    // no entity (a car or ped that was never made or is gone; CUpsideDownCarCheck::UpdateTimers, the 400-499
+    // commands), and PC reads the byte before the flags' block. If that byte happens to be 0xff (the allocator's, or
+    // whatever lies before the block), it returns the slot before the storage as an entity, which the caller reads and
+    // writes. Android tests for it, as here
+    if (index >= 0 && m_aFlags[index >> POOL_INDEX_SHIFT] == (index & POOL_INDEX_FLAGS_MASK))
         return (T *)&m_aStorage[index >> POOL_INDEX_SHIFT];
     return NULL;
 }

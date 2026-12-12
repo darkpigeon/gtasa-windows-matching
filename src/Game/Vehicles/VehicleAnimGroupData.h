@@ -20,7 +20,7 @@
 
 // the vehicle animations' types, CVehicleAnimGroup::GetGroup's compressed indices: libGTASA's DWARF names them in the
 // enum eVehicleAnimTypes (AnimManagerData.h), its GETIN types' doubled TYPE_ and all; #defines here, as the rest of
-// gtasa-windows-matching#32's names
+// #4452's names
 #define ANIM_VEH_TYPE_ALIGN 0
 #define ANIM_VEH_TYPE_OPEN_OUTSIDE_FRONT 1
 #define ANIM_VEH_TYPE_OPEN_OUTSIDE_REAR 2

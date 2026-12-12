@@ -15,10 +15,10 @@
 #include "../Buildings/Building.h"
 #include "../Collision/ColModel.h"
 #include "../Pipes/PC_PlantsMgr.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84fd00-84fda0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84fd00-84fda0, #383)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the rotations' degrees to radians (/ 180.0f *
+// The numbers left bare in this file (#4452) are Android's literals too: the rotations' degrees to radians (/ 180.0f *
 // PI, where Maths.h's DEGTORAD multiplies first), the 0.95f ground normal below which an object is aligned to the
 // slope, a triangle's centre as 0.3333f of its corners, and procobj.dat's name buffers (64)
 
@@ -73,6 +73,13 @@ void ProcSurfaceInfo_c::Exit()
         m_entityList.RemoveItem(pEntityItem);
         g_procObjMan.ReturnEntityToPool(pEntityItem);
 
+        // A fix of PC's own leak (#4427, GTA_FIXES: the wiki's Fixes page). AddObject counted each dynamic object in
+        // CObject::nNoTempObjects, and ProcessTriangleRemoved takes it off again, but this path, run by every load and
+        // new game (ShutDownForRestart), deletes them without it. The count never goes back, so after enough loads it
+        // reaches MAX_TEMP_OBJECTS for good: no more dynamic procedural objects, flying car parts or beach toys. Here
+        // the count goes down as ProcessTriangleRemoved's does
+        if (pEntityItem->pData->GetIsTypeObject())
+            CObject::nNoTempObjects--;
         pEntityItem->pData->DeleteRwObject();
         CWorld::Remove(pEntityItem->pData);
         delete pEntityItem->pData;
@@ -299,7 +306,9 @@ int32 ProcSurfaceInfo_c::AddObjects(CPlantLocTri *pLocTri)
         float seedF = (pLocTri->m_V1.x + pLocTri->m_V1.y + pLocTri->m_V1.z) +
                       (pLocTri->m_V2.x + pLocTri->m_V2.y + pLocTri->m_V2.z) +
                       (pLocTri->m_V3.x + pLocTri->m_V3.y + pLocTri->m_V3.z) + m_modelIndex;
-        uint32 seed = seedF;
+        // the ports (#4660): a negative sum (most of the map's coordinates are) wraps as cl's __ftol2 makes it, where
+        // arm64 would make it 0
+        uint32 seed = (uint32)(Int64)seedF;
         int32 storedSeed = CGeneral::GetRandomNumber();
         CGeneral::SetRandomSeed(seed);
 
@@ -448,8 +457,8 @@ void ProcObjectMan_c::LoadDataFile()
         float zOffMin, zOffMax;
         int32 alignObj, useGrid;
 
-        sscanf(pLine, "%s %s %f %f %d %d %f %f %f %f %f %f %d %d", surfaceName, objName, &spacing, &minDist, &minRot,
-               &maxRot, &minScale, &maxScale, &minScaleZ, &maxScaleZ, &zOffMin, &zOffMax, &alignObj, &useGrid);
+        sscanf(pLine, "%63s %63s %f %f %d %d %f %f %f %f %f %f %d %d", surfaceName, objName, &spacing, &minDist,
+               &minRot, &maxRot, &minScale, &maxScale, &minScaleZ, &maxScaleZ, &zOffMin, &zOffMax, &alignObj, &useGrid);
 
         m_procSurfaceInfos[m_numProcSurfaceInfos].Init(surfaceName, objName, spacing, minDist, minRot, maxRot, minScale,
                                                        maxScale, minScaleZ, maxScaleZ, zOffMin, zOffMax, alignObj,

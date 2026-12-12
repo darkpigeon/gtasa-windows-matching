@@ -1,5 +1,5 @@
-// FAKEMATCH (gtasa-windows-matching#38): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Audio/AEUserRadioTrackManager.h"
 #include "TaskAnims.h"
 #include "TaskFlee.h"
@@ -20,7 +20,7 @@
 #include "../Vehicles/Vehicle.h"
 #include "../Weapons/WeaponInfo.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the anims' and stand stills' 8.0f and 4.0f
+// The numbers left bare in this file (#4452) are Android's literals too: the anims' and stand stills' 8.0f and 4.0f
 // blend deltas, the scream's 0.1f volume, the look back's roll out of 100 (FLEE_LOOK_BACK_CHANCE in it) and the stand
 // still's random 0-50 ms
 
@@ -198,7 +198,7 @@ void CTaskComplexFleePoint::ComputeTargetPoint(const CPed *pPed)
     const float fSinTheta = CMaths::Sin(fTheta);
     const float fDist = CGeneral::GetRandomNumberInRange(ms_fMinDist, ms_fMaxDist);
     // The offset's components are stored one at a time: Android's CVector(x, y, 0.0f) temporary computes y first
-    // (cl evaluates a constructor's arguments right to left, the symptom of 2026-11-12-2332 (docs/symptoms/README.md) ), where the original
+    // (cl evaluates a constructor's arguments right to left, docs/symptoms/2026-11-12-2332), where the original
     // computes x first. cl folds the z sum's + 0.0f, so z is copied
     CVector wprime;
     wprime.x = fDist * (fCosTheta * w.x + fSinTheta * w.y);
@@ -424,13 +424,13 @@ CTask *CTaskComplexSmartFleePoint::CreateFirstSubTask(CPed *pPed)
 // of line (420e30), which the IsSet() && gives (Android has IsOutOfTime alone, inlined), and both differences are
 // FromSubtract (Android has `CVector vDiff = a - b` and `vDiff = a - b`): with the second as an assignment the first
 // one's squares add z, x, y where the original has z, y, x.
-// Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2237).
+// Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2237).
 // pReturnTask = m_pSubTask is in both arms of the direction test, where Android has it once after
 // the if. With one the allocator's log has the wander block's pPed at 21 and pReturnTask at 16, so pPed takes edi and
 // its load is hoisted above the task type's test; the original has pReturnTask in edi, the wander block's pPed in ebx
 // and the other branch's in edi. Registers are allocated before cross-jumping, so the second copy is one more block
 // that refers to pReturnTask (24 against 20), and cross-jumping merges the copies into the one load at 65c26c
-// (the symptom of 2026-11-13-1204 (docs/decompiling.md; listed in docs/symptoms/README.md)*). The bytes don't decide where the reference is: the if
+// (docs/symptoms/2026-11-13-1204-a-register-priority-*). The bytes don't decide where the reference is: the if
 // inverted matches too, and a probe store of pReturnTask in most other blocks of the wander branch gives the same
 // picks.
 CTask *CTaskComplexSmartFleePoint::ControlSubTask(CPed *pPed)

@@ -10,7 +10,7 @@
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/lights.h"
 #include "../RwStuff/setup.h"
-// the original's file works out Camera.h's constants at startup (854710, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (854710, #383)
 #include "../Core/Camera.h"
 
 // never set in this build either
@@ -88,7 +88,7 @@ RwTexture *CPlayerSkin::GetSkinTexture(const char *pName)
     if (pTexture == NULL)
     {
         if (!strcmp(pName, "$$\"\"") || pName[0] == '\0')
-            sprintf(gString, "models\\generic\\player.bmp", pName);
+            sprintf(gString, "models\\generic\\player.bmp");  // PC passed pName too, unused by the format
         else
             sprintf(gString, "skins\\%s.bmp", pName);
 

@@ -2,7 +2,7 @@
 #include "../Peds/Ped.h"
 #include "Task.h"
 #include "TaskFlee.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (852ff0-853090, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (852ff0-853090, #383)
 #include "../Vehicles/handlingMgr.h"
 
 uint8 CTaskCategories::ComputeTaskCategory(const CTask *pTask)

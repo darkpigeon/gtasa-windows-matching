@@ -7,7 +7,7 @@
 
 // a line LoadLine gave that's to be skipped: empty or a comment (IplStore.cpp's and FileLoader_overlay.cpp's). libGTASA
 // has the whole test (the load, both compares and the branch) at ONE column, the condition's, where the same text
-// written out gets a second column at the second `==` (sa_modern#2777).
+// written out gets a second column at the second `==` (#2777).
 // real name unknown: named from what it tests
 #define LINE_IS_EMPTY_OR_COMMENT(pLine) (*(pLine) == '\0' || *(pLine) == '#')
 
@@ -67,7 +67,7 @@ public:
         int32 areaCodeAndFlags;
         struct
         {
-            int32 areacode : 8;  // gtasa-windows-matching#32: the area code in the low byte, the flags in the rest
+            int32 areacode : 8;  // #4452: the area code in the low byte, the flags in the rest
             int32 flags : 24;
         } aaf;
     };
@@ -168,8 +168,8 @@ private:
     static int32 LoadObject(const char *pLine);
     static int32 LoadTimeObject(const char *pLine);
     // libGTASA's DWARF declares LoadMLO(const char *) here (FileLoader.h:174, Android's :133): left out, as no libGTASA
-    // unit defines it and PC, whose LoadObjectTypes has no mlo section, has none either. It was sa_modern#3499's payment for
-    // Stats.cpp's ConstructStatLine (55a780); Timer.h's cast in GetTimeElapsedInMilliseconds (sa_modern#4475) now takes that
+    // unit defines it and PC, whose LoadObjectTypes has no mlo section, has none either. It was #3499's payment for
+    // Stats.cpp's ConstructStatLine (55a780); Timer.h's cast in GetTimeElapsedInMilliseconds (#4475) now takes that
     // symbol
     // libGTASA's DWARF declares LoadMLOInstance(int32, const char *) here (FileLoader.h:175 private): left out, as
     // no libGTASA unit defines it and PC has no copy (a count payment, wid)
@@ -179,7 +179,7 @@ private:
     static int32 LoadVehicleObject(const char *pLine);
     static int32 LoadPedObject(const char *pLine);
     // libGTASA's DWARF declares this (FileLoader.h:181), after LoadPedObject as Android's header has it (its :140); no
-    // libGTASA unit defines it, nor does PC, whose LoadObjectTypes has no xtra section: a payment (sa_modern#3499), as LoadMLO's
+    // libGTASA unit defines it, nor does PC, whose LoadObjectTypes has no xtra section: a payment (#3499), as LoadMLO's
     static void LoadXtraCompsObject(const char *pLine);
     static int32 LoadPathHeader(const char *pLine, int32 &type);
     static void LoadPedPathNode(const char *pLine, int32 pathId, int32 nodeId);
@@ -202,6 +202,8 @@ public:
     static void LoadCarGenerator(CFileCarGenerator *pFileCarGen, int32 level);
     static void LoadStuntJump(const char *pLine);
     static void LoadTimeCyclesModifier(const char *pLine);
+    // a New Game's: the text IPLs' pickups, car generators and stunt jumps again (LoadScene keeps their lines)
+    static void ReloadSceneEntriesForNewGame();
 };
 
 // FileLoader.cpp's: a frame name's object name, and whether it's a damage model

@@ -96,7 +96,7 @@ public:
 };
 
 // after the class, where libGTASA's DWARF has it (ModelInfo.h:110), so GetColModel(int) and GetBoundingBox(int) in the
-// class (82 and 83) call it before its body: cl 13 compiles them, and every caller, at the end of the unit (sa_modern#3750)
+// class (82 and 83) call it before its body: cl 13 compiles them, and every caller, at the end of the unit (#3750)
 inline CBaseModelInfo *CModelInfo::GetModelInfo(int32 nModelIndex)
 {
     return ms_modelInfoPtrs[nModelIndex];

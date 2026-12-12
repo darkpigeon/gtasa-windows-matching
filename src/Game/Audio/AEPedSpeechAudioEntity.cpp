@@ -1,4 +1,4 @@
-// PedGroup.h first: its header bodies ahead of the rest free a function waiting for a precompiled inline (sa_modern#3750)
+// PedGroup.h first: its header bodies ahead of the rest free a function waiting for a precompiled inline (#3750)
 #include "../Peds/PedGroup.h"
 #include "../Peds/Ped.h"
 #include <string.h>
@@ -41,8 +41,10 @@
 // ModelToVoice's tables, from the original's data
 #include "AEPedSpeechAudioEntityData.inl"
 
+// AddSayEvent's fallback for CJ's weather replies (SilentPatch's): GetSoundAndBankIDs takes the CD mood while it's set
+static bool s_bForceCJMoodCD = false;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too, with no name known: random ranges (the
+// The numbers left bare in this file (#4452) are Android's literals too, with no name known: random ranges (the
 // conversation types 1-10, of which 1-4 have three exchanges, 5-8 two and 9-10 one; the first next-play times, 3 to
 // 7 s), the busy tests (every 64th frame for chat, more than 15 models requested), the moods' wanted level and the
 // 3 minutes after a mission pass, the talking face's 2800 ms, 255 as a lookup's "no sound" and the pedless entity's
@@ -103,13 +105,13 @@ const char *aAudioPedTypeNames[PED_TYPE_END] = {"PED_TYPE_GEN",  "PED_TYPE_EMG",
 // real name unknown: an array here, where libGTASA's DWARF has PAIN_CJ_STRAIN_VOLUME_OFFSET_FIT and the others; named from its use in GetSpeechContextVolumeOffset (was unk_8c8120)
 float aSpeechContextVolumeOffsets[5] = {-18.0f, -21.0f, -6.0f, 3.0f, -12.0f};
 
-// The probability and event tests are two ifs, as libGTASA's rows have them (sa_modern#2598): r15c merges the two returns' tests
+// The probability and event tests are two ifs, as libGTASA's rows have them (#2598): r15c merges the two returns' tests
 // onto the first if's line, so line 235's event compare (`cmp r6, #0x34`) sits at the condition's start, column 6,
 // as two ifs put it; Android's one || puts it on the || (column 59 in its text). The || would also lose the match:
 // its return's block is laid out last, just before the exit, and as it falls into the exit outside ebx's region, the
 // save placement pulls ebx's restore into the exit and its save up to the entry (ebp follows). As two ifs, the last
 // block before the exit is a return inside the region, and ebx, ebp and edi are all saved after the first three
-// returns, as in the original (the symptom of 2026-11-15-0655 (docs/symptoms/README.md) *).
+// returns, as in the original (docs/symptoms/2026-11-15-0655-*).
 Int16 CAEPedSpeechAudioEntity::AddSayEvent(tAudioEvent AudioEvent, Int16 GlobalSpeechContext, UInt32 StartTimeDelay,
                                            float Probability, Bool8 OverideSilence, Bool8 bForceAudible,
                                            Bool8 bFrontEnd)
@@ -201,7 +203,13 @@ Int16 CAEPedSpeechAudioEntity::AddSayEvent(tAudioEvent AudioEvent, Int16 GlobalS
 
     if (m_PedType == PED_TYPE_PLAYER)
     {
-        if (CTimer::GetTimeInMilliseconds() < GetNextPlayTime(GlobalSpeechContext))
+        // A fix of PC's own (#4427, wrapA): PC tests `now < next`. The game clock is saved and wraps to 0 after
+        // 2^32 ms (49.7 days of play): every next time set before the wrap (Reset sets one for each context) was
+        // above the clock after it, so the player's lines of each context were held back for up to 49.7 days, and a
+        // next time overflowing past the wrap let a line repeat at once. The signed difference is PC's answer for
+        // these gaps of seconds to minutes; 0 (a pain context's reset) is still "now"
+        UInt32 NextPlayTime = GetNextPlayTime(GlobalSpeechContext);
+        if (NextPlayTime != 0 && !CTimer::HasReached(NextPlayTime))
             return -1;
 
         FreeSlot = PED_SPEECH_PLAYER_SLOT;
@@ -214,6 +222,17 @@ Int16 CAEPedSpeechAudioEntity::AddSayEvent(tAudioEvent AudioEvent, Int16 GlobalS
     }
 
     SoundVariation = GetSoundAndBankIDs(GlobalSpeechContext, &PedTypeSpecificSpeechContext);
+    // Fix from SilentPatch (MIT, by Silent): CJ's weather replies are recorded only in his CD and CF moods, and the
+    // moods' fallbacks (GetNextMoodToUse) lead to CR, never to CD, so in any other mood he said nothing. Those two
+    // replies fall back to the CD mood
+    if (SoundVariation < 0 && m_PedType == PED_TYPE_PLAYER &&
+        (GlobalSpeechContext == CONTEXT_GLOBAL_WEATHER_DISL_REPLY ||
+         GlobalSpeechContext == CONTEXT_GLOBAL_WEATHER_LIKE_REPLY))
+    {
+        s_bForceCJMoodCD = true;
+        SoundVariation = GetSoundAndBankIDs(GlobalSpeechContext, &PedTypeSpecificSpeechContext);
+        s_bForceCJMoodCD = false;
+    }
     if (SoundVariation < 0)
         return -1;
 
@@ -324,7 +343,9 @@ void CAEPedSpeechAudioEntity::Service()
 
         if (s_PedSpeechSlots[i].GetInUse() == SPEECH_SLOT_WAITING)
         {
-            if (s_PedSpeechSlots[i].GetStartPlaybackTime() <= CTimer::GetTimeInMilliseconds())
+            // PC: `start <= now` (#4427, wrapA): a start past the clock's 2^32 wrap came out small and the line played
+            // at once, without its delay; the signed difference is PC's answer for these delays of a few seconds
+            if (CTimer::HasReached(s_PedSpeechSlots[i].GetStartPlaybackTime()))
             {
                 if (s_PedSpeechSlots[i].GetAudioEntity())
                     s_PedSpeechSlots[i].GetAudioEntity()->PlayLoadedSound();
@@ -593,6 +614,105 @@ Int16 CAEPedSpeechAudioEntity::GetAudioPedType(char *pString)
     return -1;
 }
 
+// Fix from SilentPatch (MIT, by Silent): the speech tables' misfiled and unlinked lines, fixed once at start-up
+// (idempotent: StaticInitialise may run again).
+// - Lines under the wrong context of a ped type's table: moved where the game looks, for any voice that has lines in
+//   the first context and none in the second, as SilentPatch does. Pedestrians: VBFYST2's lines are under four
+//   misspelt contexts no code asks for (CONTEXT_GEN_CHA, RUN_FROM_FIGH, SAVE, SHOCKE, next to CHAT, RUN_FROM_FIGHT,
+//   SAVED, SHOCKED), VWMOTR1's being-mugged lines under MUGGING (a mugger's) instead of MUGGED. Shopkeepers: the
+//   barbers', tattooists' and AmmuNation's spooked lines under SHOOT_GENERIC instead of SHOP_CLOSED, one voice's under
+//   CAR_ON_FIRE instead of CAR_FIRE. CJ: his lines for jacking a woman's car under JACKING_CAR_FEMALE instead of
+//   JACKING_CAR_FEM. Gangs: FAM3's under ATTACK_PLAYER_LIKE instead of ATTACK_BY_PLAYER_LIKE. Cops: LAPDM1's arrest
+//   lines under ARREST_CRIMINAL instead of ARREST_CRIM.
+// - Global contexts with no line for a ped type though its table has them (gSpeechContextLookup's -1): the girlfriends'
+//   and shopkeepers' conversation lines, CJ's cheers for a district taken in a gang war (CGangWars::CheerVictory), and
+//   the gangs' taunts at the Triads, the Rifa and the Da Nang Boys
+template <typename T, int32 NumVoices>
+static void MoveSpeechContext(T (*pLookup)[NumVoices][2], int32 Voice, int32 From, int32 To, T NoSound)
+{
+    if (pLookup[From][Voice][0] != NoSound && pLookup[From][Voice][1] != NoSound &&
+        pLookup[To][Voice][0] == NoSound && pLookup[To][Voice][1] == NoSound)
+    {
+        pLookup[To][Voice][0] = pLookup[From][Voice][0];
+        pLookup[To][Voice][1] = pLookup[From][Voice][1];
+        pLookup[From][Voice][0] = NoSound;
+        pLookup[From][Voice][1] = NoSound;
+    }
+}
+
+static void SetSpecificSpeechContext(Int16 GlobalSpeechContext, Int16 PedType, Int16 SpecificSpeechContext)
+{
+    for (int32 i = 0; gSpeechContextLookup[i][0] != -1; i++)
+    {
+        if (gSpeechContextLookup[i][0] == GlobalSpeechContext)
+        {
+            if (gSpeechContextLookup[i][PedType + 1] == -1)
+                gSpeechContextLookup[i][PedType + 1] = SpecificSpeechContext;
+            return;
+        }
+    }
+}
+
+void CAEPedSpeechAudioEntity::FixSpeechLookups()
+{
+    for (int32 i = 0; i < VOICE_GEN_END; i++)
+    {
+        MoveSpeechContext(gGenSpeechLookup, i, CONTEXT_GEN_CHA, CONTEXT_GEN_CHAT, (unsigned char)255);
+        MoveSpeechContext(gGenSpeechLookup, i, CONTEXT_GEN_RUN_FROM_FIGH, CONTEXT_GEN_RUN_FROM_FIGHT, (unsigned char)255);
+        MoveSpeechContext(gGenSpeechLookup, i, CONTEXT_GEN_SAVE, CONTEXT_GEN_SAVED, (unsigned char)255);
+        MoveSpeechContext(gGenSpeechLookup, i, CONTEXT_GEN_SHOCKE, CONTEXT_GEN_SHOCKED, (unsigned char)255);
+    }
+    MoveSpeechContext(gGenSpeechLookup, VOICE_GEN_VWMOTR1, CONTEXT_GEN_MUGGING, CONTEXT_GEN_MUGGED, (unsigned char)255);
+    for (int32 i = 0; i < VOICE_GFD_END; i++)
+    {
+        MoveSpeechContext(gGfdSpeechLookup, i, CONTEXT_GFD_SHOOT_GENERIC, CONTEXT_GFD_SHOP_CLOSED, (short)-1);
+        MoveSpeechContext(gGfdSpeechLookup, i, CONTEXT_GFD_CAR_ON_FIRE, CONTEXT_GFD_CAR_FIRE, (short)-1);
+    }
+    for (int32 i = 0; i < VOICE_PLY_END; i++)
+        MoveSpeechContext(gPlySpeechLookup, i, CONTEXT_PLY_JACKING_CAR_FEMALE, CONTEXT_PLY_JACKING_CAR_FEM, (short)-1);
+    for (int32 i = 0; i < VOICE_GNG_END; i++)
+        MoveSpeechContext(gGngSpeechLookup, i, CONTEXT_GNG_ATTACK_PLAYER_LIKE, CONTEXT_GNG_ATTACK_BY_PLAYER_LIKE, (short)-1);
+    for (int32 i = 0; i < VOICE_EMG_END; i++)
+        MoveSpeechContext(gEmgSpeechLookup, i, CONTEXT_EMG_ARREST_CRIMINAL, CONTEXT_EMG_ARREST_CRIM, (short)-1);
+
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_CONV_IGNORED, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_CONV_IGNORED);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_GUN_COOL, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_GUN_COOL);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_LIKE_DISMISS_REPLY, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_LIKE_DISMISS_REPLY);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_AGREE_BAD, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_AGREE_BAD);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_AGREE_GOOD, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_AGREE_GOOD);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_ANS_NO, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_ANS_NO);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_DISMISS, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_DISMISS);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_GREET_FEM, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_GREET_FEM);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_GREET_MALE, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_GREET_MALE);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_PART_FEM, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_PART_FEM);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_PART_MALE, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_PART_MALE);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_QUESTION, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_QUESTION);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_STATE_BAD, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_STATE_BAD);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_PCONV_STATE_GOOD, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_PCONV_STATE_GOOD);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_SAVED, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_SAVED);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_SHOCKED, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_SHOCKED);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TRAPPED, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_TRAPPED);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_GUN_RUN, PED_TYPE_GIRLFRIEND, CONTEXT_GFD_GUN_RUN);
+
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_LAS_COLINAS, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_LAS_COLINAS);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_LOS_FLORES, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_LOS_FLORES);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_EAST_BEACH, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_EAST_BEACH);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_EAST_LS, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_EAST_LS);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_JEFFERSON, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_JEFFERSON);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_GLEN_PARK, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_GLEN_PARK);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_IDLEWOOD, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_IDLEWOOD);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_GANTON, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_GANTON);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_LITTLE_MEXICO, PED_TYPE_PLAYER,
+                             CONTEXT_PLY_TAKE_TURF_LITTLE_MEXICO);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_WILLOWFIELD, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_WILLOWFIELD);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_PLAYA_DEL_SEVILLE, PED_TYPE_PLAYER,
+                             CONTEXT_PLY_TAKE_TURF_PLAYA_DEL_SEVILLE);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_TAKE_TURF_TEMPLE, PED_TYPE_PLAYER, CONTEXT_PLY_TAKE_TURF_TEMPLE);
+
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_ABUSE_TRIAD, PED_TYPE_GANG, CONTEXT_GNG_ABUSE_GANG_TRIADS);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_ABUSE_RIFA, PED_TYPE_GANG, CONTEXT_GNG_ABUSE_GANG_SFR);
+    SetSpecificSpeechContext(CONTEXT_GLOBAL_ABUSE_DA_NANG, PED_TYPE_GANG, CONTEXT_GNG_ABUSE_GANG_DNB);
+}
 
 Int16 CAEPedSpeechAudioEntity::GetVoice(char *pString, Int16 AudioPedType)
 {
@@ -604,6 +724,8 @@ Int16 CAEPedSpeechAudioEntity::GetVoice(char *pString, Int16 AudioPedType)
             if (!strcmp(pString, gGenSpeechVoiceLookup[i]))
                 return i;
         }
+        // peds.ide's misspelt voices (WMYSGRD's VOICE_GEN_WMYSGRAD, BMYPIMP's VOICE_GEN_BMYPI) are fixed in the file
+        // (sa_data_files, which every release ships, #5544); they were also looked up here (from SilentPatch) until then
         return -1;
     case PED_TYPE_EMG:
         for (int i = 0; i < VOICE_EMG_END; i++)
@@ -1447,7 +1569,7 @@ Bool8 CAEPedSpeechAudioEntity::RequestPedConversation(CPed *pPed1, CPed *pPed2)
     if (s_bPlayerConversationHappening)
         return false;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2335).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2335).
     // a reference to pPed1's speech entity makes cl call its GetAllocatedVoice before pPed2's, as
     // the original does (written straight into the ==, either side round, cl calls pPed2's first). A pointer local
     // declared after one to pPed2's also matches; both declared pPed1's first, or one at the top of the function, don't.
@@ -1598,9 +1720,16 @@ Int16 CAEPedSpeechAudioEntity::GetCurrentCJMood()
     {
         if (CTheScripts::LastMissionPassedTime != 0xffffffff)
         {
-            if (nCurrentTime >= CTheScripts::LastMissionPassedTime)
+            // A fix of PC's own (#4427, wrapA): PC tests `now >= passed` and then `now < passed + 180000`. The game
+            // clock is saved and wraps to 0 after 2^32 ms (49.7 days of play), and a load starts it again from 1 when
+            // the save's count is over 4140000000: a pass just before the wrap overflowed the sum (no winning mood),
+            // and the pass time, which is saved, came out ahead of the clock after it. The time since the pass is
+            // now taken once, unsigned: under 3 minutes is the winning mood, and a pass "ahead" of the clock (a
+            // signed difference below 0) starts again from now as PC's does
+            UInt32 nTimeSincePassed = nCurrentTime - CTheScripts::LastMissionPassedTime;
+            if ((Int32)nTimeSincePassed >= 0)
             {
-                if (nCurrentTime < CTheScripts::LastMissionPassedTime + 180000)
+                if (nTimeSincePassed < 180000)
                     nBaseMood = MOOD_WR;
                 else
                     nBaseMood = MOOD_CR;
@@ -1615,7 +1744,14 @@ Int16 CAEPedSpeechAudioEntity::GetCurrentCJMood()
             nBaseMood = MOOD_CR;
     }
 
-    if (s_nCJMoodOverrideTime > nCurrentTime)
+    // A fix of PC's own (#4427, wrapA): PC tests `end > now`, with 0 for no override. Across the game clock's 2^32
+    // wrap (49.7 days of play) an override's end from before it is above the clock again (a script's mood back for
+    // up to 49.7 days), and one overflowing past it ended at once. The time left is now the signed difference, PC's
+    // answer for any override under 24.8 days, and an ended override is cleared (PC's 0), so an old end can't come
+    // back however long ago it was
+    if (s_nCJMoodOverrideTime != 0 && CTimer::GetTimeDifference(s_nCJMoodOverrideTime, nCurrentTime) <= 0)
+        s_nCJMoodOverrideTime = 0;
+    if (s_nCJMoodOverrideTime != 0)
     {
         if (s_nCJBasicMood != -1)
             nBaseMood = s_nCJBasicMood;
@@ -1873,7 +2009,7 @@ Int16 CAEPedSpeechAudioEntity::GetSoundAndBankIDs(Int16 GlobalSpeechContext, Int
         case PED_TYPE_PLAYER:
             if (PedTypeSpecificSpeechContext > CONTEXT_PLY_END)
                 return -1;
-            MoodToUse = GetCurrentCJMood();
+            MoodToUse = s_bForceCJMoodCD ? (Int16)MOOD_CD : GetCurrentCJMood();  // AddSayEvent's weather fallback
             while (true)
             {
                 VoiceToUse = GetVoiceForMood(MoodToUse);
@@ -2073,7 +2209,9 @@ Int16 CAEPedSpeechAudioEntity::CanWePlayGlobalSpeechContext(Int16 GlobalSpeechCo
 
     s_NextSpeechSlot = (FreeSlot + 1) % PED_SPEECH_NUM_PED_SLOTS;
 
-    if (CTimer::GetTimeInMilliseconds() < GetNextPlayTime(GlobalSpeechContext))
+    // PC: `now < next` (#4427, wrapA, as in AddSayEvent)
+    UInt32 NextPlayTime = GetNextPlayTime(GlobalSpeechContext);
+    if (NextPlayTime != 0 && !CTimer::HasReached(NextPlayTime))
         return -1;
 
     return FreeSlot;

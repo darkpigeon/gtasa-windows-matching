@@ -104,13 +104,13 @@ public:
     static void Init();
     static void Shutdown();
     static void Update();
-    // libGTASA's DWARF declares this (Collision.h:148); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Collision.h:148); no libGTASA unit defines it: a payment (#3499)
     static void LoadCollisionScreen(eLevelName);
-    // libGTASA's DWARF declares this (Collision.h:149); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Collision.h:149); no libGTASA unit defines it: a payment (#3499)
     static void LoadCollisionWhenINeedIt(bool);
-    // libGTASA's DWARF declares this (Collision.h:151); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Collision.h:151); no libGTASA unit defines it: a payment (#3499)
     static void SetCollisionInMemory(eLevelName);
-    // libGTASA's DWARF declares this (Collision.h:152); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Collision.h:152); no libGTASA unit defines it: a payment (#3499)
     static eLevelName GetCollisionInMemory();
     static void CalculateTrianglePlanes(CColModel *pModel);
     static void RemoveTrianglePlanes(CColModel *pModel);
@@ -164,9 +164,9 @@ public:
     static bool ProcessVerticalLine(const CColLine &Line, const CMatrix &mat, CColModel &colModel, CColPoint &colPoint,
                                     float &fCollisionRatio, bool bSeeThroughStuff, bool bShootThroughStuff,
                                     CStoredCollPoly *pStoredPoly);
-    // libGTASA's DWARF declares this (Collision.h:187); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Collision.h:187); no libGTASA unit defines it: a payment (#3499)
     static bool TestPillWithSpheresInColModel(const CColLine &, float, const CMatrix &, CColModel &);
-    // libGTASA's DWARF declares this (Collision.h:188); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Collision.h:188); no libGTASA unit defines it: a payment (#3499)
     static bool TestLineWithSpecificTris(const CColLine &, const CMatrix &, CColModel &, uint8);
     static int32 ProcessColModels(const CMatrix &matA, CColModel &colModelA, const CMatrix &matB, CColModel &colModelB,
                                   CColPoint *aColPoints, CColPoint *aLineColPoints, float *aLineRatios,

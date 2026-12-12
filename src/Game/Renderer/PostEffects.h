@@ -93,7 +93,7 @@ public:
     static void ScriptDarknessFilterSwitch(bool n, Int32 alpha);
     static void ScriptCCTVSwitch(bool n);
     // not declared: libGTASA's ShouldSeamRemoverBeUsed, SeamRemoverBegin, SeamRemoverEnd and ResetRwRenderState
-    // (its PostEffects.h:385-389), which PC has no code of; it has the seam remover's six statics, unread (sa_modern#2746, mvt)
+    // (its PostEffects.h:385-389), which PC has no code of; it has the seam remover's six statics, unread (#2746, mvt)
     static void Render();
     static void ColourFilter(RwRGBA col1, RwRGBA col2);
     static void NightVision(RwRGBA colour);
@@ -108,10 +108,10 @@ public:
     static void CCTV();
     static void Fog();
     static void SpeedFX(float speed);
-    // libGTASA's DWARF declares this (PostEffects.h:425); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (PostEffects.h:425); no libGTASA unit defines it: a payment (#3499)
     static void SpeedFXUserFlag(bool);
     static void SetFilterMainColour(RwRaster *pRaster, RwRGBA colour);
-    // libGTASA's DWARF declares this (PostEffects.h:438); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (PostEffects.h:438); no libGTASA unit defines it: a payment (#3499)
     static void FilterFX_SetConstantParametersForTimeCycle();
     static void Grain(int32 strengthMask, bool update);
     static void UnderWaterRipple(RwRGBA col, float xoffset, float yoffset, int32 strength, float speed, float freq);
@@ -228,15 +228,15 @@ public:
     static void MotionBlur(int32, float, RwTexture *, RwReal);
     static void OutofFocus(int32, RwTexture *, RwReal, RwInt32);
     static void SetGrayScaleCLUTRaster256(RwTexture *, int32, bool);
-    // libGTASA's DWARF declares this (PostEffects.h:452); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (PostEffects.h:452); no libGTASA unit defines it: a payment (#2103)
     static void RainDropFilter();
     static uint32 GetRasterInfo(RwRaster *, int32 &, int32 &);
     // libGTASA's DWARF declares this (PostEffects.h:457, returning uint32 as Android's :77 does); no libGTASA unit
-    // defines it: a payment (sa_modern#2103)
+    // defines it: a payment (#2103)
     static uint32 GetZBufferRasterInfo(int32 &);
-    // libGTASA's DWARF declares this (PostEffects.h:459); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (PostEffects.h:459); no libGTASA unit defines it: a payment (#2103)
     static void InitDMAPkt();
-    // libGTASA's DWARF declares this (PostEffects.h:460); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (PostEffects.h:460); no libGTASA unit defines it: a payment (#2103)
     static void SetUpVideoModeForEngine();
     static void DepthOfFieldWithZFog(RwRGBA);
     static void HeatHaze(bool);
@@ -252,13 +252,13 @@ public:
     static bool m_smokeyEnable;
 private:
     static int32 m_defScreenXPosn;
-    // Android's, unread on PC: PostEffects.cpp defines them for the original's .bss. When they came in (sa_modern#3593) they
-    // took the place of four payments (sa_modern#3499): RainDropFilter, GetZBufferRasterInfo, InitDMAPkt and
-    // SetUpVideoModeForEngine, as two static data members cost Camera.cpp's 51a740 four. sa_modern#3685 declared those four
-    // again above, as sa_modern#2103's payment
+    // Android's, unread on PC: PostEffects.cpp defines them for the original's .bss. When they came in (#3593) they
+    // took the place of four payments (#3499): RainDropFilter, GetZBufferRasterInfo, InitDMAPkt and
+    // SetUpVideoModeForEngine, as two static data members cost Camera.cpp's 51a740 four. #3685 declared those four
+    // again above, as #2103's payment
     static int32 m_defScreenYPosn;
 public:
-    // libGTASA's DWARF declares this (PostEffects.h:689); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (PostEffects.h:689); no libGTASA unit defines it: a payment (#2103)
     static void SetDMAPkt(RwUInt128 *);
 private:
     static RwUInt128 *m_pDmaPkt;

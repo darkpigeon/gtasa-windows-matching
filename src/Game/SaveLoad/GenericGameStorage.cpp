@@ -18,18 +18,18 @@
 #include "../Peds/PopCycle.h"
 #include "../Renderer/Streaming.h"
 #include "../Text/text.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (851b70-851c10, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (851b70-851c10, #383)
 #include "../Vehicles/handlingMgr.h"
 
 // the file's .data (8d2bd4-8d2be4), Android's, in its order
-UInt32 TimeToStayFadedBeforeFadeOut = 1750;  // gtasa-windows-matching#32: in ms, Android's literal
+UInt32 TimeToStayFadedBeforeFadeOut = 1750;  // #4452: in ms, Android's literal
 char CGenericGameStorage::ms_BlockTagName[SAVE_BLOCK_TAG_LENGTH + 1] = "BLOCK";
 uint32 CGenericGameStorage::ms_WorkBufferSize = SAVE_WORK_BUFFER_SIZE;
 
 // the file's .bss (c15f60-c16f18). Under the precompiled header its plain globals come out in the reverse of the order
 // they're first touched, and GenericGameStorage.h's inline bodies touch ms_Slots, ms_SlotFileName and ms_SlotSaveDate
 // first; the zero-initialised ones come after the plain ones, in the order they're defined here. Both together give
-// the original's order (the zero initialisers are class K, gtasa-windows-matching#16)
+// the original's order (the zero initialisers are class K, #3296)
 UInt32 CGenericGameStorage::ms_CheckSum;
 char CGenericGameStorage::ms_SaveFileNameJustSaved[MAX_PATH];
 char CGenericGameStorage::ms_LoadFileName[SAVE_FILE_NAME_LENGTH];

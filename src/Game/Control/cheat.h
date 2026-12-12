@@ -60,7 +60,7 @@ public:
     // `bool m_bShowMappings` (libGTASA's cheat.h:199) would fit the same bytes and order class, and PC reads neither
     static int m_nLastScriptBypasstime;
 protected:
-    // gtasa-windows-matching#32: the 92 is NUM_CHEATS, whose enum this class declares after them
+    // #4452: the 92 is NUM_CHEATS, whose enum this class declares after them
     static bool8 m_aCheatsActive[92];
     static char m_CheatString[CHEAT_STRING_LEN];
     static uint32 m_aCheatHashKeys[92];
@@ -217,8 +217,8 @@ public:
 
 protected:
     // libGTASA's DWARF declares this (cheat.h:324, protected), as Android's header does (its cheat.h:129-130); no
-    // libGTASA unit defines it, nor does PC: a payment (sa_modern#3499) for Stats.cpp's count window (55a780), after the members
-    // cheat.h, carctrl.h and gamelogic.h gained (sa_modern#2746). Stats' room is -2..+0 (crX's cwprobe on main 65ee6d95f with
+    // libGTASA unit defines it, nor does PC: a payment (#3499) for Stats.cpp's count window (55a780), after the members
+    // cheat.h, carctrl.h and gamelogic.h gained (#2746). Stats' room is -2..+0 (crX's cwprobe on main 65ee6d95f with
     // blk2's enumerators and payments)
     static void GenerateCheatHashKeys();
     // libGTASA's DWARF declares this (cheat.h:325, protected), as Android's header does (its cheat.h:131); nothing

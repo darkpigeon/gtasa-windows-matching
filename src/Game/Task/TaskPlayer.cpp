@@ -115,7 +115,7 @@ static const float SWIM_SURFACE_UWATER_HEIGHT = 0.65f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TaskPlayer.cpp has 33 of their 33 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 CTaskSimplePlayerOnFoot::CTaskSimplePlayerOnFoot()
     : CTaskSimple(),
@@ -190,8 +190,8 @@ bool CTaskSimplePlayerOnFoot::MakeAbortable(CPed *pPed, const int iPriority, con
     return bReturn;
 }
 
-// TheCamera's byte at 0x20 (_pad1f[1]) is unnamed: a new declaration in the headers moves Stats.cpp's sa_modern#1259 pad and
-// Init_overlay.cpp's sa_modern#1600 pad
+// TheCamera's byte at 0x20 (_pad1f[1]) is unnamed: a new declaration in the headers moves Stats.cpp's #1259 pad and
+// Init_overlay.cpp's #1600 pad
 // ProcessSwimAnims' dive-angle conversion is Maths.h's DEGTORAD: libGTASA's row 2475:22 puts the multiply and the
 // divide in one column (was `SWIM_DIVE_UNDER_ANGLE * PI / 180.0f`)
 
@@ -208,7 +208,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed)
     CPad *pPad = pPlayerPed->GetPadFromPlayer();
     CWeaponInfo *pWeaponInfo =
         CWeaponInfo::GetWeaponInfo(pPlayerPed->GetWeapon()->GetWeaponType(), pPlayerPed->GetWeaponSkill());
-    // RV (gtasa-windows-matching#16): PC reads the weapon type again at each test, and libGTASA's WeaponType local (Android's, read once
+    // RV (#3296): PC reads the weapon type again at each test, and libGTASA's WeaponType local (Android's, read once
     // after pWeaponInfo) gives other bytes here (rvn2, 2026-11-21)
 
     if (pPlayerPed->GetPlayerData()->m_bHaveTargetSelected && !pPlayerPed->m_pEntLockOnTarget)
@@ -339,7 +339,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed)
         }
         else
         {
-            // ME (gtasa-windows-matching#16): libGTASA's bCarryingItem is mobile's guard on this melee press (held entity, crane, first
+            // ME (#3296): libGTASA's bCarryingItem is mobile's guard on this melee press (held entity, crane, first
             // person; Android's text, with a HID choice of attack); PC takes the press alone (rvn2, 2026-11-21)
             if (pPad->MeleeAttackJustDown())
                 nAttackCombo = MCOMMAND_ATTACK_1;
@@ -490,7 +490,9 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed)
                 break;
             case FIRETYPE_CAMERA:
                 if (TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_CAMERA &&
-                    CTimer::GetTimeInMilliseconds() > pPlayerPed->GetWeapon()->m_nTimer)
+                    // PC: now > m_nTimer (#4427, wrapA): a reload time from before the game clock's wrap past
+                    // 2^32 ms kept the camera from taking a photo for 49.7 days
+                    CTimer::HasPassedOrUnset(pPlayerPed->GetWeapon()->m_nTimer))
                 {
                     CVector offset(0.0f, 0.0f, PLAYER_CAMERA_SHOT_HEIGHT);
                     offset = pPlayerPed->GetMatrix() * offset;
@@ -548,7 +550,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed)
             {
                 if (!CCamera::m_bUseMouse3rdPerson)
                 {
-                    // ME (gtasa-windows-matching#16): libGTASA's nTargeting holds mobile's CPad::GetEnterTargeting() (touch and joypad
+                    // ME (#3296): libGTASA's nTargeting holds mobile's CPad::GetEnterTargeting() (touch and joypad
                     // lock-on widgets); PC tests the target press and the camera's byte here (lds9, 2026-11-21)
                     if (pPad->TargetJustDown() || TheCamera._pad1f[1] ||
                         m_nLastFrameProcessed < CTimer::m_FrameCounter - 1)
@@ -784,7 +786,7 @@ void CTaskSimplePlayerOnFoot::PlayIdleAnimations(CPlayerPed *pPlayerPed)
          pPlayerPed->m_motionAnimGroup != ANIM_PLAYER_MUSCLE_PED))
         pPad->SetInputOccured();
 
-    // RV (gtasa-windows-matching#16): libGTASA's aIdleAnims is a function-local static (DW_OP_addr, 933), but PC builds it on the stack,
+    // RV (#3296): libGTASA's aIdleAnims is a function-local static (DW_OP_addr, 933), but PC builds it on the stack,
     // and `static const` gives other bytes (sta, rvn, 2026-11-21)
     const int32 aIdleAnims[PLAYER_NUM_IDLE_ANIMS][2] = {{ANIM_PLAYER_IDLE1, ANIM_PLAYER_IDLES_PED},
                               {ANIM_PLAYER_IDLE2, ANIM_PLAYER_IDLES_PED},
@@ -855,7 +857,7 @@ void CTaskSimplePlayerOnFoot::PlayIdleAnimations(CPlayerPed *pPlayerPed)
 }
 
 // This file's copy of CTaskSimpleFight::GetCurrentCommand (685740) is emitted for this function.
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2193).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2193).
 // public members read directly (m_pPedIntelligence, m_pEntLockOnTarget) where Android has
 // GetPedIntelligence() and GetWeaponLockOnTarget(): each inline getter's result is one more symbol in C2's tables, and
 // those numbers order the terms of the three-term sums here (the dot products and the break-fight distance's
@@ -873,7 +875,7 @@ void CTaskSimplePlayerOnFoot::PlayIdleAnimations(CPlayerPed *pPlayerPed)
 // Android's ternary steps, its LimitRadianAngle(fStickAngle - Orientation), MIN and idle-test order don't help.
 void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
 {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA reads this through GetPedIntelligence() (inlined record at 1022; its only row is
     // GetTaskFighting's, 1022:67, where an r15c splice of the member adds the load at 45; its DWARF declares
     // CPed::m_pPedIntelligence protected, Ped.h:670); with the getter cl 13 is 1131 bytes off from +20
@@ -917,7 +919,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
         }
     }
     // PC's mouse aiming where Android tests for a keyboard
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA calls GetWeaponLockOnTarget() here (inlined record at 1072, no main-file row at the
     // member's column; an r15c splice of the member adds one); with the getter cl 13 is 1151 bytes off from +20
     else if (pPlayerPed->m_pEntLockOnTarget || (CCamera::m_bUseMouse3rdPerson && pPad->GetTarget()))
@@ -938,7 +940,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
         }
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA calls GetWeaponLockOnTarget() here (inlined record at 1093, no main-file row at the
     // member's column; an r15c splice of the member adds one); with the getter here, or at any one, any pair or all
     // of the three tagged reads below, cl 13 is 6 bytes off at +56c: the break-fight MagnitudeSqr sum loads its
@@ -966,7 +968,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
         else
             pPlayerPed->GetPlayerData()->m_vecFightMovement.x = vec2dStickVector.x;
 
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA calls GetWeaponLockOnTarget() for the first test (inlined record at 1118; our
         // text's r15c compile has none, as clang folds the second call into this read; no row at the member's
         // column); see the tag on the first lock-on test
@@ -1013,7 +1015,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
             pPlayerPed->m_fDesiredHeading = CGeneral::LimitRadianAngle(fStickAngle);
         }
 
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA calls GetWeaponLockOnTarget() here (inlined record at 1203, rows 1203:6/43 as a
         // splice of the getter gives them; the member adds a row at its column); see the tag on the first lock-on test
         if (!pPlayerPed->m_pEntLockOnTarget && vec2dStickVector.y <= 0.0f &&
@@ -1028,7 +1030,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
             // libGTASA's rows: an `if(` calls GetSprint (1210:13) and the select sits on the next if's condition (1212:7).
             // A splice gives that only with a store in the first if (an empty one moves the select to the arm), which the
             // second overwrites.
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3759).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3759).
             // the stored value is in neither binary (both compilers drop the dead store, and any value
             // gives the same rows and bytes); SPRINTAWAY is invented, from the lock-on block's sprint test
             if (pPad->GetSprint())
@@ -1039,7 +1041,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed)
                 nBreakOutCommand = MCOMMAND_END_QUICK;
             if (pPad->DuckJustDown() && CTaskSimpleDuck::CanPedDuck(pPlayerPed))
             {
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
                 // libGTASA reads this through GetPedIntelligence() (inlined record at 1219, only
                 // SetTaskDuckSecondary's row 1219:39; the member adds a load row at 17); see the tag on the first
                 // lock-on test
@@ -1169,7 +1171,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlDucked(CPlayerPed *pPlayerPed)
     {
         CAnimBlendAssociation *pAnim;
         pPlayerPed->GetPedIntelligence()->ClearTaskDuckSecondary();
-        // RV (gtasa-windows-matching#16): libGTASA's TEST_PLAYER_BLEND_RUN_FROM_DUCK_SPEED is a function-local static (DIE order), but PC
+        // RV (#3296): libGTASA's TEST_PLAYER_BLEND_RUN_FROM_DUCK_SPEED is a function-local static (DIE order), but PC
         // stores the 1.5f as an immediate, and `static float` gives other bytes (nol5, rvn2, 2026-11-21)
         float TEST_PLAYER_BLEND_RUN_FROM_DUCK_SPEED = 1.5f;
         if (pPlayerPed->GetPedIntelligence()->GetTaskUseGun() &&
@@ -1255,7 +1257,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlZelda(CPlayerPed *pPlayerPed, const b
 {
     // PC reads the camera's orientation before anything else.
     // Accepted as the original's: ME, mobile edited the function here
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3489).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
     // libGTASA's DWARF has no fCamOrientation (Android subtracts TheCamera.Orientation in place, as
     // libGTASA's code does); read there, cl's code differs from +1f7. libGTASA's version of this function was edited
     // for mobile (its phone test, bUsingPhone and pTaskPrimary), so PC's text may differ here
@@ -1265,7 +1267,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlZelda(CPlayerPed *pPlayerPed, const b
     float moveBlendRatio;
     float fStickX = pPad->GetPedWalkLeftRight();
     float fStickY = pPad->GetPedWalkUpDown();
-    // Accepted as the original's, one of equal forms: class T, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2933).
+    // Accepted as the original's, one of equal forms: class T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2933).
     // The bare braces give vec2DStickVector libGTASA's block scope (DWARF 1450); there the block is the attach test's
     // else arm (rows 1446-1451, two tabs in), but PC reads the stick and its magnitude before it tests the
     // attachment, so no arm can hold it. The alternative, vec2DStickVector at function level, gives the same bytes.
@@ -1591,7 +1593,7 @@ bool CTaskSimpleSwim::ProcessPed(CPed *pPed)
 // The stick is scaled with Android's `CVector2D(...) / 128.0f` on its declaration line (libGTASA inlines operator/ at
 // 1944, the declaration's line, where `/= 128.0f` on a line of its own had stood in for it). With it, all fourteen
 // player-data reads are Android's GetPlayerData() (libGTASA inlines it at 1938, 1954, 2060, 2124, 2166, 2173 and 2202;
-// the other reads' loads are CSE'd), where `/=` needed the first four as direct m_pPlayerData reads (sa_modern#2193).
+// the other reads' loads are CSE'd), where `/=` needed the first four as direct m_pPlayerData reads (#2193).
 void CTaskSimpleSwim::ProcessControlInput(CPlayerPed *pPlayerPed)
 {
     if (!m_bAddedIdleAnim || !m_bAnimsReferenced)
@@ -2160,6 +2162,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed)
         CStats::UpdateStatsWhenSwimming(m_nSwimState == SWIM_UNDERWATER, m_nSwimState == SWIM_CRAWL);
 }
 
+#define SWIM_STROKE_TIME_STEP 2.0f  // PC's 25 fps frame in time steps (#4956)
 
 void CTaskSimpleSwim::ProcessSwimmingResistance(CPed *pPed)
 {
@@ -2168,6 +2171,14 @@ void CTaskSimpleSwim::ProcessSwimmingResistance(CPed *pPed)
     CAnimBlendAssociation *pAnim;
 
     // PC doesn't divide the extracted velocity by the time step
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The extracted velocity is how
+    // far the swimming animation moved the ped this frame, and PC takes it as a speed (units a time step) without
+    // dividing by the time step as CPed::CalculateNewVelocity does on land, so the faster the frame rate, the shorter
+    // each frame's move and the slower CJ swims: half as fast at 60 fps as at 30, a fifth at 150. Underwater
+    // SWIM_UWATER_FLOAT_UP, a speed, then outweighs the stroke, and CJ can't dive. Here the move is turned into the
+    // speed PC gives it at its 25 fps: times a 25 fps frame's time step (SWIM_STROKE_TIME_STEP) over this frame's,
+    // so at 25 fps nothing changes (below 0.01 of a time step it is taken as 0.01, as on land)
+    const float fExtractedMult = SWIM_STROKE_TIME_STEP / CMaths::Max(0.01f, CTimer::GetTimeStep());
     switch (m_nSwimState)
     {
     case SWIM_IDLE:
@@ -2189,8 +2200,8 @@ void CTaskSimpleSwim::ProcessSwimmingResistance(CPed *pPed)
             fIdleBlend -= pCrawl->GetBlendAmount();
         }
         fHeightBelowWater += CMaths::Max(0.0f, fIdleBlend) * SWIM_IDLE_HEIGHT_BELOW_WATER;
-        vecNewSpeed += pPed->GetMatrix().GetRight() * pPed->m_extractedVelocity.x;
-        vecNewSpeed += pPed->GetMatrix().GetForward() * pPed->m_extractedVelocity.y;
+        vecNewSpeed += pPed->GetMatrix().GetRight() * (pPed->m_extractedVelocity.x * fExtractedMult);
+        vecNewSpeed += pPed->GetMatrix().GetForward() * (pPed->m_extractedVelocity.y * fExtractedMult);
         break;
     }
     case SWIM_JUMP:
@@ -2204,16 +2215,17 @@ void CTaskSimpleSwim::ProcessSwimmingResistance(CPed *pPed)
                                      CTimer::GetTimeStep());
         return;
     case SWIM_DIVE:
-        vecNewSpeed += pPed->GetMatrix().GetRight() * pPed->m_extractedVelocity.x;
-        vecNewSpeed += pPed->GetMatrix().GetForward() * pPed->m_extractedVelocity.y;
+        vecNewSpeed += pPed->GetMatrix().GetRight() * (pPed->m_extractedVelocity.x * fExtractedMult);
+        vecNewSpeed += pPed->GetMatrix().GetForward() * (pPed->m_extractedVelocity.y * fExtractedMult);
         pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject, ANIM_SWIM_DIVE);
         if (pAnim)
             vecNewSpeed.z = pAnim->GetCurrentTime() / pAnim->GetTotalTime() * -SWIM_DIVE_SINK_SPEED;
         break;
     case SWIM_UNDERWATER:
-        vecNewSpeed += pPed->GetMatrix().GetRight() * pPed->m_extractedVelocity.x;
-        vecNewSpeed += CMaths::Cos(m_fDiveAngle) * pPed->GetMatrix().GetForward() * pPed->m_extractedVelocity.y;
-        vecNewSpeed.z += pPed->m_extractedVelocity.y * CMaths::Sin(m_fDiveAngle);
+        vecNewSpeed += pPed->GetMatrix().GetRight() * (pPed->m_extractedVelocity.x * fExtractedMult);
+        vecNewSpeed += CMaths::Cos(m_fDiveAngle) * pPed->GetMatrix().GetForward() *
+                       (pPed->m_extractedVelocity.y * fExtractedMult);
+        vecNewSpeed.z += pPed->m_extractedVelocity.y * fExtractedMult * CMaths::Sin(m_fDiveAngle);
         vecNewSpeed.z += SWIM_UWATER_FLOAT_UP;
         break;
     }
@@ -2324,6 +2336,9 @@ void CTaskSimpleSwim::DestroyFxSystem()
     }
 }
 
+// a swimmer's wake, a 25 fps frame (#4956): PC's one a frame (Android holds it back to one every 100 ms instead,
+// m_nLastParticleTime, fewer than PC's 25 a second)
+#define SWIM_WAKES_PER_FRAME 1
 
 // PC has no m_nLastParticleTime: the wake and the bubbles aren't held back to one every 100ms
 void CTaskSimpleSwim::ProcessEffects(CPed *pPed)
@@ -2364,11 +2379,16 @@ void CTaskSimpleSwim::ProcessEffects(CPed *pPed)
             angle = CGeneral::LimitAngle(angle) + 180.0f;
             FxPrtMult_c fxMults(1.0f, 1.0f, 1.0f, SWIM_WAKE_ALPHA, SWIM_WAKE_SIZE, 0.0f, SWIM_WAKE_LIFE);
             CVector vel(0.0f, 0.0f, 0.0f);
+            // A fix of PC's own frame-rate dependence (#4956): the swimming wake, one a frame in PC (25 a second at
+            // 25 fps, 120 at 120), comes as often as at 25 fps; so do the crawl's stroke splashes below, made on every
+            // frame a hand or foot is near the surface, and the bubbles' chance a frame
+            int32 strokeFrames = FxParticlesThisFrame(SWIM_WAKES_PER_FRAME, pPed->RandomSeed);
+            for (int32 wakes = strokeFrames; wakes > 0; wakes--)
             g_fx.m_fxSysWake->AddParticle(&ripplePos, &vel, 0.0f, &fxMults, angle, FX_LIGHT_MULT_FULL,
                                           FX_LIGHT_MULT_LIMIT, false);
             pPed->m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_SWIM_WAKE, 0.0f, 1.0f, NULL, 0, 0, 0);
 
-            if (m_nSwimState == SWIM_CRAWL)
+            if (m_nSwimState == SWIM_CRAWL && strokeFrames > 0)
             {
                 RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPed->GetRwObject());
                 int32 boneId = RpHAnimIDGetIndex(pHierarchy, BONETAG_R_HAND);
@@ -2442,6 +2462,7 @@ void CTaskSimpleSwim::ProcessEffects(CPed *pPed)
                     pPed->GetPlayerData()->m_fBreath / CStats::GetFatAndMuscleModifier(STAT_MODIFIER_BREATH_UNDERWATER);
                 chance = (100.0f - fBreathRatio * 100.0f) / SWIM_PLAYER_BUBBLE_CHANCE_DIV;
             }
+            for (int32 tries = FxParticlesThisFrame(SWIM_WAKES_PER_FRAME, pPed->RandomSeed); tries > 0; tries--)
             if (CGeneral::GetRandomNumberInRange(0, 100) < chance)
             {
                 RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPed->m_pRwObject);

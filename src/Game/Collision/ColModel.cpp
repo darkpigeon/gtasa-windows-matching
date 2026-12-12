@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#35): Route.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): Route.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Control/Route.h"
 #include "ColModel.h"
 #include "ColTriangle.h"
@@ -9,12 +9,12 @@
 #include "../Core/Pools.h"
 #include "../RwStuff/MemoryMgr.h"
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (849150-8491f0, between streaming.cpp's
-// and ColStore.cpp's, into 96553c-965550, sa_modern#383), so PC's Pools.h or Collision.h reached both headers
+// and ColStore.cpp's, into 96553c-965550, #383), so PC's Pools.h or Collision.h reached both headers
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
 // Android's place (ColModel.cpp:10): CBox's and CSphere's implicit constructors come out here, at their first user,
-// as the original's two at 40f010 and 40f020 do, and the constructor waits (sa_modern#3750, std)
+// as the original's two at 40f010 and 40f020 do, and the constructor waits (#3750, std)
 // Matches but for the encoding: cl addresses the temporaries as [esp + 0] with a zero byte, and the original as
 // [esp]; a named local, one local reused and the setters' form leave it as it is
 CBoundingBox::CBoundingBox()
@@ -271,7 +271,8 @@ void CCollisionData::CalculateTrianglePlanes()
 {
     // room for the link pointer after the planes (SetLinkPtr)
     m_pTrianglePlaneArray = (CColTrianglePlane *)CMemoryMgr::Malloc(
-        m_nNoOfTriangles * sizeof(CColTrianglePlane) + sizeof(CColTrianglePlane), 0);
+        // the ports' (#4421): room for an 8-byte link pointer at an 8-byte boundary too
+        m_nNoOfTriangles * sizeof(CColTrianglePlane) + sizeof(CColTrianglePlane) + sizeof(void *), 0);
 
     for (int32 i = 0; i < m_nNoOfTriangles; i++)
         m_pTrianglePlaneArray[i].Set(m_pTriCompressedVectorArray, m_pTriangleArray[i]);
@@ -302,14 +303,16 @@ void CCollisionData::RemoveTrianglePlanes()
 void CCollisionData::SetLinkPtr(CLink<CCollisionData *> *pLink)
 {
     u_native ptr = (u_native)&m_pTrianglePlaneArray[m_nNoOfTriangles];
-    ptr = (ptr + 3) & ~3;  // gtasa-windows-matching#32: rounded up to 4 bytes
+    // the ports' (#4421): aligned to a pointer's size, as Android's arm64 build has it
+    ptr = (ptr + sizeof(void *) - 1) & ~(u_native)(sizeof(void *) - 1);
     *(CLink<CCollisionData *> **)ptr = pLink;
 }
 
 CLink<CCollisionData *> *CCollisionData::GetLinkPtr()
 {
     u_native ptr = (u_native)&m_pTrianglePlaneArray[m_nNoOfTriangles];
-    ptr = (ptr + 3) & ~3;
+    // the ports' (#4421): aligned to a pointer's size, as Android's arm64 build has it
+    ptr = (ptr + sizeof(void *) - 1) & ~(u_native)(sizeof(void *) - 1);
     return *(CLink<CCollisionData *> **)ptr;
 }
 
@@ -387,6 +390,16 @@ void CColModel::AllocateData(int32 numSpheres, int32 numBoxes, int32 numLines, i
     size += sizeof(CColTriangle) * numTriangles;
 
     m_pColData = (CCollisionData *)CMemoryMgr::Malloc(size, 0);
+    // Fix from SilentPatch (MIT, by Silent): the data is CMemoryMgr::Malloc's, not CCollisionData's constructor's, and PC
+    // sets every field below but the flags and the shadow triangles, which keep whatever the heap had. The temporary
+    // models made here (CTempColModels' peds' and the detached car parts': doors, bumpers, panels, bonnets) could then
+    // have colmodel sections or shadow triangles they haven't, and the collision and stencil shadow code read sections
+    // or triangles from garbage pointers (the crash on car explosions). Cleared as the constructor clears them
+    m_pColData->m_flags = 0;
+    m_pColData->m_nNoOfShadTriangles = 0;
+    m_pColData->m_nNoOfShadTriangleVerts = 0;
+    m_pColData->m_pTriCompressedShadVectorArray = NULL;
+    m_pColData->m_pShadTriangleArray = NULL;
     m_pColData->m_nNoOfSpheres = numSpheres;
     m_pColData->m_nNoOfLines = numLines;
     m_pColData->m_nNoOfBoxes = numBoxes;

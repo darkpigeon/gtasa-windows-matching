@@ -20,6 +20,8 @@ class CTask;
 #define PARTNER_STAND_TIME 50  // real name unknown
 #define PARTNER_GOTO_TARGET_RADIUS 0.1f  // real name unknown
 #define PARTNER_GOTO_TIMEOUT 150  // real name unknown: in frames
+// the step PARTNER_GOTO_TIMEOUT is counted in (#4956): PC's 25 fps frame, 40 ms
+#define PARTNER_GOTO_TIMEOUT_STEP_MS 40
 #define PARTNER_TARGET_MAX_TRIES 10  // real name unknown
 #define PARTNER_TARGET_MIN_DIST 0.7f  // real name unknown
 #define PARTNER_TARGET_PUSH_DIST 0.75f  // real name unknown

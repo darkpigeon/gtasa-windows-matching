@@ -2,8 +2,8 @@
 
 #include <rwcore.h>
 
-/* Direct3D 9 itself, from the DirectX 9.0b SDK in deps (it isn't on the include path, so it's reached from here) */
-#include "../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+/* Direct3D 9 itself (the Windows SDK's) */
+#include <d3d9.h>
 
 #ifdef __cplusplus
 extern "C" {

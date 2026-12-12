@@ -17,7 +17,7 @@ SurfaceInfos_c::~SurfaceInfos_c()
 
 SurfaceInfos_c g_surfaceInfos;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the loaders' line buffers (a surface name's
+// The numbers left bare in this file (#4452) are Android's literals too: the loaders' line buffers (a surface name's
 // 256 and 64, the other columns' 32). Named since: the tyre grip's and wet multiplier's fixed point (SurfaceTable.h)
 
 void SurfaceInfos_c::Init()
@@ -42,7 +42,7 @@ void SurfaceInfos_c::LoadAdhesiveLimits()
             continue;
 
         char surfacename[256];
-        sscanf(pLine, "%s", surfacename);
+        sscanf(pLine, "%255s", surfacename);
 
         while (*pLine != ' ' && *pLine != '\t')
             pLine++;
@@ -97,7 +97,8 @@ void SurfaceInfos_c::LoadSurfaceInfos()
 
         sscanf(
             pLine,
-            "%s %s %f %f %s %s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s",
+            "%63s %31s %f %f %31s %31s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d "
+            "%d %d %d %31s",
             surfaceName, adhesionGroup, &typeGrip, &wetMult, skidmarkType, frictionEffect, &isSoftLanding,
             &isSeeThrough, &isShootThrough, &isSand, &isWater, &isShallowWater, &isBeach, &isSteepSlope, &isGlass,
             &isStairs, &isSkateable, &isPavement, &roughness, &flammability, &createsSparks, &cantSprintOn,
@@ -198,8 +199,8 @@ void SurfaceInfos_c::LoadSurfaceAudioInfos()
         int32 isConcrete, isGrass, isSand, isGravel;
         int32 isWood, isWater, isMetal, isLongGrass, isTile;
 
-        sscanf(pLine, "%s %d %d %d %d %d %d %d %d %d", surfaceName, &isConcrete, &isGrass, &isSand, &isGravel, &isWood,
-               &isWater, &isMetal, &isLongGrass, &isTile);
+        sscanf(pLine, "%63s %d %d %d %d %d %d %d %d %d", surfaceName, &isConcrete, &isGrass, &isSand, &isGravel,
+               &isWood, &isWater, &isMetal, &isLongGrass, &isTile);
 
         uint32 surfaceId = GetSurfaceIdFromName(surfaceName);
 

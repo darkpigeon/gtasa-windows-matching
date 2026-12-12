@@ -152,7 +152,7 @@ public:
     CTrain *pLinkedToForward;  // 0x5d0
     CTrain *pLinkedToBackward;  // 0x5d4
     CDoor Door[MAX_DOORS];  // 0x5d8
-    // HierarchyIds.h's MAX_TRAIN_NODES, which this header doesn't include (gtasa-windows-matching#32)
+    // HierarchyIds.h's MAX_TRAIN_NODES, which this header doesn't include (#4452)
     RwFrame *m_aTrainNodes[17];  // 0x668
 
     static CVector aStationCoors[NUM_TRAIN_STATIONS];
@@ -209,7 +209,7 @@ public:
     static void FindNextStationPositionInDirection(bool bDir, float PosOnTrack, float *pResultPosOnTrack,
                                                    Int32 *pStation);
     void OpenTrainDoor(float timeRatio);
-    // not declared: libGTASA's GetNearestDoor (its train.h:171), which PC has nothing of (sa_modern#2746, mvt)
+    // not declared: libGTASA's GetNearestDoor (its train.h:171), which PC has nothing of (#2746, mvt)
     bool FindMaximumSpeedToStopAtStations(float *pMaxSpeed);
     Int32 FindNumCarriagesPulled();
     void FindPositionOnTrackFromCoors();

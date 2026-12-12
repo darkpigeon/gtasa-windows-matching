@@ -170,6 +170,10 @@ enum
 // unknown: Android has the literals
 #define CARBOMB_TIMED_FUSE 7000  // real name unknown
 #define CARBOMB_ONIGNITION_FUSE 1000  // real name unknown
+// what ProcessDelayedExplosion takes off DelayedExplosion a 40 ms frame (#4956): PC's (UInt32)(time step * 1000 / 60)
+// at its 25 fps (a time step of 2.0)
+#define DELAYED_EXPLOSION_FRAME_MS 40
+#define DELAYED_EXPLOSION_FRAME_COUNT 33
 
 // DoVehicleLights' nLightFlags: both sides' lights (left as well as right), lights whatever their damage, and no front
 // or no rear lights. Real names unknown: Android has the literals
@@ -206,7 +210,16 @@ enum
 // ms), and how long one sounds once set off (CPhysical's collisions, the car-jacking tasks). Real names unknown:
 // Android has the literals
 #define CAR_ALARM_FITTED 0xffff  // real name unknown
+// what the horn counter (m_cHorn) and the wait between honks count, and how often a cop car's fast siren may start
+// (ReduceHornCounter, PlayCarHorn, CCarAI::UpdateCarAI, #4956): PC's frame at its 25 fps
+#define HORN_COUNT_INTERVAL_MS 40
 #define CAR_ALARM_DURATION 15000  // real name unknown
+// a wheel off the ground or a propeller with the engine off, a time step (#4956): a wheel's spin up with the throttle
+// (0.1 a frame at PC's 25 fps, a frame being 2.0 of time step) and back (0.05 a frame); its slowing with none and a
+// boat propeller's (0.95 a frame, per time step its square root)
+#define WHEEL_AIR_SPIN_UP_PER_TIME_STEP 0.05f
+#define WHEEL_AIR_SPIN_BACK_PER_TIME_STEP 0.025f
+#define WHEEL_AIR_SPIN_SLOW_PER_TIME_STEP 0.9746794f
 
 // FlyingControl's yaw, pitch, roll and throttle when the pad's are to be read instead. Real name unknown: Android has
 // the literal
@@ -232,7 +245,7 @@ typedef struct
     float fJackedLower;
     float fStoppedUpper;
     float fStoppedLower;
-    float aScriptControl[4];  // gtasa-windows-matching#32: one a wheel, as Android has it
+    float aScriptControl[4];  // #4452: one a wheel, as Android has it
 } tHydraulicData;
 
 // Each run of member functions is in libGTASA's DWARF declaration order, the order of the original's copies of the
@@ -410,6 +423,8 @@ public:
     uint8 m_bLightOnFL : 1;
     uint8 m_bLightOnRR : 1;
     uint8 m_bLightOnRL : 1;
+    // the vehicle's own plate design (GTA_FIXES: CVehicle::CustomCarPlate_TextureCreate), in the padding before 0x588
+    uint8 m_nCustomPlateDesign;
 protected:
     RwTexture *pCustomPlateTexture;  // 0x588
     float fSteer;  // 0x58c
@@ -525,6 +540,7 @@ public:
                           int32 nNoOfContactWheels, float fDriveAcceleration, float fDriveDeceleration,
                           float fAdhesiveLimit, float fSideAdhesiveMult, char WheelNum, float *pWheelPitchIncrement,
                           tWheelState *pWheelState, eBikeWheelSpecial WheelSp, uint16 nWheelDamage);
+    void NoteBodyAgainstWall();  // GTA_FIXES only: the tyres' sideways share against a wall (#4956, Vehicle.cpp)
     void ProcessDelayedExplosion();
     void UpdateTractorLink(bool bApplyFullVelocityAtHookUp, bool bApplyDistToSpeed);
     void SetComponentRotation(RwFrame *pFrame, int32 nAxis, float fAngle, bool bSetRotate);
@@ -587,6 +603,7 @@ public:
     uint32 GetPlaneOrdnanceRateOfFire(eOrdnanceType iType);
     CVector GetPlaneOrdnancePosition(eOrdnanceType iType);
     bool8 CustomCarPlate_TextureCreate(class CVehicleModelInfo *pModelInfo);
+    RwTexture *GetCustomPlateTexture() { return pCustomPlateTexture; }
     bool IsPassenger(const CPed *pPed) const;
     bool CanPedLeanOut(CPed *pPed) const;
     bool IsPassenger(int iModelIndex) const;
@@ -699,7 +716,7 @@ public:
     void SetRopeHeightForHeli(float RopeHeight);
     int GetPlaneNumGuns();
     static void SetComponentAtomicAlpha(RpAtomic *pAtomic, int32 nAlpha);
-    // libGTASA's DWARF declares this (Vehicle.h:671); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Vehicle.h:671); no libGTASA unit defines it: a payment (#3499)
     static void HeliDustGenerate(CEntity *, float, float, int32);
     void ChangeLawEnforcerState(Bool8 NewState);
     Bool8 IsLawEnforcementVehicle() const;
@@ -725,14 +742,14 @@ public:
 
 // PC's: no test of the strap3 script, and the damage halved once the game is all done. libGTASA defines it inline in
 // Vehicle.cpp (line 2034). No unit calls it: the original has no copy of it, so Automobile.cpp and Vehicle.cpp write
-// the halving out as boat.cpp and Bike.cpp do (sa_modern#3901). Taking the body away moves LoadHandlingData (5bd830) and
+// the halving out as boat.cpp and Bike.cpp do (#3901). Taking the body away moves LoadHandlingData (5bd830) and
 // 5f8180 out of their count windows (4 and 9 bytes), so it stays until a backed change pays for it
 inline void CVehicle::ReduceVehicleDamage(float &fDamage)
 {
     if (GetStatus() != STATUS_PLAYER)
         return;
 
-    if (CStats::GetPercentageProgress() >= 100.0f)  // gtasa-windows-matching#32: the game finished, at 100 percent
+    if (CStats::GetPercentageProgress() >= 100.0f)  // #4452: the game finished, at 100 percent
         fDamage *= 0.5f;
 }
 

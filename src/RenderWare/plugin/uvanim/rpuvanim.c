@@ -1,8 +1,9 @@
 #include <string.h>
+#include <stddef.h>  /* offsetof */
 
 #include <rwcore.h>
 #include <rpworld.h>
-#include "RenderWare/tool/anim/rtanim.h"
+#include <rtanim.h>
 #include <rpmatfx.h>
 #include <rpuvanim.h>
 
@@ -572,8 +573,14 @@ RpMaterial *RpMaterialUVAnimApplyUpdate(RpMaterial *material)
                                 }
                                 else if (keyFrameApplyCB == RpUVAnimParamKeyFrameApply)
                                 {
-                                    RpUVAnimParamKeyFrameToMatrixMacro(&interpMatrix, nodeInterpFrame, &rpUVAnimPivot,
-                                                                       &rpUVAnimInvPivot);
+                                    /* the SDK's macro reads the interpolated frame as an RpUVAnimKeyFrame, whose data
+                                       is at the same offset only with 4-byte pointers: it is given the address that
+                                       puts its data on the interpolated frame's (#4719) */
+                                    RpUVAnimParamKeyFrameToMatrixMacro(
+                                        &interpMatrix,
+                                        (RwUInt8 *)nodeInterpFrame + offsetof(RpUVAnimInterpFrame, data) -
+                                            offsetof(RpUVAnimKeyFrame, data),
+                                        &rpUVAnimPivot, &rpUVAnimInvPivot);
                                 }
                                 else
                                     keyFrameApplyCB(&interpMatrix, nodeInterpFrame);

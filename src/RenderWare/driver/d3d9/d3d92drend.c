@@ -4,7 +4,7 @@
 #include <string.h>
 
 /* The numbers left in this file are the formats': the 2D vertex's declaration (a position of 4 floats, a colour,
-   the UVs, then the D3DDECL_END entry in declaration[3]) and a triangle's 3 vertices or indices (gtasa-windows-matching#32) */
+   the UVs, then the D3DDECL_END entry in declaration[3]) and a triangle's 3 vertices or indices (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d92drend.c#1 $";

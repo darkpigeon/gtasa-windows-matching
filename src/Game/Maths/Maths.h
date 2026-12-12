@@ -31,7 +31,7 @@
 class CMaths
 {
 public:
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2968).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2968).
     // public, where Android's is private, only so that sprite2d.cpp's and WaterLevel.cpp's own table
     // lookups can read it (see SinTabel below)
     static float ms_SinTable[SIN_TABLE_SIZE];
@@ -61,18 +61,18 @@ public:
     static float Clamp(float val, const float minval, const float maxval);
     static bool Eq(const float val1, const float val2, const float epsilon);
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2818).
     // the brackets round the product are invented (Android's is `return a * b;`). Each one leaves
     // CClouds::RenderSkyPolys (714650) one more scheduler node per inlined call, which puts its 82-node region edges
     // where the original's are; its other users compile the same either way.
     static float MultNorm(float a, float b) { return (a * b); }
     // Android's and libGTASA's NormalizeMultErr declaration is left out: no file defines it and PC has no copy
-    // (a count payment for LinkList.h, sa_modern#3750)
+    // (a count payment for LinkList.h, #3750)
 
     // a table lookup, with the angle (radians) turned into 256ths of a turn; the cosine is the sine a quarter turn on,
     // its product bracketed as libGTASA's columns have it (Maths.h:93). The one body, Android's: the kept copies
     // (4a1340/4a1360, fxEmitter.obj's) and fxEmitter.cpp's callers take radians. sprite2d.cpp and WaterLevel.cpp read
-    // the table themselves (sa_modern#2968), as the original has no copy of another inline doing it
+    // the table themselves (#2968), as the original has no copy of another inline doing it
     static float SinTabel(float Arg) { return ms_SinTable[(Int32)(Arg * SIN_TABLE_SIZE / TWOPI) & 0xff]; }
     static float CosTabel(float Arg) { return ms_SinTable[(Int32)((Arg * SIN_TABLE_SIZE / TWOPI) + SIN_TABLE_SIZE / 4) & 0xff]; }
 };
@@ -80,7 +80,7 @@ public:
 // Defined after the class, where the original's line table has their code: Sqrt's sqrtf at Maths.h:186, RecipSqrt's at
 // 191, Abs's fabsf at 210:9, Min's `<` and `return v1` at 215:9 and 216:3 (an if and an else, eight lines from 213),
 // Max's at 223:9 and 224:3, Clamp's at 235-238 and Eq's `-` and `<` at 246:18 and 246:26, the in-class ones being on
-// 48-69 (the symptom of 2026-11-14-0741 (docs/decompiling.md; listed in docs/symptoms/README.md)*)
+// 48-69 (docs/symptoms/2026-11-14-0741-cmaths-min-*)
 inline float CMaths::Sqrt(float f)
 {
     return sqrtf(f);

@@ -72,7 +72,7 @@ public:
     virtual bool MakeAbortable(CPed *pPed, const int iPriority, const CEvent *pEvent);  // vtable 6
     virtual bool ProcessPed(CPed *pPed);  // vtable 7
     void ProcessPlayerWeapon(CPlayerPed *pPlayerPed);
-    // libGTASA's DWARF declares this (TaskPlayer.h:64); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (TaskPlayer.h:64); no libGTASA unit defines it: a payment (#2103)
     static CTask *CreateTask();
     void PlayerControlZelda(CPlayerPed *pPlayerPed, const bool bMoveOnly);
 private:
@@ -200,7 +200,7 @@ public:
     virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_SWIM; }  // vtable 4
     virtual bool MakeAbortable(CPed *pPed, const int iPriority, const CEvent *pEvent);  // vtable 6
     virtual bool ProcessPed(CPed *pPed);  // vtable 7
-    // not declared: a GetStopTimer, which PC has nothing of (sa_modern#2746, mvt)
+    // not declared: a GetStopTimer, which PC has nothing of (#2746, mvt)
     void SetStopTimer(float fTime) { m_fStopTimer = fTime; }
     float AddToStopTimer(float fTime) { return m_fStopTimer += fTime; }
     void SetTargetPos(CVector &vecTarget) { m_vecTargetPos = vecTarget; }

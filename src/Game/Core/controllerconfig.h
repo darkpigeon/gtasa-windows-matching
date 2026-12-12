@@ -8,7 +8,7 @@
 #define DIRECTINPUT_VERSION 0x0800
 #endif
 #include <windows.h>
-#include <prerelease/dinput.h>
+#include <dinput.h>
 // windows.h defines these as macros, which would rename what CMemoryMgr and CMenuSystem declare
 #undef MoveMemory
 #undef InsertMenu

@@ -1,7 +1,7 @@
 #include "PtrList.h"
 #include "Pools.h"
 // not in Android's, but the original's file works out Camera.h's and handlingMgr.h's constants at startup (84e3e0-84e480,
-// sa_modern#383): their stores start at b745a4, before QuadTree.cpp's ms_pQuadTreeNodePool, and a file's plain globals come
+// #383): their stores start at b745a4, before QuadTree.cpp's ms_pQuadTreeNodePool, and a file's plain globals come
 // before its block in .bss, so the block isn't QuadTree.cpp's
 #include "Camera.h"
 #include "../Vehicles/handlingMgr.h"

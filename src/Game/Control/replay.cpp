@@ -70,7 +70,7 @@
 
 #include "../Network/NetMessages.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the anim blend deltas (100.0f, 1000.0f for an instant blend), the replay
+// The numbers left bare in this file (#4452): the anim blend deltas (100.0f, 1000.0f for an instant blend), the replay
 // text's CRGBA colour, the camera matrix's rows taken 4 floats apart (explained at the loops) and the debug sum of a
 // packet's bytes (explained at its FAKEMATCH); the unused arrays are sized as the original's bytes are
 
@@ -146,6 +146,11 @@ bool CReplay::bAllowLookAroundCam;
 // real name unknown: named from its use in CReplay::ProcessLookAroundCam (was unk_97fad4)
 float LookAroundCamHeading, LookAroundCamPitch, LookAroundCamDist;
 uint32 LookAroundCamCounter; // real name unknown: named from its use in CReplay::ProcessLookAroundCam (was unk_97fad0)
+// the time steps left before the look-around camera goes back (#4956): LookAroundCamCounter stays non-zero until then
+static float LookAroundCamTimeLeft;
+// whether ProcessLookAroundCam has taken this frame's mouse movement and time step (#4956): a playback frame that plays
+// more than one recorded frame (Update) runs it once for each, and only the first of them takes them
+static bool bLookAroundCamFrameTaken;
 // real name unknown: named from its use in CReplay::FinishPlayback (was unk_97facc)
 bool bLoadSceneAfterPlayback;  // TriggerPlayback asks FinishPlayback to load the scene at the three floats below
 // real name unknown: named from its use in CReplay::FinishPlayback (was unk_97fac8)
@@ -350,7 +355,8 @@ void StorePedUpdatePacket(CPed *pPed, uint8 Index)
     CPacketPedUpdate *pPacket = (CPacketPedUpdate *)&CReplay::Record.field_4[CReplay::Record.field_0];
     pPacket->m_nIndex = Index;
     pPacket->m_nType = REPLAY_PACKET_PED_UPDATE;
-    pPacket->m_nHeading = pPed->m_fCurrentHeading * REPLAY_ANGLE_PACK;
+    // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); a heading past pi wraps
+    pPacket->m_nHeading = ClFtol(pPed->m_fCurrentHeading * REPLAY_ANGLE_PACK);
     pPacket->m_Matrix.CompressFromFullMatrix(*pPed->m_pMat);
     pPacket->m_nMotionAnimGroup = pPed->m_motionAnimGroup;
     pPacket->m_nLighting = pPed->m_lightingFromCollision * REPLAY_LIGHTING_PACK;
@@ -375,18 +381,20 @@ void CPacketVehicleUpdate::Fill(CVehicle *pVehicle, uint8 Index)
 {
     field_1 = Index;
     field_4.CompressFromFullMatrix(*pVehicle->m_pMat);
-    field_2 = CMaths::Min(VEHICLE_HEALTH_FULL, pVehicle->m_nHealth) * REPLAY_VEHICLE_HEALTH_PACK;
-    field_3 = pVehicle->m_fGasPedal * REPLAY_GAS_PEDAL_PACK;
+    // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); a negative health or
+    // gas pedal wraps, and so do the speeds and angles below
+    field_2 = ClFtol(CMaths::Min(VEHICLE_HEALTH_FULL, pVehicle->m_nHealth) * REPLAY_VEHICLE_HEALTH_PACK);
+    field_3 = ClFtol(pVehicle->m_fGasPedal * REPLAY_GAS_PEDAL_PACK);
     if (pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR)
         field_1c = ((CAutomobile *)pVehicle)->Damage.m_Panels;
     else
         field_1c = 0;
-    field_20[0] = CLAMP(pVehicle->m_vecMoveSpeed.x, -REPLAY_MOVE_SPEED_MAX, REPLAY_MOVE_SPEED_MAX) *
-        REPLAY_MOVE_SPEED_PACK;
-    field_20[1] = CLAMP(pVehicle->m_vecMoveSpeed.y, -REPLAY_MOVE_SPEED_MAX, REPLAY_MOVE_SPEED_MAX) *
-        REPLAY_MOVE_SPEED_PACK;
-    field_20[2] = CLAMP(pVehicle->m_vecMoveSpeed.z, -REPLAY_MOVE_SPEED_MAX, REPLAY_MOVE_SPEED_MAX) *
-        REPLAY_MOVE_SPEED_PACK;
+    field_20[0] = ClFtol(CLAMP(pVehicle->m_vecMoveSpeed.x, -REPLAY_MOVE_SPEED_MAX, REPLAY_MOVE_SPEED_MAX) *
+        REPLAY_MOVE_SPEED_PACK);
+    field_20[1] = ClFtol(CLAMP(pVehicle->m_vecMoveSpeed.y, -REPLAY_MOVE_SPEED_MAX, REPLAY_MOVE_SPEED_MAX) *
+        REPLAY_MOVE_SPEED_PACK);
+    field_20[2] = ClFtol(CLAMP(pVehicle->m_vecMoveSpeed.z, -REPLAY_MOVE_SPEED_MAX, REPLAY_MOVE_SPEED_MAX) *
+        REPLAY_MOVE_SPEED_PACK);
     field_1a = pVehicle->m_nModelIndex;
     field_2d = pVehicle->m_colour1;
     field_2e = pVehicle->m_colour2;
@@ -396,16 +404,16 @@ void CPacketVehicleUpdate::Fill(CVehicle *pVehicle, uint8 Index)
     if (pVehicle == FindPlayerVehicle() && gbFirstPersonRunThisFrame)
         field_2f_1 = false;
     if (pVehicle->m_nModelIndex == MODEL_RHINO)
-        field_23 = ((CAutomobile *)pVehicle)->GunOrientation * REPLAY_ANGLE_PACK;
+        field_23 = ClFtol(((CAutomobile *)pVehicle)->GunOrientation * REPLAY_ANGLE_PACK);
     else
-        field_23 = pVehicle->m_fSteerAngle * REPLAY_STEER_PACK;
+        field_23 = ClFtol(pVehicle->m_fSteerAngle * REPLAY_STEER_PACK);
     if (pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR)
     {
         CAutomobile *pCar = (CAutomobile *)pVehicle;
         for (int32 i = 0; i < MAX_WHEELS; i++)
         {
             field_24[i] = pCar->m_aWheelRatios[i] * REPLAY_WHEEL_RATIO_PACK;
-            field_28[i] = pCar->m_aWheelPitchAngles[i] * REPLAY_ANGLE_PACK;
+            field_28[i] = ClFtol(pCar->m_aWheelPitchAngles[i] * REPLAY_ANGLE_PACK);
         }
         field_18[0] = pCar->Door[FRONT_LEFT_DOOR].m_fAngle * REPLAY_DOOR_ANGLE_PACK;
         field_18[1] = pCar->Door[FRONT_RIGHT_DOOR].m_fAngle * REPLAY_DOOR_ANGLE_PACK;
@@ -604,7 +612,7 @@ void CReplay::Display()
     nReplayDisplayFrameCounter = (nReplayDisplayFrameCounter + 1) & 0xffff;
     if (nReplayDisplayFrameCounter & REPLAY_TEXT_FLASH_BIT)
     {
-        CFont::SetScale(REPLAY_TEXT_SCALE * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)),
+        CFont::SetScale(REPLAY_TEXT_SCALE * HUD_MULT_X,
                         REPLAY_TEXT_SCALE * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)));
         CFont::SetOrientation(FO_LEFT);
         CFont::SetBackground(false, false);
@@ -620,13 +628,22 @@ void CReplay::Display()
 
 void CReplay::SaveReplayToHD()
 {
-    CFileMgr::SetDirMyDocuments();
+    // (fix) nothing written when the user's folder isn't there: PC wrote replay.rep into the current folder, the game's
+    // (CFileMgr::SetDirMyDocuments)
+    if (!CFileMgr::SetDirMyDocuments())
+    {
+        CFileMgr::SetDir("");
+        return;
+    }
     s_native fid = CFileMgr::OpenFileForWriting("replay.rep");
-    if (fid >= 0)
+    // A fix of PC's own (#4427): PC tested `fid >= 0`, but a file that can't be opened is 0 (fopen's NULL), so a
+    // replay.rep that couldn't be written (a read-only file or user folder, a folder of that name) went on to write
+    // through no file and crashed the game. As CFileMgr's other callers test it
+    if (fid > 0)
     {
         // the original's literal is 9 to 12 bytes: its .rdata has 4 zeros after "GtaSA29" that nothing points at and no
         // other item of replay.obj accounts for (859c5c, before "replay.rep"), and both users push the one address
-        // (LINK 7.0 packs the strings, sa_modern#3736). Which of the four lengths isn't known: the bytes are the same
+        // (LINK 7.0 packs the strings, #3736). Which of the four lengths isn't known: the bytes are the same
         CFileMgr::Write(fid, "GtaSA29\0", REPLAY_FILE_HEADER_SIZE);
 
         int32 i;
@@ -786,7 +803,7 @@ void CPacketTrainUpdate::Extract(CVehicle *pVehicle, float Interpolation)
 // read at 45ced0, a 5-byte push 0 at 45cefd, a near jmp at 45cf8f). With the flag set after SetStatus, the ped flags'
 // or takes ecx as the original's does. Kept above CreatePlayerPed, which only matches with this compiled above it.
 // Not dual (solo32, 2026-11-14): Steam's 461500 tests the pool index's sign (`test eax, eax; js`) before GetSlot's
-// flag read, a test 1.0 has nowhere, so Steam's pool getter isn't 1.0's (the symptom of 2026-11-14-0645 (docs/symptoms/README.md) ).
+// flag read, a test 1.0 has nowhere, so Steam's pool getter isn't 1.0's (docs/symptoms/2026-11-14-0645).
 CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer, CPacketPlayerClothes *pClothes)
 {
     CPed *pPed = CPools::GetPedPool().GetSlot(m_PedPoolConversion[pPacket->field_1]);
@@ -805,6 +822,16 @@ CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer, CPacke
                 pPed = new (PedIndex << POOL_INDEX_SHIFT) CPlayerPed(0, true);
                 RestorePlayerClothes(pPed->GetPlayerData()->m_pClothes, pClothes);
                 CClothes::RebuildPlayer((CPlayerPed *)pPed, true);
+                // Fix from SilentPatch (MIT, by Silent): a replay of CJ with another body type crashed. The replay's
+                // CJ moves with the motion group it recorded (fat, muscular or normal), but RebuildPlayer streams in
+                // only the one that today's fat and muscle stats ask for, so the recorded group's animations may not
+                // be loaded. Both body types' animation blocks are loaded here; rebuilding the player after the replay
+                // (FinishPlayback) lets the one he doesn't use go again
+                CStreaming::RequestAnimations(CAnimManager::GetAnimationBlockIndex("fat"),
+                                              STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+                CStreaming::RequestAnimations(CAnimManager::GetAnimationBlockIndex("muscular"),
+                                              STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+                CStreaming::LoadAllRequestedModels(true);
             }
             else
             {
@@ -840,7 +867,7 @@ CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer, CPacke
 // matches; Right in a block round the switch only, in the switch body (case 2 without braces) or in case 2's block
 // beside a block-local copy of pMatrix (propagated away) is the same 5 bytes off. ProcessLookAroundCam's CamPos fits
 // it: declared in pMatrix's block, its loads wait for the stores. pMatrix is used after the switch, so with this
-// switch Right can't go into case 2's block. (fmb, 2026-11-20) Was FAKEMATCH sa_modern#2895, now a note: this is PC-only code
+// switch Right can't go into case 2's block. (fmb, 2026-11-20) Was FAKEMATCH #2895, now a note: this is PC-only code
 // with no row or DWARF anywhere, the declaration at the top is plain C, and every other placement measured differs,
 // so it's taken as PC's own source.
 void SetUpReplayCamera() // real name unknown: named from what it does (PC only) (was sub_45d060)
@@ -963,7 +990,7 @@ void CReplay::MarkEverythingAsNew()
 // Equivalent: the only difference is the padding before the loop, three nops where cl has lea ecx, [ecx] (45d4bd). The
 // function is moved in the cracked exe, so those are rewritten bytes (docs/decompiling.md, moved functions).
 // Not dual (solo32, 2026-11-14): in Steam's 461a70 the inlined FindSizeOfPacket has 0x5c where 1.0 has 0x58, and its
-// blocks in another order, so Steam's FindSizeOfPacket isn't 1.0's (the symptom of 2026-11-14-0645 (docs/symptoms/README.md) ).
+// blocks in another order, so Steam's FindSizeOfPacket isn't 1.0's (docs/symptoms/2026-11-14-0645).
 void CReplay::StreamAllNecessaryCarsAndPeds()
 {
     for (int32 i = 0; i < REPLAY_NUM_BUFFERS; i++)
@@ -984,6 +1011,15 @@ void CReplay::StreamAllNecessaryCarsAndPeds()
                     break;
                 case REPLAY_PACKET_NEW_PED:
                     CStreaming::RequestModel(((CPacketNewPed *)&pBuffer[Offset])->field_2, 0);
+                    break;
+                // (fix, #4427) PC requested only the three packets above, so a replay loaded from replay.rep showed its
+                // BMXs, helis, planes and trains only once playback had asked for their models and they had streamed
+                // in, a second or two late (PlayBackThisFrameInterpolation skips a packet whose model isn't loaded)
+                case REPLAY_PACKET_BMX:
+                case REPLAY_PACKET_HELI:
+                case REPLAY_PACKET_PLANE:
+                case REPLAY_PACKET_TRAIN:
+                    CStreaming::RequestModel(((CPacketVehicleUpdate *)&pBuffer[Offset])->field_1a, 0);
                     break;
                 }
                 Offset += FindSizeOfPacket(pBuffer[Offset]);
@@ -1096,7 +1132,7 @@ void CReplay::FindFirstFocusCoordinate(CVector *pCoors)
 // Dir * 0.25f` (66, the frame), Dir at the top with `Dir *= 0.25f` (37), Up at its first use (59), Dir initialised
 // in its declaration (115).
 // Matched (asm13, 2026-11-16) with asm11's second reading, `Dir *= 0.25f; CamPos += Dir;`, and Forward, Up and Right
-// declared at the top of the block (FAKEMATCH gtasa-windows-matching#8, with asm8's dead CamPos read). Dir's 9 references put its slot
+// declared at the top of the block (FAKEMATCH #2748, with asm8's dead CamPos read). Dir's 9 references put its slot
 // ahead of Forward's and Right's, and the first block's FindPlayerCoors temporary ($T88036 in that log) then fell into
 // Right's slot, the newest it could share; Forward and Right are address-taken, so declared at the top they're live
 // from the start of that block, turn the temporary down, and it joins Offset's and Dir's slot as in the original.
@@ -1125,12 +1161,12 @@ void CReplay::FindFirstFocusCoordinate(CVector *pCoors)
 // past the test (`retarget known`) and Min's 15.0 store is dead under Max's. The 15.0 arm then ends in its own `jmp`
 // to the join, with Max's test between it and the join, so the late layout pass (10761e35) pulls the test and the
 // join up behind Min's other arm's `jmp`, and the 15.0 arm goes down behind the ternary's `jmp`
-// (the symptom of 2026-11-15-0711 (docs/decompiling.md; listed in docs/symptoms/README.md)*). Every one-if form keeps the 15.0 arm right before
+// (docs/symptoms/2026-11-15-0711-the-late-layout-pass-pulls-*). Every one-if form keeps the 15.0 arm right before
 // the join. The notes below are from before this change; the clamp forms they list are superseded.
 // (shape, 2026-11-15) The 15.0 arm in block terms (dump.py's `regs` dump with the logging compiler): ours is
 // [the `< 15.0` test jp L85749][the `> 3.0` test je L85751][`fstp st(0); fld 3.0` jmp L85751][L85749: `fld 15.0`]
 // [L85751: the join, `LookAroundCamDist = f` with the next statement's GetPosition() ternary], which is reverse postorder
-// (sa_modern#2564: the jcc's target arm is walked first, so it lands right before the join and falls into it). The layout
+// (#2564: the jcc's target arm is walked first, so it lands right before the join and falls into it). The layout
 // pass then pulls only the ternary's own block. The original's order is what `pull L85751 after` the 3.0 arm's jmp
 // gives (the join up to the ternary's `jmp` moves up, the 15.0 arm goes down behind that jmp and jumps back), and
 // the pass pulls a block only when nothing falls into it, so in the original the 15.0 arm didn't fall into the
@@ -1190,13 +1226,19 @@ void CReplay::ProcessLookAroundCam()
 {
     if (bAllowLookAroundCam)
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH gtasa-windows-matching#8).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2748).
         // declared here for the frame, as address-taken locals are live from their block's start
         CVector Forward;
         CVector Up;
         CVector Right;
         float MouseX = CPad::GetPad(0)->GetAmountMouseMoved().x * REPLAY_LOOK_AROUND_MOUSE_SCALE;
         float MouseY = CPad::GetPad(0)->GetAmountMouseMoved().y * REPLAY_LOOK_AROUND_MOUSE_SCALE;
+        // the frame's mouse movement turns the camera once, however many recorded frames the frame plays (#4956)
+        if (bLookAroundCamFrameTaken)
+        {
+            MouseX = 0.0f;
+            MouseY = 0.0f;
+        }
         if (ABS(MouseX) > REPLAY_LOOK_AROUND_MOUSE_THRESHOLD || ABS(MouseY) > REPLAY_LOOK_AROUND_MOUSE_THRESHOLD)
         {
             if (LookAroundCamCounter == 0)
@@ -1208,13 +1250,22 @@ void CReplay::ProcessLookAroundCam()
                                            TheCamera.GetPosition().y - FindPlayerCoors().y);
             }
             LookAroundCamCounter = REPLAY_LOOK_AROUND_FRAMES;
+            LookAroundCamTimeLeft = REPLAY_LOOK_AROUND_FRAMES * REPLAY_LOOK_AROUND_FRAME_TIME_STEP;
         }
         if (bLookAroundCamDisabled)
             LookAroundCamCounter = 0;
         else if (LookAroundCamCounter)
         {
             LookAroundCamHeading += MouseX;
-            LookAroundCamCounter--;
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC keeps the
+            // look-around camera for 60 frames after the mouse stops, 2.4 s at 25 fps but 0.42 s at 140 and 0.2 s at
+            // 300, where it snaps back between two movements of the mouse. Here the 60 are frames of PC's 25 fps,
+            // counted in time steps (the game clock in a replay is the recording's, the time step the real frame's),
+            // so it stays 2.4 s at every rate; at 25 fps nothing changes
+            if (!bLookAroundCamFrameTaken)
+                LookAroundCamTimeLeft -= CTimer::GetTimeStep();
+            if (LookAroundCamTimeLeft <= 0.0f)
+                LookAroundCamCounter = 0;
             if (CPad::GetPad(0)->GetLeftMouseButtonOn() && CPad::GetPad(0)->GetRightMouseButtonOn())
             {
                 LookAroundCamDist += MouseY * REPLAY_LOOK_AROUND_ZOOM_SCALE;
@@ -1239,7 +1290,7 @@ void CReplay::ProcessLookAroundCam()
             CVector Offset((CMaths::Sin(LookAroundCamHeading) * CosPitch) * LookAroundCamDist, (CMaths::Cos(LookAroundCamHeading) * CosPitch) * LookAroundCamDist,
                            CMaths::Sin(LookAroundCamPitch) * LookAroundCamDist);
             CVector CamPos = Offset;
-            // FAKEMATCH (gtasa-windows-matching#8): asm8's dead read, which orders the target's sums below; not backed
+            // FAKEMATCH (#2748): asm8's dead read, which orders the target's sums below; not backed
             bool bDebug = false;
             if (bDebug)
             {
@@ -1255,7 +1306,7 @@ void CReplay::ProcessLookAroundCam()
                 CVector Dir;
                 Dir = CVector(PlaybackCamTargetX, PlaybackCamTargetY, PlaybackCamTargetZ) - CamPos;
                 Dir.Normalise();
-                Dir *= REPLAY_WALL_STEP; // the product's z in Dir.z, with the declarations above (was FAKEMATCH gtasa-windows-matching#8)
+                Dir *= REPLAY_WALL_STEP; // the product's z in Dir.z, with the declarations above (was FAKEMATCH #2748)
                 CamPos += Dir;
             }
             Forward = CVector(PlaybackCamTargetX, PlaybackCamTargetY, PlaybackCamTargetZ) - CamPos;
@@ -1287,6 +1338,7 @@ void CReplay::ProcessLookAroundCam()
             RwFrameOrthoNormalize(pFrame);
         }
     }
+    bLookAroundCamFrameTaken = true;
     RwCameraSetNearClipPlane(Scene.camera, REPLAY_NEAR_CLIP_PLANE);
     if (LookAroundCamCounter)
     {
@@ -1325,7 +1377,7 @@ bool CReplay::IsThisPedUsedInRecording(int32 Index)
 // and pPacket in esi, and Index ahead of the switch's value). Each vehicle packet type has its own case with its own
 // test, as FindSizeOfPacket has a return for each type: registers are allocated before cross-jumping, so the six
 // copies count six times for the buffer, Offset and Index and not at all for pPacket, and cross-jumping then leaves
-// the one copy the listing shows (the symptom of 2026-11-13-1204 (docs/decompiling.md; listed in docs/symptoms/README.md)*). The bytes decide the count:
+// the one copy the listing shows (docs/symptoms/2026-11-13-1204-a-register-priority-*). The bytes decide the count:
 // one body under six labels leaves the registers permuted (29 bytes), as do 1+5 and 2+4 (23), and three, four or
 // five bodies, grouped any way tried, are 155 bytes off. The cases' order changes nothing. Case 4 reads through pPacket;
 // through pBuffer[Offset] it's 90 bytes off.
@@ -1399,7 +1451,7 @@ void CReplay::StorePlayerInfoVariables()
 
 // real name unknown: named from what it does (PC only) (was sub_45c750)
 // The textures through GetTextureKeyArray, as RestorePlayerClothes writes them: the original's copy of
-// CPedClothesDesc::GetTexture (474590) is among script12.cpp's, so this file didn't use it (sa_modern#3751)
+// CPedClothesDesc::GetTexture (474590) is among script12.cpp's, so this file didn't use it (#3751)
 void StorePlayerClothes(CPedClothesDesc *pClothes, CPacketPlayerClothes *pPacket)
 {
     pPacket->field_0 = REPLAY_PACKET_PLAYER_CLOTHES;
@@ -1527,7 +1579,7 @@ void CReplay::RecordThisFrame()
     CPedPool &PedPool = CPools::GetPedPool();
     uint32 MemoryNeeded = REPLAY_FRAME_BASE_SIZE;
     int32 i;
-    // Accepted as the original's: class P1, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#1803). PC-only code: Android's
+    // Accepted as the original's: class P1, maintainer 2026-11-20 on #3296 (was FAKEMATCH #1803). PC-only code: Android's
     // replay.cpp and libGTASA's DWARF have no RecordThisFrame, so there's no text, row or DWARF for it. Any two of the
     // three size loops as whiles keep FillBmx and FillBike out of line in the second vehicle loop, as the original has
     // them (weighted 93 against inlT 74); with three fors they weigh 52 and inline. Which two loops is open (T)
@@ -1599,7 +1651,7 @@ void CReplay::RecordThisFrame()
 
     CPacketCamera *pCamera = (CPacketCamera *)&Record.field_4[Record.field_0];
     pCamera->m_nType = REPLAY_PACKET_CAMERA;
-    pCamera->m_Matrix.CopyOnlyMatrix(TheCamera.m_cameraMatrix);
+    CopyToMatrixSerialize(&pCamera->m_Matrix, TheCamera.m_cameraMatrix);  // PC's 32-bit CMatrix (replay.h)
     pCamera->m_vecPlayerCoors.x = FindPlayerCoors().x;
     pCamera->m_vecPlayerCoors.y = FindPlayerCoors().y;
     pCamera->m_vecPlayerCoors.z = FindPlayerCoors().z;
@@ -1767,6 +1819,47 @@ void CReplay::EmptyReplayBuffer()
     }
 }
 
+// The playback's own clock (#4956, CReplay::Update): whether it has started, the game time it has played up to, and the
+// recorded time of the frame on show
+static bool bPlaybackClockStarted;
+static uint32 PlaybackClockTime;
+static uint32 PlaybackShownTime;
+
+// Whether the buffers hold a frame of the player that CreatePlayerPed can make him from (#4427, TriggerPlayback): in
+// the order a playback reads them, the first new ped packet is the player's, and an update of that ped comes after
+// it. Our name
+static bool HasPlayerFrame()
+{
+    int32 Recording;
+    for (Recording = 0; Recording < REPLAY_NUM_BUFFERS; Recording++)
+    {
+        if (aBufferStates[Recording] == REPLAY_BUFFER_RECORDING)
+            break;
+    }
+    int32 PlayerIndex = -1;
+    for (int32 i = 1; i <= REPLAY_NUM_BUFFERS; i++)
+    {
+        int32 Slot = (Recording + i) % REPLAY_NUM_BUFFERS;
+        if (!aBufferStates[Slot])
+            continue;
+        uint8 *pBuffer = CReplay::Buffers[Slot];
+        for (uint32 Offset = 0; pBuffer[Offset] != REPLAY_PACKET_END;
+             Offset += CReplay::FindSizeOfPacket(pBuffer[Offset]))
+        {
+            if (pBuffer[Offset] == REPLAY_PACKET_NEW_PED && PlayerIndex < 0)
+            {
+                CPacketNewPed *pPacket = (CPacketNewPed *)&pBuffer[Offset];
+                if (pPacket->field_4 != PEDTYPE_PLAYER1)
+                    return false;
+                PlayerIndex = pPacket->field_1;
+            }
+            else if (pBuffer[Offset] == REPLAY_PACKET_PED_UPDATE && PlayerIndex >= 0 &&
+                     ((CPacketPedUpdate *)&pBuffer[Offset])->m_nIndex == PlayerIndex)
+                return true;
+        }
+    }
+    return false;
+}
 
 // TriggerPlayback, FinishPlayback and InitialisePoolConversionTables are defined ahead of functions they call
 // (StoreStuffInMem, RestoreStuffFromMem and the two conversion tables), and StoreStuffInMem calls the held
@@ -1775,15 +1868,25 @@ void CReplay::EmptyReplayBuffer()
 // and 4601cd) where cl uses 3a, and a 6-byte jne at 460259 where cl's short one fits. The function is moved in the
 // cracked exe, so these are rewritten bytes.
 // Not dual (solo32, 2026-11-14): Steam's 464970 calls 75a5f0 straight after EndSnapShot's counterpart (74e180), a call
-// 1.0 doesn't have; the rest is VC10's instruction for instruction (the symptom of 2026-11-12-1223 (docs/symptoms/README.md) ).
+// 1.0 doesn't have; the rest is VC10's instruction for instruction (docs/symptoms/2026-11-12-1223).
 void CReplay::TriggerPlayback(uint8 CamMode, float CamX, float CamY, float CamZ, bool bDontLoadScene)
 {
     if (Mode != REPLAY_MODE_RECORD)
+        return;
+    // A fix of PC's own (#4427). PC started a playback whatever the buffers held, and CreatePlayerPed, finding no frame
+    // of the player, left CWorld::Players[0].pPed NULL: CCamera::Restore crashed on it a few lines on. replay.rep's
+    // buffers hold no such frame when they are each only an end packet (a file of zeros, or one F2 saved from emptied
+    // buffers), which PlayReplayFromHD's walk takes as whole, so F3 crashed the game every time; and the buffers in
+    // memory hold none for up to REPLAY_RECORD_INTERVAL ms after CReplay::Init empties them in play (the script's
+    // BUILD_PLAYER_MODEL), until Update records the next frame, which F1 or F2 can fall in above 38 fps. The playback
+    // doesn't start, and the replay records on, as when F1 is pressed with replays off
+    if (!HasPlayerFrame())
         return;
 
     EndSnapShot();
     PlaybackCamMode = CamMode;
     Mode = REPLAY_MODE_PLAYBACK;
+    bPlaybackClockStarted = false;  // Update's playback clock (#4956) starts at the first recorded frame
     PlaybackCamX = CamX;
     PlaybackCamY = CamY;
     PlaybackCamZ = CamZ;
@@ -1853,6 +1956,12 @@ void CReplay::FinishPlayback()
     if (Mode == REPLAY_MODE_PLAYBACK)
     {
         RestoreStuffFromMem();
+        // Fix from SilentPatch (MIT, by Silent): a cutscene after a replay of CJ in other clothes crashed. The replay's
+        // CJ is rebuilt (DealWithNewPedPacket) into the player model that every player ped shares, with the replay's
+        // clothes and body, and gOldClothesState records that build; RestoreStuffFromMem gives the real CJ back
+        // without rebuilding it, so the model and the record no longer match his clothes. He's rebuilt here from his
+        // own clothes and today's stats, which also lets the motion group animations he doesn't use go
+        CClothes::RebuildPlayer(FindPlayerPed(), false);
         Mode = REPLAY_MODE_RECORD;
         if (bLoadSceneAfterPlayback)
         {
@@ -1959,7 +2068,10 @@ void CReplay::RestoreStuffFromMem()
     }
 
     memcpy(&TheCamera, pStoredCam, sizeof(CCamera));
-    delete pStoredCam;
+    // A fix of PC's own (#4427): PC freed the copy with a plain delete, but StoreStuffInMem allocates it as an array
+    // (new uint8[]), which only delete[] may free (undefined behaviour; AddressSanitizer stops on it at the end of
+    // every replay)
+    delete[] pStoredCam;
     pStoredCam = NULL;
     RestorePlayerInfoVariables();
 
@@ -2051,6 +2163,23 @@ bool CReplay::FastForwardToTime(uint32 Time)
     return true;
 }
 
+// Whether a buffer read from replay.rep is one the replay can walk: packet by packet, with FindSizeOfPacket's sizes,
+// to its end packet, within the buffer (#4427, PlayReplayFromHD)
+static bool IsReplayBufferWhole(uint8 *pBuffer)
+{
+    uint32 Offset = 0;
+    while (Offset < REPLAY_BUFFER_SIZE)
+    {
+        if (pBuffer[Offset] == REPLAY_PACKET_END)
+            return true;
+        uint32 Size = CReplay::FindSizeOfPacket(pBuffer[Offset]);
+        if (Size == 0)
+            return false;  // not a packet type
+        Offset += Size;
+    }
+    return false;
+}
+
 void PlayReplayFromHD()
 {
     CFileMgr::SetDirMyDocuments();
@@ -2065,14 +2194,40 @@ void PlayReplayFromHD()
             return;
         }
 
+        // A fix of PC's own (#4427). PC read buffers for as long as the file had bytes, with no limit, and took the
+        // last one read, whole or not, as the one being recorded. A replay.rep cut short after its header (a full
+        // disk, a crash while it was written) set the state before aBufferStates, and TriggerPlayback then looked for a
+        // buffer in use for ever: the game hung. A file of more than REPLAY_NUM_BUFFERS buffers was read on past Buffers'
+        // end, over the replay's other globals. A buffer cut short kept the bytes of the replay recorded before after
+        // its end, and a byte there that isn't a packet type (FindSizeOfPacket's 0) held every walk of the buffers on
+        // it for ever. Here at most REPLAY_NUM_BUFFERS buffers are read, each whole and walkable to its end packet; the
+        // replay plays those read before the first that isn't, and a file with none plays nothing. A replay.rep that
+        // PC's SaveReplayToHD wrote whole reads as before
         int32 i = 0;
-        while (CFileMgr::Read(fid, (char *)CReplay::Buffers[i], REPLAY_BUFFER_SIZE))
+        while (i < REPLAY_NUM_BUFFERS &&
+               CFileMgr::Read(fid, (char *)CReplay::Buffers[i], REPLAY_BUFFER_SIZE) == REPLAY_BUFFER_SIZE &&
+               IsReplayBufferWhole(CReplay::Buffers[i]))
             aBufferStates[i++] = REPLAY_BUFFER_FULL;
+        if (i == 0)
+        {
+            // nothing to play: the buffers the file was read into start the recording again
+            CFileMgr::CloseFile(fid);
+            CFileMgr::SetDir("");
+            CReplay::EmptyReplayBuffer();
+            return;
+        }
         aBufferStates[i - 1] = REPLAY_BUFFER_RECORDING;
         for (; i < REPLAY_NUM_BUFFERS; i++)
             aBufferStates[i] = REPLAY_BUFFER_UNUSED;
         CFileMgr::CloseFile(fid);
         CFileMgr::SetDir("");
+        // (fix, #4427) whole buffers with no frame of the player play nothing either (TriggerPlayback wouldn't start),
+        // and start the recording again as above
+        if (!HasPlayerFrame())
+        {
+            CReplay::EmptyReplayBuffer();
+            return;
+        }
         CReplay::TriggerPlayback(REPLAY_CAM_MODE_RECORDED, 0.0f, 0.0f, 0.0f, false);
         CReplay::bPlayingBackFromFile = true;
         CReplay::bAllowLookAroundCam = true;
@@ -2118,7 +2273,42 @@ void CReplay::Update()
         }
         break;
     case REPLAY_MODE_PLAYBACK:
-        PlayBackThisFrame();
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC plays one recorded
+        // frame a frame. It records a frame when more than 26 ms have gone since the last, and plays back at 30 fps at
+        // most (the frame limit osw.cpp keeps for a playback), so a replay recorded above 30 fps with the limiter off
+        // played slow: 0.86x when recorded at 140 fps (a frame every 28.6 ms), 0.9x at 300 and 0.81x uncapped (27 ms).
+        // Here the playback keeps a clock of its own, started at the first recorded frame's time and run on by each
+        // frame's time, and plays every recorded frame that clock has passed: none in a frame shorter than the
+        // recording's, more than one in a longer. Where the playback's frames are the recording's (25 fps) nothing
+        // changes
+        bLookAroundCamFrameTaken = false;  // a new frame's mouse movement and time step
+        if (!bPlaybackClockStarted)
+        {
+            bPlaybackClockStarted = true;
+            PlayBackThisFrame();
+            PlaybackClockTime = PlaybackShownTime = CTimer::GetTimeInMilliseconds();
+        }
+        else
+        {
+            // the frame's time: the clock ran on from the time the frame on show set it to
+            PlaybackClockTime += CTimer::GetTimeInMilliseconds() - CTimer::GetPreviousTimeInMilliseconds();
+            // (fpsAud4) a recorded frame plays once the clock is more than half a recording step
+            // (REPLAY_RECORD_INTERVAL / 2) past the one on show, not as soon as it is past it at all. A replay plays
+            // its recorded frames one a frame where the frames are the recording's (PC's 25 or 30 fps both times),
+            // and with no margin a frame that came a millisecond early or late (the frame limiter's own spread)
+            // played none and the next two: at 30 fps with frames 1 ms off their 33.3 ms, one frame in three held or
+            // skipped one, where PC plays one a frame. The playback's speed against the recording's is unchanged
+            // (wrapA, #4427) as the clocks' signed difference: a plain compare held the playback on one frame, or
+            // played them all at once, when a replay recorded across the game clock's wrap past 2^32 ms crossed it
+            if (CTimer::GetTimeDifference(PlaybackClockTime, PlaybackShownTime + REPLAY_RECORD_INTERVAL / 2) <= 0)
+                ProcessLookAroundCam();  // no new recorded frame: the look-around camera as PlayBackThisFrame runs it
+            while (Mode == REPLAY_MODE_PLAYBACK &&
+                   CTimer::GetTimeDifference(PlaybackClockTime, PlaybackShownTime + REPLAY_RECORD_INTERVAL / 2) > 0)
+            {
+                PlayBackThisFrame();
+                PlaybackShownTime = CTimer::GetTimeInMilliseconds();
+            }
+        }
         break;
     }
 
@@ -2151,7 +2341,7 @@ void CReplay::Update()
 // Reversed from the asm (Android's replay.cpp is empty), with every case in the original's order and the same calls.
 // The placement news take the pool handle from a variable, as DealWithNewPedPacket's PedRef does: the front end saves a
 // placement argument for the unwind funclet only when it's a variable or has a call in it, and works a plain expression
-// out again inside the funclet (docs/decompiling.md (symptom 2026-11-15-2035, listed in docs/symptoms/README.md)). The camera's
+// out again inside the funclet (docs/symptoms/2026-11-15-2035-eh-state-numbers-stores-and-funclet-order.md). The camera's
 // RwMatrix stores through `RwFrameGetMatrix(pFrame)` each time fold every offset into [frame + k] as the original does,
 // where a `RwMatrix *` local is worked out with `add eax, 10h`. cl 13 can't inline ScaleAll in case 5 by its own
 // scores: with the inliner's loop term (s45, inl_score_site 10771671) it weighs 111 there against inlT 74, and its other
@@ -2160,7 +2350,7 @@ void CReplay::Update()
 // g45) is in docs/journal.
 // The packet's type is read once into Type, in the loop test, and the switch is on it (cfb, 2026-11-25; it was read
 // three times, which was tagged).
-// FAKEMATCH (gtasa-windows-matching#9): three invented parts, each a measurement more than a form (no row backs any of this PC-only code):
+// FAKEMATCH (#2781): three invented parts, each a measurement more than a form (no row backs any of this PC-only code):
 // - the loop test's self-comparison `pAddress == pAddress`: a `while` whose body ends in a switch is always rotated,
 //   and rotation copies only the header block, here the self-comparison, which global optimisation then removes, so
 //   the 8 test stays the one test at the top as in the original (t45f). Why nothing readable does it (cfb): the folded
@@ -2390,7 +2580,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress, f
             break;
         case REPLAY_PACKET_CAMERA:
         {
-            // FAKEMATCH (gtasa-windows-matching#9): a probe, a dead block folded away with no code. Its terms open more pools of early
+            // FAKEMATCH (#2781): a probe, a dead block folded away with no code. Its terms open more pools of early
             // temporaries, so every late temporary is 160 higher (the GetSlot flag pointer -> tv1621, 1 - Interpolation
             // -> tv2058), and its local and the GetSlot call's inlined body (numbered after case 2's GetSlot opens the
             // locals' third pool, where the probe's terms come before it) keep the $Ts the original's: the second pool
@@ -2410,7 +2600,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress, f
             // CMatrix::ScaleAll's loop written out, rows 0 to 12 inclusive as the original's `cmp eax, 0Ch; jle`
             // (`i < 16` gives `cmp eax, 10h; jl`); cl 13 can't inline ScaleAll here by its own scores (see above), and
             // the original has no copy of a helper with this body, so the loops were written here.
-            // FAKEMATCH (gtasa-windows-matching#9): the camera matrix's rows scaled through CVector's operator*= (an inline whose copy
+            // FAKEMATCH (#2781): the camera matrix's rows scaled through CVector's operator*= (an inline whose copy
             // the unit has anyway): its body is numbered with the inlined calls, after case 2's GetSlot, as a forced
             // helper's was, where the same loop written out element by element is numbered ahead of it and puts the
             // second $T pool at 1184 for any probe; it also gives the original's walking pointer. NewMatrix's loop
@@ -2422,7 +2612,8 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress, f
                 *(CVector *)&(&TheCamera.m_cameraMatrix.xx)[i] *= OldScale;
                 i += 4;
             }
-            CMatrix NewMatrix(((CPacketCamera *)pPacket)->m_Matrix);
+            CMatrix NewMatrix;
+            CopyFromMatrixSerialize(&NewMatrix, ((CPacketCamera *)pPacket)->m_Matrix);  // PC's 32-bit CMatrix (replay.h)
             i = 0;
             while (i <= 12)
             {

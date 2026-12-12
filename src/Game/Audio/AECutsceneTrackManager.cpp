@@ -16,7 +16,7 @@ enum eCutsceneStreams
     CUTSCENE_STREAM,
 };
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the 14 beat tracks a cutscene picks by number,
+// The numbers left bare in this file (#4452), Android's literals too: the 14 beat tracks a cutscene picks by number,
 // and the cutscene track's volume of -3 dB
 
 // PC's fifth entry is AUDIO_TRACK_BEATS_FPRESIDENT (177), where Android's is AUDIO_TRACK_BEATS_GTHANG (178)
@@ -164,7 +164,11 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
     case CUTSCENE_WAITING_TO_STOP:
         // An if chain, where Android has a switch: the original tests STOPPED, READY and then PAUSED, and cl compares
         // a switch's cases in value order whatever their order, default or type
-        if (m_ActiveSettings.PlayTime == STREAM_STATUS_STOPPED)
+        // A fix of PC's own bug (#4427): a track the stream thread couldn't open leaves no track, never
+        // STREAM_STATUS_STOPPED, so the blocking waits for the cutscene track to stop (StopCutsceneTrack's, and
+        // PreloadCutsceneTrack's and Reset's before another track) spun for good. No track is stopped, as the radio's
+        // RADIO_WAITING_TO_STOP already takes it
+        if (m_ActiveSettings.PlayTime == STREAM_STATUS_STOPPED || m_ActiveSettings.PlayTime == STREAM_STATUS_NO_TRACK)
             m_nCutsceneStatus = CUTSCENE_STOPPED;
         // the stream is still prepared or paused, so the stop hasn't taken yet: send it again
         else if (m_ActiveSettings.PlayTime == STREAM_STATUS_READY || m_ActiveSettings.PlayTime == STREAM_STATUS_PAUSED)
@@ -191,6 +195,14 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
         {
             Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+            // A fix of PC's own bug (#4427): if the stream thread couldn't open this track (its pack missing), it
+            // reports no track, with this track as the one it was asked for, and the track never becomes ready, so
+            // the wait (LOAD_CUTSCENE's) spun for good and the game froze. The wait ends there instead, and the track
+            // is left waiting to play, as a preload that isn't waited for is: the cutscene plays without it, and its
+            // stop (StopCutsceneTrack, which also drops the request to start it) ends at once
+            if (m_nCutsceneStatus == CUTSCENE_WAITING_TO_PLAY && m_ActiveSettings.PlayTime == STREAM_STATUS_NO_TRACK &&
+                m_ActiveSettings.PlayingTrackID == TrackID)
+                break;
         }
     }
 }

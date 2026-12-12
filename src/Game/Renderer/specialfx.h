@@ -407,6 +407,8 @@ public:
     static RwRaster *backBufferRas;
 };
 
+// the camera's photo freezes the game for 20 of PC's 25 fps frames, this many ms each (CSpecialFX::Render2DFXs, #4956)
+#define SNAPSHOT_FRAME_MS 40
 
 class CSpecialFX
 {

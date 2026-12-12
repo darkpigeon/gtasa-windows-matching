@@ -217,6 +217,13 @@ typedef enum
 #define HUD_ODDJOB_SLIDE_OUT_STEP 30.0f  // real name unknown
 #define HUD_ODDJOB_STAY_TIME 1500  // real name unknown
 #define HUD_ODDJOB_REST_TIME 5000.0f  // real name unknown
+// the slide per time step (#4956): a sixth of the way in and a fifth of it out a frame keep 5/6 and 4/5 of the offset a
+// frame at PC's 25 fps, per time step their square roots (a 25 fps frame being 2.0 of time step); the steps are half
+// of a frame's
+#define HUD_ODDJOB_SLIDE_IN_KEEP_PER_TIME_STEP 0.9128709f
+#define HUD_ODDJOB_SLIDE_OUT_KEEP_PER_TIME_STEP 0.8944272f
+#define HUD_ODDJOB_SLIDE_IN_STEP_PER_TIME_STEP 20.0f
+#define HUD_ODDJOB_SLIDE_OUT_STEP_PER_TIME_STEP 15.0f
 
 // DrawCrossHairs' sizes: the standard crosshair's (all four quarters), the camera's and the sniper rifle's scopes, and
 // the rocket launcher's quarters, set this far out from the middle
@@ -287,7 +294,7 @@ public:
     static char *m_pLastZoneName;
     static char *m_ZoneToPrint;
     // 400 is MAX_MESSAGE_LENGTH and 7 NUM_BIG_MESSAGE_ROWS, both messages.h's, which this header doesn't include
-    // (gtasa-windows-matching#32)
+    // (#4452)
     static char m_Message[400];
     static char m_BigMessage[7][HUD_BIG_MESSAGE_LENGTH];
     static Int32 m_ZoneNameTimer;
@@ -328,7 +335,7 @@ public:
     static bool8 bScriptDontDisplayAreaName;
 
     // PC's help messages, which Android draws with a widget: the names are the labels'
-    // MAX_MESSAGE_LENGTH (messages.h) each (gtasa-windows-matching#32)
+    // MAX_MESSAGE_LENGTH (messages.h) each (#4452)
     static char m_HelpMessage[400];
     static char m_LastHelpMessage[400];
     static char m_HelpMessageToPrint[400];

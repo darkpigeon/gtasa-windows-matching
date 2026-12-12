@@ -6,12 +6,12 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
-// the original's file works out Camera.h's constants at startup (853360, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (853360, #383)
 #include "../Core/Camera.h"
 
 #include "../Core/controllerconfig.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the number buffers' 10 characters, the
+// The numbers left bare in this file (#4452) are Android's literals too: the number buffers' 10 characters, the
 // tokens' lengths (~1~ and ~a~ 3, ~k~ and the tilde after the action 4) and the numbers' order after the first
 
 // hud.cpp's big message rows' state (NUM_BIG_MESSAGE_ROWS), declared here as Android's messages.cpp:11 does (C++
@@ -117,8 +117,11 @@ void CMessages::Process()
     {
         if (BIGMessages[BigMessageRow][0].pMessage != NULL)
         {
-            if (CTimer::GetTimeInMilliseconds() >
-                BIGMessages[BigMessageRow][0].WhenStarted + BIGMessages[BigMessageRow][0].Duration)
+            // A fix of PC's own (#4427, wrapA): PC tests `GetTimeInMilliseconds() > WhenStarted + Duration` here and
+            // for the briefs, so a message on screen when the clock wrapped at 2^32 ms (49.7 days, which a save
+            // carries on) stayed until it came back round, holding up the ones queued behind it, and one shown just
+            // before it went at once. The time left is now the signed difference, PC's answer below 2^31 ms
+            if (CTimer::HasPassed(BIGMessages[BigMessageRow][0].WhenStarted + BIGMessages[BigMessageRow][0].Duration))
             {
                 BIGMessages[BigMessageRow][0].pMessage = NULL;
 
@@ -139,7 +142,8 @@ void CMessages::Process()
 
     if (BriefMessages[0].pMessage != NULL)
     {
-        if (CTimer::GetTimeInMilliseconds() > BriefMessages[0].WhenStarted + BriefMessages[0].Duration)
+        // PC: `GetTimeInMilliseconds() > WhenStarted + Duration` (the big messages' note above, #4427)
+        if (CTimer::HasPassed(BriefMessages[0].WhenStarted + BriefMessages[0].Duration))
         {
             BriefMessages[0].pMessage = NULL;
 
@@ -389,7 +393,13 @@ void CMessages::AddToPreviousBriefArray(char *pText, Int32 NumToInsert, Int32 Nu
     UInt16 NumberOfPreviousBriefs = 0;
     Int16 copy_loop;
 
-    while (PreviousBriefs[NumberOfPreviousBriefs].pMessage != NULL && NumberOfPreviousBriefs < MAX_NUM_PREVIOUS_BRIEFS)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The entry is read before the bound is tested, so
+    // once the table holds MAX_NUM_PREVIOUS_BRIEFS briefs (soon in any playthrough) every new one reads
+    // PreviousBriefs[MAX_NUM_PREVIOUS_BRIEFS], past the table. That read is undefined behaviour, and clang 22 and 23
+    // (-O2, -O3) take it as proof that the table is never full: they drop the bound and the full table's test below,
+    // scan on into what follows (TheText in the ports) and shift it up a brief, overwriting the game's text tables. The
+    // bound first
+    while (NumberOfPreviousBriefs < MAX_NUM_PREVIOUS_BRIEFS && PreviousBriefs[NumberOfPreviousBriefs].pMessage != NULL)
     {
         if (PreviousBriefs[NumberOfPreviousBriefs].NumberToInsert == NumToInsert &&
             PreviousBriefs[NumberOfPreviousBriefs].NumberToInsert2 == NumToInsert2 &&

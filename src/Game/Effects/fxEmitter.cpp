@@ -15,7 +15,7 @@
 #include <stdlib.h>
 
 // a LOD distance stored as fixed point. libGTASA's rows put all of each `x / 64.0f` (the load, the conversion and the
-// multiply) at one column: a macro (sa_modern#2777). real name unknown: named from what it does
+// multiply) at one column: a macro (#2777). real name unknown: named from what it does
 #define FX_DIV64(x) ((x) / FX_LOD_SCALE)
 
 // in the reverse of the original's .bss order, as the precompiled header lays out the last defined first
@@ -28,7 +28,7 @@ int g_numVertices;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's fxEmitter.cpp has 48 of their 48 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 void RenderBegin(RwRaster *pRaster, RwMatrix *pMatrix, UInt32 rwFlags)
 {
@@ -205,7 +205,7 @@ void *FxEmitterBP_c::operator new(size_t nSize)
 }
 
 // From here on in libGTASA's definition order (its fxEmitter.cpp:404-2179): the held functions then come out after
-// RenderHeatHaze's run, and the scalar deleting destructors' copies among them, as the original's do (sa_modern#3751)
+// RenderHeatHaze's run, and the scalar deleting destructors' copies among them, as the original's do (#3751)
 FxPrim_c *FxEmitterBP_c::CreateInstance()
 {
     FxEmitter_c *fxPrimPtr = new FxEmitter_c;
@@ -253,6 +253,8 @@ int32 FxEmitterBP_c::Update(float deltaTime)
     return numParticles;
 }
 
+// a particle's smoke trail, a 25 fps frame (#4956): PC's one smoke particle each frame it's drawn
+#define FX_TRAIL_SMOKE_PER_FRAME 1
 
 // pos and the vecPos local are what gives this frame. The new raster is stored ahead of RenderBegin's call, as the
 // original has it (Android stores it after).
@@ -335,7 +337,11 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
         m_fxInfoMan.ProcessRenderInfo(prtPtr->m_fxSysPtr->m_currTime, prtPtr->m_currLife / prtPtr->m_life, 0.0f,
                                       prtPtr->m_fxSysPtr->m_bpPtr->m_length, false, &renderInfo);
 
-        if (renderInfo.smokeType > -1)
+        // A fix of PC's own frame-rate dependence (#4956): a particle with a smoke trail (an explosion's debris)
+        // leaves one smoke particle each frame it's drawn in PC, as often as at 25 fps here (fx.h); the particle's slot
+        // spreads the frames
+        if (renderInfo.smokeType > -1 &&
+            FxParticlesThisFrame(FX_TRAIL_SMOKE_PER_FRAME, (uint32)(prtPtr - g_fxMan.m_emitterParticles)) > 0)
         {
             float bright = CGeneral::GetRandomNumberInRange(-renderInfo.smokeBright, renderInfo.smokeBright) / 255.0f;
 
@@ -371,7 +377,7 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
             if (renderInfo.trailId == FX_TRAIL_CAMERA_RELATIVE)
             {
                 CVector vecCurrOffset = CVector(prtPtr->m_pos) - *(CVector *)&camMat->pos;
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2387).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
                 // vecPos isn't in the DWARF; CVector(prtPtr->m_pos) in place differs (81 bytes: the
                 // velocity's address isn't shared). The product is Android's `CVector(m_vel) * step`: libGTASA inlines
                 // operator*(const CVector &, float) on this declaration's line (732), and it's exact either way
@@ -1106,9 +1112,19 @@ void FxEmitter_c::CreateParticles(float currTime, float deltaTime)
     {
         fadeRatio = 0.0f;
     }
-    else
+    else if (lodEnd > lodStart)
     {
         fadeRatio = 1.0f - (m_fxSysPtr->m_distToCam - lodStart) / (lodEnd - lodStart);
+    }
+    else
+    {
+        // A fix of PC's own (#4427, castA). PC took the arm above here too: when an emitter's LOD start and end are
+        // the same (effects.fxp's heat hazes, 10 and 10 m, fire_large's 15 and 15) and its system is exactly that far
+        // from the camera, that's 0 / 0, a NaN fade, and m_particleCount became NaN. A NaN count never emits again
+        // (no test or conversion below brings it back) until the emitter is reset, so a burning car's or a burning
+        // ped's heat haze stopped for the rest of the fire. At that distance the fade is full, as the arm above gives
+        // at lodStart
+        fadeRatio = 1.0f;
     }
 
     m_particleCount += rateMult * (fadeRatio * emissionInfo.count);

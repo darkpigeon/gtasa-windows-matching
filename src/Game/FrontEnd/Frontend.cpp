@@ -1,7 +1,7 @@
 // text.h, then Pad.h, ahead of Frontend.h (include order fitted to the original's layout, maintainer's ruling
-// 2026-11-28 12:43Z, sa_modern#3750): the original's copies of text.h's inlines come before Pad.h's (572d70-572d80, then
+// 2026-11-28 12:43Z, #3750): the original's copies of text.h's inlines come before Pad.h's (572d70-572d80, then
 // 572d90), and of the two held header bodies Pad.h's CMousePointerStateHelper() (574330) comes out ahead of Frontend.h's
-// GETTIMEINMILLISECONDS (574340). cl 13 writes held bodies in the order it parsed them, so Pad.h is read first (sa_modern#4475)
+// GETTIMEINMILLISECONDS (574340). cl 13 writes held bodies in the order it parsed them, so Pad.h is read first (#4475)
 #include "../Text/text.h"
 #include "../Core/Pad.h"
 #include "Frontend.h"
@@ -38,14 +38,14 @@
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/handy.h"
 #include "../RwStuff/setup.h"
-// Was FAKEMATCH sa_modern#2915; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on gtasa-windows-matching#16. It sits
+// Was FAKEMATCH #2915; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296. It sits
 // in Frontend.cpp's run of header inline copies (fm7), after Pad.h's GetRightMouseButtonJustDown, so it's most likely a
 // header inline this file used. EmptyFrontendFunction2 is written as a free function with an invented name: nothing in
 // the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here. (Its
 // neighbour at 572d90 was CMousePointerStateHelper::Init's copy, Pad.h.) It's defined here, ahead of
 // GenericGameStorage.h, as cl writes a function where its body is parsed: the original's run has
 // CGenericGameStorage::GetSlot's copy (572eb0) after it (definition order fitted to the original's layout, untagged:
-// maintainer's ruling 2026-11-28 12:43Z, sa_modern#3750; sa_modern#3751 wp5)
+// maintainer's ruling 2026-11-28 12:43Z, #3750; #3751 wp5)
 void EmptyFrontendFunction2() // real name unknown: an empty function nothing calls (was sub_572E90)
 {
 }
@@ -58,6 +58,8 @@ void EmptyFrontendFunction2() // real name unknown: an empty function nothing ca
 #include "../Vehicles/Vehicle.h"
 #include "../skeleton/skeleton.h"
 #include "../win/osw.h"
+#include "../win/win.h"  // PSGLOBAL: PadStartJustDown's pad 0 (dinput.h comes through Frontend.h)
+#include "../../../port/psp/platform/pads.h"  // PortPadsActive: the Windows exes' pads are SDL's (#4427, pad1)
 #include "../RwStuff/TexturePool.h"
 #include <stdio.h>
 #include <string.h>
@@ -66,11 +68,11 @@ void EmptyFrontendFunction2() // real name unknown: an empty function nothing ca
 #include "../Core/Main.h"
 
 // Android's strcasecmp calls, by the CRT's own name: General.h's strcasecmp is the old name, which only the
-// original's files before AnimManager.cpp, its first direct reference, call (sa_modern#3752)
+// original's files before AnimManager.cpp, its first direct reference, call (#3752)
 
 #include "../Audio/AEUserRadioTrackManager.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are the menus' layout: places and sizes on the DEFAULT_HUD_WIDTH x
+// The numbers left bare in this file (#4452) are the menus' layout: places and sizes on the DEFAULT_HUD_WIDTH x
 // DEFAULT_HUD_HEIGHT screen that StretchX/StretchY scale, font scales, CRGBA components and full alpha, and fade steps,
 // each used once or twice; Android's Frontend.cpp writes them as literals too, so no name is known for them.
 // Frontend.h names the ones the menus share (MENU_*, SLIDER_*).
@@ -114,7 +116,7 @@ char *FrontEndFilenames[SPRITEI_MAX_NUM][2] = {
 
 // Android's place, ahead of Initialise. It calls SetDefaultPreferences, defined further down, so cl holds it, and it
 // comes out after SmallMessageScreen and the held copies of CMousePointerStateHelper() and GETTIMEINMILLISECONDS,
-// ahead of Initialise, as the original has it (574350) (sa_modern#3751 fea)
+// ahead of Initialise, as the original has it (574350) (#3751 fea)
 CMenuManager::CMenuManager()
 {
     CurrentPadInUse = 0;
@@ -481,7 +483,7 @@ void CMenuManager::DrawBackground()
     {
         // one case per background, in the enum's order: the five identical rectangles come out with the screen width in
         // ecx, eax, edx, edx and ecx, as cl's scratch registers rotate from one block to the next, so only 2 and 7, 4
-        // and 6, and the ends of 3 and 8 are the same code (the symptom of 2026-11-13-0350 (docs/decompiling.md; listed in docs/symptoms/README.md)*)
+        // and 6, and the ends of 3 and 8 are the same code (docs/symptoms/2026-11-13-0350-identical-case-bodies-*)
         switch (backgroundToDraw)
         {
         case SPRITEI_MENU_BACKGROUND2:
@@ -577,7 +579,13 @@ void CMenuManager::DrawBackground()
 
         static int anim_x = 320;
         static int dir = -1;
-        if (FLASH_EVERY_N_FRAME(4))
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The bar moved a pixel a
+        // frame while FLASH_EVERY_N_FRAME's bit is on, so it crossed in 8 s at 25 fps and 0.7 s at 300. Here it moves
+        // once a frame that starts a new FLASH_FRAME_MS, one of PC's 25 fps frames, so at 25 fps nothing changes
+        static UInt32 LastScanStep;
+        bool8 bScanStep = CTimer::IsNewStepSince(GETTIMEINMILLISECONDS(), LastScanStep, FLASH_FRAME_MS);
+        LastScanStep = GETTIMEINMILLISECONDS();
+        if (FLASH_EVERY_N_FRAME(4) && bScanStep)
         {
             anim_x -= dir;
             if (anim_x >= 370)
@@ -659,6 +667,26 @@ void CMenuManager::DrawBackground()
     }
 }
 
+// A fix of PC's own (#5525): the Mouse Sensitivity slider reaches finer steps for a high-DPI mouse. The camera turns a
+// fixed angle for each count the mouse reports, 2.5 x FOV / 80 x m_fMouseAccelHorzntl radians (0.31 degrees at PC's
+// default 0.0025): measured on the port, every frame's turn was exactly its counts times that, so a smooth movement
+// showed on screen as steps of a count, about 15 pixels on a 4K screen (7.5 at 1080p). The only way to smaller steps
+// for the same hand movement is a mouse with more counts per inch (DPI) and a lower sensitivity, but PC's slider went
+// down in 15 equal steps of MAX_HORIZ_MOUSE_ACCEL / 15 to MIN_HORIZONTAL_ACCEL, an eighth of PC's default: it couldn't
+// halve or quarter it, so a mouse at twice or four times the DPI couldn't be given the same turn per inch, and nothing
+// below an eighth was there for one at more. Its 16 places are now 2^(1/3) apart (each a bar of the slider), up to
+// PC's highest (0.63 degrees a count), so three places down halve the speed and the lowest is MAX_HORIZ_MOUSE_ACCEL /
+// 32 (0.02 degrees a count). The default is now place 6 (MOUSE_ACCEL_DEFAULT, 0.078 degrees, 7 bars) and PC's own
+// default place 12 (13 bars; PC's slider showed it at 8). PC's highest and the turn at any speed are PC's; gta_sa.set
+// keeps the speed as PC's float, and a value from PC between two places stays as it is until the slider is moved
+//
+// the fix's own: the slider's place (0 to MOUSE_ACCEL_SLIDER_POSITIONS - 1) of a mouse speed, fractional between two
+static float MouseAccelSliderPosition(float Accel)
+{
+    return (MOUSE_ACCEL_SLIDER_POSITIONS - 1) +
+           MOUSE_ACCEL_STEPS_PER_DOUBLING * CMaths::Log10(Accel / MAX_HORIZ_MOUSE_ACCEL) / CMaths::Log10(2.0f);
+}
+
 // Android's, with PC's sizes and options: PC draws the stats, brief and radio screens from here, its save slots are
 // OptionLoop - 1 with no cloud slots, and it has the brightness slider, the resolution and the PC's controls
 void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
@@ -676,8 +704,11 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
     CFont::SetBackground(false, false);
     CFont::SetProportional(true);
     CFont::SetOrientation(FO_LEFT);
-    CFont::SetWrapx(RsGlobal.screenWidth - 10);
-    CFont::SetRightJustifyWrap(10.0f);
+    // Fix from SilentPatch (MIT, by Silent): the menus' text wraps scale to the resolution. PC keeps a 10-pixel
+    // margin at each side (40 at the right under a subtitle) at every resolution, where the menus are laid out
+    // on the 640-wide screen and scaled (StretchX), so at a higher resolution the lines ran nearer the edges
+    CFont::SetWrapx(RsGlobal.screenWidth - StretchX(10.0f));
+    CFont::SetRightJustifyWrap(StretchX(10.0f));
     CFont::SetCentreSize(RsGlobal.screenWidth);
 
     switch (CurrentScreen)
@@ -710,7 +741,8 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
 
     if (aScreens[CurrentScreen].m_aEntries[0].m_nAction == MENU_SUBTITLE)
     {
-        CFont::SetWrapx(RsGlobal.screenWidth - 40);
+        // Fix from SilentPatch (MIT, by Silent): the subtitle's wrap scales to the resolution, as above
+        CFont::SetWrapx(RsGlobal.screenWidth - StretchX(40.0f));
         CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
         CFont::SetScaleLang(StretchX(0.7f * 0.7f), StretchY(1.2f));
         CFont::SetOrientation(FO_LEFT);
@@ -759,8 +791,9 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
             break;
         }
         CFont::PrintString(StretchX(MENU_SUBTITLE_X), StretchY(MENU_SUBTITLE_Y), pMainString);
-        CFont::SetWrapx(RsGlobal.screenWidth - 10);
-        CFont::SetRightJustifyWrap(10.0f);
+        // Fix from SilentPatch (MIT, by Silent): the wraps scale to the resolution, as above
+        CFont::SetWrapx(RsGlobal.screenWidth - StretchX(10.0f));
+        CFont::SetRightJustifyWrap(StretchX(10.0f));
     }
 
     if (CurrentScreen == SCR_CONTROLLER_REDEFINE)
@@ -927,12 +960,6 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 else
                     pExtraString = TheText.Get("FEM_OFF");
                 break;
-            case MENUOPT_ONOFF_WIDESCREEN:
-                if (m_PrefsUseWideScreen)
-                    pExtraString = TheText.Get("FEM_ON");
-                else
-                    pExtraString = TheText.Get("FEM_OFF");
-                break;
             case MENUOPT_LANGUAGE:
                 switch (m_PrefsLanguage)
                 {
@@ -1011,11 +1038,55 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 }
                 break;
             case MENUOPT_ONOFF_FRAME:
-                if (m_PrefsFrameLimiter)
+            {
+                // the frame limit (#4932, Frontend_PC.cpp): its number, or uncapped as PC's limiter off, FEM_OFF (no
+                // new text, so every language has it)
+                int32 GetFrameLimit();
+                if (GetFrameLimit())
+                {
+                    char limitText[16];
+                    sprintf(limitText, "%d", (int)GetFrameLimit());
+                    AsciiToGxtChar(limitText, PrintString);
+                    pExtraString = PrintString;
+                }
+                else
+                    pExtraString = TheText.Get("FEM_OFF");
+                break;
+            }
+            case MENUOPT_ONOFF_DISCORD:
+            {
+                bool8 GetDiscordPresence();  // discord_presence.cpp's: Display Setup > Advanced's Discord Presence row
+                if (GetDiscordPresence())
                     pExtraString = TheText.Get("FEM_ON");
                 else
                     pExtraString = TheText.Get("FEM_OFF");
                 break;
+            }
+            case MENUOPT_ONOFF_VIBRATION:
+                // Controller Setup's Vibration row (#5638): PC's own switch
+                if (m_PrefsUseVibration)
+                    pExtraString = TheText.Get("FEM_ON");
+                else
+                    pExtraString = TheText.Get("FEM_OFF");
+                break;
+            case MENUOPT_ONOFF_SMOOTH_GRADIENTS:
+            {
+                bool8 GetSmoothGradients();  // Frontend_PC.cpp's: Display Setup > Advanced's Smooth Gradients row
+                if (GetSmoothGradients())
+                    pExtraString = TheText.Get("FEM_ON");
+                else
+                    pExtraString = TheText.Get("FEM_OFF");
+                break;
+            }
+            case MENUOPT_ONOFF_VSYNC:
+            {
+                bool8 GetVerticalSync();  // Frontend_PC.cpp's: Display Setup's Vertical Sync row
+                if (GetVerticalSync())
+                    pExtraString = TheText.Get("FEM_ON");
+                else
+                    pExtraString = TheText.Get("FEM_OFF");
+                break;
+            }
             case MENUOPT_ONOFF_MIPMAP:
                 if (m_PrefsMipMap)
                     pExtraString = TheText.Get("FEM_ON");
@@ -1111,7 +1182,12 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 RwChar *pStr = (RwChar *)CMemoryMgr::Calloc(100, 1, 0);
                 if (m_PrefsAntiAliasingDisp > 1)
                 {
-                    RWSRCGLOBAL(stringFuncs).vecSprintf(pStr, "%d", m_PrefsAntiAliasingDisp - 1);
+                    // the port's levels after PC's (Frontend_PC.cpp): "8x", "16x" and "FXAA" as they are
+                    const char *GetAntiAliasingText(int32 level);
+                    if (GetAntiAliasingText(m_PrefsAntiAliasingDisp))
+                        strcpy(pStr, GetAntiAliasingText(m_PrefsAntiAliasingDisp));
+                    else
+                        RWSRCGLOBAL(stringFuncs).vecSprintf(pStr, "%d", m_PrefsAntiAliasingDisp - 1);
                     AsciiToGxtChar(pStr, PrintString);
                     pExtraString = PrintString;
                 }
@@ -1322,7 +1398,9 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
                 y_pos = SLIDER_Y;
                 xbound =
                     DisplaySlider(StretchX(SLIDER_X), StretchY(y_pos), StretchY(SLIDER_START_HEIGHT), StretchY(SLIDER_END_HEIGHT), StretchX(SLIDER_LENGTH),
-                                  CCamera::m_fMouseAccelHorzntl / MAX_HORIZ_MOUSE_ACCEL, StretchX(SLIDER_SEGMENT_WIDTH));
+                                  (MouseAccelSliderPosition(CCamera::m_fMouseAccelHorzntl) + 1.0f) /
+                                      MOUSE_ACCEL_SLIDER_POSITIONS,
+                                  StretchX(SLIDER_SEGMENT_WIDTH));
                 if (OptionLoop == CurrentOption && OptionHighlighted)
                 {
                     if (CheckHover(0, xbound - StretchX(SLIDER_SEGMENT_WIDTH), StretchY(y_pos), StretchY(y_pos + SLIDER_HOVER_HEIGHT)))
@@ -1395,7 +1473,11 @@ void CMenuManager::PrintStats()
     CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
     CFont::SetScale(StretchX(0.3f), StretchY(0.75f));
 
-    if (CTimer::m_snTimeInMillisecondsPauseMode - LastScrollTime > STATS_SCROLL_TIME)
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The scroll steps in a frame
+    // more than STATS_SCROLL_TIME (40) ms after the last step: every other frame at 25 fps, every third at 60 and every
+    // sixth at 140, so the stats scrolled 12.5 steps a second at 25 fps and 23 at 140. Here a step is taken once a frame
+    // that starts a new STATS_SCROLL_FRAME_MS, two of PC's 25 fps frames, so at 25 fps nothing changes
+    if (CTimer::IsNewStepSince(CTimer::m_snTimeInMillisecondsPauseMode, LastScrollTime, STATS_SCROLL_FRAME_MS))
     {
         if (m_field4 > 0.0f)
         {
@@ -1468,7 +1550,7 @@ void CMenuManager::PrintStats()
     CFont::PrintString(StretchX(STATS_X), StretchY(57.0f), RatingNumber);
 }
 
-// (x57d, 2026-11-16) MATCHES, with invented parts tagged FAKEMATCH (gtasa-windows-matching#14). The requirement below was met from the
+// (x57d, 2026-11-16) MATCHES, with invented parts tagged FAKEMATCH (#2970). The requirement below was met from the
 // other side: seven `KeepIt(i);` probes in the section test's block move the test's last $T to 1057 and the CRect's to
 // 1061 (a c1 pool), which needs cvt(j + 1) at tv1553-1554, i.e. 7 MORE late temps ahead of the test than the plain
 // text, with no extra early pool. The section loops are for loops again (+2), the zoom's two (MAP_OFFSET_ - 140.0f)
@@ -1500,8 +1582,8 @@ void CMenuManager::PrintStats()
 //   of the test, dead `if (bDebug)` probes (+1 early pool), PlayerCoors' other forms, the zone-test brackets.
 // (asm27, 2026-11-16) With registers and esp slots masked too: 10 lines, x57's two CRect products and the alignment
 // jump. No statement difference (every constant, load, store and argument agrees), so the operand rank is all of it.
-// (pm3, 2026-11-16) Code unchanged. sa_modern#2803's requirement (cvt(j + 1) at tv1537/1538, now tv1550) against the new levers,
-// measured with the commute log and sa_modern#2513's pool replay (slack.py): c0 (early temps) has slack 0 and deficit 32, c1
+// (pm3, 2026-11-16) Code unchanged. #2803's requirement (cvt(j + 1) at tv1537/1538, now tv1550) against the new levers,
+// measured with the commute log and #2513's pool replay (slack.py): c0 (early temps) has slack 0 and deficit 32, c1
 // (locals, $T, inline params) slack 16 and deficit 16, and the last c1 pool ahead of the late temps (1376) is opened by
 // the black border CRects' split members. (1) DWARF locals: Menu_MapRender adds nothing ahead of the loop; `Int32 i, j;`
 // ahead of xxx or max_n leaves every tv and $T. (2) Getters: CTimer::GetCurrentTimeInPauseMode() at the three timer
@@ -1520,9 +1602,9 @@ void CMenuManager::PrintStats()
 // jmp/lea that follows from those bytes. By the rules: no DWARF local can be added (Android's PrintMap is empty;
 // Menu_MapRender's section loop has only i and j, its located-but-unused locals disc/zero/x1-y2/borderSize belong to
 // the mobile-only visited-zone mask, and halfy/columnPoint have no location); no scratch turn, region cut or layout is
-// involved, so sa_modern#2783's coalesced load, sa_modern#2778's bracket sweep and sa_modern#2792's layout lever don't apply. It's operand rank
+// involved, so #2783's coalesced load, #2778's bracket sweep and #2792's layout lever don't apply. It's operand rank
 // only: a product puts tvN first when 64N - 65536 > 32n against `$Tn`. The test's last `$T` and the CRect's last are
-// late-split numbers (sa_modern#2785) exactly 4 apart ($1025, $1029) under every probe tried: 1-16 ints at the top, 1-24 unused
+// late-split numbers (#2785) exactly 4 apart ($1025, $1029) under every probe tried: 1-16 ints at the top, 1-24 unused
 // float references after yyy, 8-24 ints in the if-block, 1-24 KeepIt(InOptionsMenu) statements there, 1-24 nested KeepIts in the
 // CRect's last argument, and a named CRect (same bytes). They all move both together, or the test's other products
 // break once their `$T`s stop reusing old numbers (3 or more top ints). So only the tvs can move: cvt(j + 1) must be
@@ -1540,14 +1622,14 @@ void CMenuManager::PrintStats()
 // the same with `m_field5a && !m_field5b` as nested ifs, the Z test as two ifs with a goto or with `!= 0`, and the
 // first DrawRect's sizes cast to float (byte-neutral, no change). The zoom's `ScreenPos.x - MAP_OFFSET_X - 140.0f`,
 // MAX for the 70.0f floor and PlayerPos built straight from the call change the code. So d = 4 isn't found yet.
-// (tvapply, 2026-11-15) With sa_modern#2579's late-temp log: the late temps start at tv1440 and tv1528 is the 89th, all made by
+// (tvapply, 2026-11-15) With #2579's late-temp log: the late temps start at tv1440 and tv1528 is the 89th, all made by
 // the function VN walk ahead of the section test (6 for the Z key test, 2 per member store, 23 for the zoom block, 12
 // for max_n..max_e, 6 for xxx/yyy, 8 for `m_field5a && !m_field5b`, 2 parens in the first DrawRect's CRect). With k
 // more c1 symbols ahead of the loop's $Ts and d fewer late temps ahead of tv1550, the test (tv first against $1025) and
 // the CRect ($T first against $1029) both hold only for 2d + k = 24, 25 or 26, and k can't pass c1's slack of 16. The
 // only byte-neutral removals are the two `(MAP_OFFSET_ - 140.0f)` brackets (d = 2); max_n..yyy declared first and then
 // assigned keeps every $T. So no natural form found.
-// (symnum, 2026-11-15) Redone with sa_modern#2565's rule and the sym/free hooks. The `$T`s in the products are the inlined
+// (symnum, 2026-11-15) Redone with #2565's rule and the sym/free hooks. The `$T`s in the products are the inlined
 // StretchX/StretchY return temporaries (two returns, so kept): each site holds two c1 numbers (new_size and the return
 // temporary, which reuses the freed `this`), so the section test's are $939/$953/$957/$1025 and the CRect's
 // $1035/$1033/$1031/$1029. Named locals get their numbers in pass 1, before the inliner, so wherever they're declared
@@ -1667,7 +1749,7 @@ void CMenuManager::PrintMap()
             NEW_MAP_SCALE -= ScreenPos.x - (MAP_OFFSET_X + MAP_LIMIT_HALF_SIZE);
         else if (ScreenPos.y > MAP_OFFSET_Y + MAP_LIMIT_HALF_SIZE)
             NEW_MAP_SCALE -= ScreenPos.y - (MAP_OFFSET_Y + MAP_LIMIT_HALF_SIZE);
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH gtasa-windows-matching#14).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
         // the two redundant (MAP_OFFSET_ - MAP_LIMIT_HALF_SIZE) brackets are 2 of the late temps the section test needs
         else if (ScreenPos.x < MAP_OFFSET_X - MAP_LIMIT_HALF_SIZE)
             NEW_MAP_SCALE -= (MAP_OFFSET_X - MAP_LIMIT_HALF_SIZE) - ScreenPos.x;
@@ -1677,7 +1759,7 @@ void CMenuManager::PrintMap()
             NEW_MAP_SCALE = MAP_SMALL_MIN_SCALE;
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH gtasa-windows-matching#14).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
     // the brackets round the two scales and xxx's argument are 3 more of the section test's late temps
     float SECTION_SCALE = (NEW_MAP_SCALE / (RADAR_NUM_TILES / 2));
     float SECTION_BLANK_SCALE = (NEW_MAP_SCALE / 5.0f);
@@ -1731,7 +1813,7 @@ void CMenuManager::PrintMap()
                         xxx + StretchX(SECTION_SCALE) * (i + 1) < max_e + StretchX(SECTION_SCALE) &&
                         yyy + StretchY(SECTION_SCALE) * (j + 1) < max_s + StretchY(SECTION_SCALE))
                     {
-                        // FAKEMATCH (gtasa-windows-matching#14): a probe (no code). Its IL keeps one more early temporary from the import
+                        // FAKEMATCH (#2970): a probe (no code). Its IL keeps one more early temporary from the import
                         // to its own inline expansion, so at the test's StretchX/Y expansions the early class opens
                         // pool 1024 before the locals do: the test's last $T is 1057, the CRect's four 1061-1067 (not
                         // 1025, 1029-1035), and these rank ahead of tv1546/tv1553, so the CRect multiplies each Stretch
@@ -1769,7 +1851,7 @@ void CMenuManager::PrintMap()
         CRadar::DrawRadarGangOverlay(true);
         if (CTheZones::ZonesRevealed < MAP_ZONES_REVEALED_FOR_ALL_BLIPS)
         {
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH gtasa-windows-matching#14).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
             // do-whiles for for loops (same bytes, 4 early temporaries fewer)
             i = 0;
             do
@@ -1817,7 +1899,9 @@ void CMenuManager::PrintMap()
                  !CPad::GetPad(CurrentPadInUse)->GetLeftMouseButtonOn()))
             {
                 CFont::SetFontStyle(FO_FONT_STYLE_HEADING);
-                CFont::SetWrapx(DEFAULT_HUD_WIDTH);
+                // Fix from SilentPatch (MIT, by Silent): the area name may run to the screen's right edge.
+                // PC wraps it at x 640 in pixels, the 640-wide screen's edge but not this one's
+                CFont::SetWrapx(RsGlobal.screenWidth);
                 CFont::SetDropColor(CRGBA(0, 0, 0, 255));
                 CFont::SetScale(StretchX(0.8f), StretchY(0.8f));
                 CFont::SetColor(CRGBA(225, 225, 225, 255));
@@ -1835,8 +1919,10 @@ void CMenuManager::PrintMap()
                 DrawWindow(CRect(StretchX(95.0f), StretchY(100.0f), StretchX(555.0f), y_bottom), "FE_MLG", 0,
                            CRGBA(0, 0, 0, 190), SWIRLS_BOTH, true);
 
-                CFont::SetWrapx(RsGlobal.screenWidth - 40);
-                CFont::SetRightJustifyWrap(84.0f);
+                // Fix from SilentPatch (MIT, by Silent): the legend's wraps scale to the resolution, as the
+                // legend's window (StretchX) does; PC's were pixels
+                CFont::SetWrapx(RsGlobal.screenWidth - StretchX(40.0f));
+                CFont::SetRightJustifyWrap(StretchX(84.0f));
                 CFont::SetDropShadowPosition(1);
                 CFont::SetDropColor(CRGBA(0, 0, 0, 255));
                 CFont::SetOrientation(FO_LEFT);
@@ -1846,7 +1932,7 @@ void CMenuManager::PrintMap()
 
                 Int32 y_position = StretchY(127.0f);
                 Int32 x_position = StretchX(160.0f);
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH gtasa-windows-matching#14).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
                 // a guarded do-while for the for loop (same bytes, early temporaries fewer)
                 i = 0;
                 if (CRadar::MapLegendCounter > 0)
@@ -1872,8 +1958,10 @@ void CMenuManager::PrintMap()
     if (status && m_field30 >= 0)
         CMenuSystem::Process(m_field30);
     DisplayingMap = false;
-    CFont::SetWrapx(RsGlobal.screenWidth - 10);
-    CFont::SetRightJustifyWrap(10.0f);
+    // Fix from SilentPatch (MIT, by Silent): the wraps put back for the menus scale to the resolution, as
+    // DrawStandardMenus' do
+    CFont::SetWrapx(RsGlobal.screenWidth - StretchX(10.0f));
+    CFont::SetRightJustifyWrap(StretchX(10.0f));
     if (InOptionsMenu)
     {
         if (m_field30 >= 0)
@@ -2091,14 +2179,55 @@ void CMenuManager::ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 Ente
     }
 }
 
-// PC only: Android's is empty
+// The pad's Start button just pressed, for SwitchMenuOnAndOff (#5547): PC opens and closes the menu only on the
+// keyboard's Escape, so a player with only a pad couldn't pause (a PlayStation 2's Start pauses, and PC's menus take
+// the pad once open). Start is JOY12, as PC's UpdateJoyInConfigMenus_ButtonDown names it and as the Linux and macOS
+// ports give a game controller's Start; PC binds nothing to it. A player who binds an action to JOY12 in the controls
+// menu keeps it as that action only.
+// Not with PC's DirectInput pads (the Windows exes without SDL2.dll), where the numbers are the driver's and JOY12
+// is seldom Start. It's R3 on a DualShock 4, a DualSense and most PlayStation 2 USB adapters, whose Start is JOY10, and
+// an Xbox pad has 10 buttons, Start being JOY8. Those Starts carry PC's default bindings (horn and crouch on JOY10,
+// handbrake and lock-on on JOY8), so knowing the pad wouldn't free them: Windows stays PC's, Escape alone (#5547)
+// On the ports too, only an SDL game controller has that layout: any other joystick SDL knows (a wheel, a flight or
+// arcade stick) is given with SDL's own button numbers, where JOY12 is whatever its twelfth button is, so it stays
+// PC's there, Escape alone. The ports' DirectInput gives a game controller the gamepad type and any other a joystick's
+// (#4427, rev4: a flight stick's twelfth button opened and closed the pause menu after #5565)
+// Since #4427's pad1 the Windows exes read their pads through SDL2's game controllers too, as the ports do, when
+// SDL2.dll is there: a game controller's Start is JOY12 there as well, and the same rule holds. Without SDL2.dll their
+// pads are PC's DirectInput ones, where it doesn't, so Escape alone, as above
+static bool PadStartJustDown()
+{
+    if (!PortPadsActive())
+        return false;
+    const int start = JOYBUTTON_TWELVE - 1;
+    if (!(ControlsManager.m_NewJoyState.rgbButtons[start] & PAD_DI_BUTTON_DOWN) ||
+        (ControlsManager.m_OldJoyState.rgbButtons[start] & PAD_DI_BUTTON_DOWN))
+        return false;
+    // pad 0, whose state CapturePad(0) put in m_NewJoyState
+    DIDEVCAPS caps;
+    caps.dwSize = sizeof(caps);
+    if (!PSGLOBAL(m_field20) || ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->GetCapabilities(&caps) != DI_OK ||
+        (caps.dwDevType & 0xff) != DI8DEVTYPE_GAMEPAD)
+        return false;
+    for (int action = 0; action < NUM_OF_CONTROLLER_ACTIONS; action++)
+    {
+        if (ControlsManager.GetControllerKeyAssociatedWithAction((e_ControllerAction)action, JOY_STICK) ==
+            JOYBUTTON_TWELVE)
+            return false;
+    }
+    return true;
+}
+
+// PC only: Android's is empty. PC's test is the keyboard's Escape alone; with SDL's pads (the ports, and the Windows
+// exes since #5638) the pad's Start works as it does (#5547)
 void CMenuManager::SwitchMenuOnAndOff()
 {
     static UInt16 SavedDisablePlayerControls;
 
     if (((!m_field5c || CurrentScreen == SCR_PAUSEMENU || CurrentScreen == SCR_SAVEGAMELIST ||
           CurrentScreen == SCR_SAVE_AND_CHEAT_SCR) &&
-         CPad::GetPad(CurrentPadInUse)->GetEscapeJustDown() && CReplay::Mode != REPLAY_MODE_PLAYBACK &&
+         (CPad::GetPad(CurrentPadInUse)->GetEscapeJustDown() || PadStartJustDown()) &&
+         CReplay::Mode != REPLAY_MODE_PLAYBACK &&
          (!TheCamera.m_WideScreenOn || bPauseWhenInWidescreen)) ||
         m_field32 || m_field33)
     {
@@ -2133,11 +2262,6 @@ void CMenuManager::SwitchMenuOnAndOff()
                 CPad::GetPad(CurrentPadInUse)->Clear(false, true);
                 CPad::GetPad(CurrentPadInUse)->ClearKeyBoardHistory();
                 CPad::GetPad(CurrentPadInUse)->ClearMouseHistory();
-                if (isCurrentModeFullscreen())
-                {
-                    DIReleaseMouse();
-                    DInput_InitMouseDevice(true);
-                }
                 m_field4 = STATS_SCROLL_SPEED_NORMAL;
                 SaveSettings();
                 pControlEdit = NULL;
@@ -2158,7 +2282,10 @@ void CMenuManager::SwitchMenuOnAndOff()
                 {
                     CPlayerPed *pPlayer = FindPlayerPed();
                     if (pPlayer->GetWeapon()->m_eWeaponType != WEAPONTYPE_CAMERA ||
-                        CTimer::m_snTimeInMilliseconds >= pPlayer->GetWeapon()->m_nTimer)
+                        // PC: `m_snTimeInMilliseconds >= m_nTimer`, wrong across the clock's wrap at 2^32 ms
+                        // (#4427, wrapA; CWeapon::Update's note): the signed difference, 0 a new weapon's
+                        pPlayer->GetWeapon()->m_nTimer == 0 ||
+                        CTimer::HasReached(pPlayer->GetWeapon()->m_nTimer))
                     {
                         TheCamera.SetFadeColour(0, 0, 0);
                         TheCamera.Fade(0.0f, CCamera::FADE_OUT);
@@ -2180,11 +2307,6 @@ void CMenuManager::SwitchMenuOnAndOff()
                 CPad::GetPad(CurrentPadInUse)->Clear(false, true);
                 CPad::GetPad(CurrentPadInUse)->ClearKeyBoardHistory();
                 CPad::GetPad(CurrentPadInUse)->ClearMouseHistory();
-                if (isCurrentModeFullscreen())
-                {
-                    DIReleaseMouse();
-                    DInput_InitMouseDevice(false);
-                }
                 Initialise();
                 LoadAllTextures();
                 gamma.setGamma(m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
@@ -2205,11 +2327,6 @@ void CMenuManager::SwitchMenuOnAndOff()
         m_field5f = false;
         m_field5c = true;
         m_fieldf4 = true;
-        if (isCurrentModeFullscreen())
-        {
-            DIReleaseMouse();
-            DInput_InitMouseDevice(false);
-        }
         Initialise();
         LoadAllTextures();
         // Both arms reset the option: cl hoists a store the two arms share to between the test and its jump, as the
@@ -2291,10 +2408,6 @@ void CMenuManager::ProcessMenuOptions(int8 LeftRight, bool8 *GoBackOneMenu, bool
         break;
     case MENUOPT_ONOFF_LEGEND:
         m_PrefsShowLegend = !m_PrefsShowLegend;
-        break;
-    case MENUOPT_ONOFF_WIDESCREEN:
-        m_PrefsUseWideScreen = !m_PrefsUseWideScreen;
-        SaveSettings();
         break;
     case MENUOPT_HUD_MODE:
         m_PrefsDisplayHud = !m_PrefsDisplayHud;
@@ -2483,10 +2596,16 @@ void CMenuManager::CheckSliderMovement(int8 LeftRight)
         SaveSettings();
         break;
     case MENUOPT_SLIDER_MS_SPD_HORIZONTAL:
-        CCamera::m_fMouseAccelHorzntl += LeftRight * MAX_HORIZ_MOUSE_ACCEL / MOUSE_ACCEL_NUM_STEPS;
-        CCamera::m_fMouseAccelHorzntl = MAX(MIN_HORIZONTAL_ACCEL, CCamera::m_fMouseAccelHorzntl);
-        CCamera::m_fMouseAccelHorzntl = MIN(CCamera::m_fMouseAccelHorzntl, MAX_HORIZ_MOUSE_ACCEL);
+    {
+        // the next place up or down from the speed, which a gta_sa.set from PC can have between two of them
+        float Position = MouseAccelSliderPosition(CCamera::m_fMouseAccelHorzntl);
+        float Place = LeftRight > 0 ? CMaths::Floor(Position + 0.01f) + 1.0f : CMaths::Ceil(Position - 0.01f) - 1.0f;
+        Place = MAX(0.0f, MIN(Place, MOUSE_ACCEL_SLIDER_POSITIONS - 1.0f));
+        CCamera::m_fMouseAccelHorzntl =
+            MAX_HORIZ_MOUSE_ACCEL *
+            CMaths::Pow(2.0f, (Place - (MOUSE_ACCEL_SLIDER_POSITIONS - 1)) / MOUSE_ACCEL_STEPS_PER_DOUBLING);
         SaveSettings();
+    }
         break;
     }
 }
@@ -2663,11 +2782,12 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                 }
 
                 // zooming out
-                if (((CPad::GetPad(CurrentPadInUse)->NewState.LeftShoulder2 &&
-                      !CPad::GetPad(CurrentPadInUse)->NewState.RightShoulder2) ||
-                     CPad::GetPad(CurrentPadInUse)->GetMsWheelForward() ||
-                     CPad::GetPad(CurrentPadInUse)->NewKeyState.kPGUP) &&
-                    MAP_PRESS_DUE(LastMapPress))
+                // a mouse wheel's notch lasts one frame: it zooms whether a step is due or not (MAP_PRESS_DUE, #4956)
+                if ((((CPad::GetPad(CurrentPadInUse)->NewState.LeftShoulder2 &&
+                       !CPad::GetPad(CurrentPadInUse)->NewState.RightShoulder2) ||
+                      CPad::GetPad(CurrentPadInUse)->NewKeyState.kPGUP) &&
+                     MAP_PRESS_DUE(LastMapPress)) ||
+                    CPad::GetPad(CurrentPadInUse)->GetMsWheelForward())
                 {
                     if (NEW_MAP_SCALE < MAP_MAX_SCALE)
                     {
@@ -2721,11 +2841,12 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                 }
 
                 // zooming in
-                if (((CPad::GetPad(CurrentPadInUse)->NewState.RightShoulder2 &&
-                      !CPad::GetPad(CurrentPadInUse)->NewState.LeftShoulder2) ||
-                     CPad::GetPad(CurrentPadInUse)->GetMsWheelBackward() ||
-                     CPad::GetPad(CurrentPadInUse)->NewKeyState.kPGDN) &&
-                    MAP_PRESS_DUE(LastMapPress))
+                // as zooming out's (#4956)
+                if ((((CPad::GetPad(CurrentPadInUse)->NewState.RightShoulder2 &&
+                       !CPad::GetPad(CurrentPadInUse)->NewState.LeftShoulder2) ||
+                      CPad::GetPad(CurrentPadInUse)->NewKeyState.kPGDN) &&
+                     MAP_PRESS_DUE(LastMapPress)) ||
+                    CPad::GetPad(CurrentPadInUse)->GetMsWheelBackward())
                 {
                     if (NEW_MAP_SCALE > MAP_MIN_SCALE)
                     {
@@ -2965,7 +3086,7 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
             // space held shows the legend's groups (m_field45) as a menu of their own, to switch on and off. The five
             // texts are set one by one, both times: as loops they compile to the same code, but the first
             // CalculateMapLimits above then adds MAP_OFFSET_X and NEW_MAP_SCALE the other way round
-            // (the symptom of 2026-11-13-0356 (docs/symptoms/README.md) *)
+            // (docs/symptoms/2026-11-13-0356-*)
             char BlipText[NUM_MAP_LEGEND_GROUPS][10];
             if (CPad::GetPad(CurrentPadInUse)->NewKeyState.kAscii[' '] &&
                 CPad::GetPad(CurrentPadInUse)->OldKeyState.kAscii[' '] && m_field30 == MENU_NONE)
@@ -3122,10 +3243,10 @@ void CMenuManager::ProcessFileActions()
                 if (fid > 0)
                 {
                     CFileMgr::CloseFile(fid);
-                    // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2113).
+                    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2113).
                     // found_pack is already true here. The second copy of the constant gives
                     // found_pack ebx ahead of SaveSucessFull, and the load case's two `true`s bl
-                    // (the symptom of 2026-11-13-0337 (docs/symptoms/README.md) *). Not an S1 copy (m1s1): found_pack assigned on every path
+                    // (docs/symptoms/2026-11-13-0337-*). Not an S1 copy (m1s1): found_pack assigned on every path
                     // with no initial value is 298 bytes off, and splitting either `found_pack ||` test, with or
                     // without this store, leaves copies cl doesn't merge (0x1fd/0x1f1 against 0x1f0). The DWARF's
                     // action_done, DeleteSuccessFull and SaveSucessFull-first order don't take it away either
@@ -3335,13 +3456,13 @@ void CMenuManager::DrawWindow(const CRect &Rectangle, char *Header, uint8 FadedA
         CFont::SetEdge(2);
         CFont::SetOrientation(FO_LEFT);
         CFont::SetFontStyle(FO_FONT_STYLE_BANK);
-        CFont::SetScaleLang((RsGlobal.screenWidth / DEFAULT_HUD_WIDTH),
+        CFont::SetScaleLang(HUD_MULT_X,
                             1.4f * (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT));
         if (Rectangle.bottom < Rectangle.top)
             pos = Rectangle.bottom;
         else
             pos = Rectangle.top;
-        CFont::PrintString(Rectangle.left + 10.0f * (RsGlobal.screenWidth / DEFAULT_HUD_WIDTH),
+        CFont::PrintString(Rectangle.left + 10.0f * HUD_MULT_X,
                            pos - 16.0f * (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT), TheText.Get(Header));
     }
 }
@@ -3366,11 +3487,11 @@ void CMenuManager::DrawWindowedText(float x, float y, float width, char *Header,
     CFont::SetEdge(2);
     CFont::SetOrientation(FO_LEFT);
     CFont::SetFontStyle(FO_FONT_STYLE_BANK);
-    CFont::SetScaleLang(1.1f * (RsGlobal.screenWidth / DEFAULT_HUD_WIDTH),
+    CFont::SetScaleLang(1.1f * HUD_MULT_X,
                         1.4f * (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT));
     CFont::SetWrapx(TextBox.right);
     if (Header && Header[0])
-        CFont::PrintString(TextBox.left + 20.0f * (RsGlobal.screenWidth / DEFAULT_HUD_WIDTH),
+        CFont::PrintString(TextBox.left + 20.0f * HUD_MULT_X,
                            TextBox.top - 16.0f * (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT), TheText.Get(Header));
 
     if (Body && Body[0])
@@ -3405,8 +3526,11 @@ void CMenuManager::MessageScreen(const char *pMsg, bool bClearScreen, bool bLoad
     CRGBA ScreenColor(255, 255, 255, 255);
     if (bClearScreen)
         CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight), CRGBA(0, 0, 0, 255));
+    // Widescreen (#5554): the message's window is drawn as a 4:3 screen in the middle, as the menus are
+    CSprite2d::BeginCentred43();
     SmallMessageScreen(pMsg);
     RenderFontBuffer();
+    CSprite2d::EndCentred43();
 }
 
 // SCALE_HUD_X: libGTASA has the conversion, divide and multiply of each `10.0f` margin in

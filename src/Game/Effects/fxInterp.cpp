@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // libGTASA's rows put all of FxInterpInfoU255_c::GetVal's interpolation `a + d * (b - a)` at one column: a macro
-// (sa_modern#2777). real name unknown: named from what it does
+// (#2777). real name unknown: named from what it does
 #define FX_LERP(a, b, t) ((a) + (t) * ((b) - (a)))
 
 FxInterpInfo_c::FxInterpInfo_c()

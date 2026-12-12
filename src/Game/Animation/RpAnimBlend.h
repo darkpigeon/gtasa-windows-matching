@@ -54,5 +54,5 @@ class CAnimBlendClumpData;
 #define RPANIMBLENDCLUMPDATA(clump) (RWPLUGINOFFSET(CAnimBlendClumpData *, clump, ClumpOffset))
 // the clump's CAnimBlendClumpData itself. libGTASA's rows put all of a `*RPANIMBLENDCLUMPDATA(c)` read (the slot's
 // address and its load) at one column, the dereference's, where the two written out have a column each: a macro
-// (sa_modern#2777). real name unknown: named after the slot's macro
+// (#2777). real name unknown: named after the slot's macro
 #define RPANIMBLENDCLUMPDATAPTR(clump) (*RPANIMBLENDCLUMPDATA(clump))

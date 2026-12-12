@@ -101,7 +101,7 @@ RwInt32 atomicExtOffset = 0;
 RwInt32 clumpExtOffset = 0;
 RwInt32 lightExtOffset = 0;
 
-static RwInt32 _rpTieFreeListBlockSize = 256; /* a free list's default block size (gtasa-windows-matching#32) */
+static RwInt32 _rpTieFreeListBlockSize = 256; /* a free list's default block size (#4452) */
 static RwInt32 _rpTieFreeListPreallocBlocks = 1;
 static RwFreeList _rpTieFreeList;
 
@@ -111,7 +111,7 @@ void RpTieSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPrealloc
     _rpTieFreeListPreallocBlocks = numBlocksToPrealloc;
 }
 
-static RwInt32 _rpLightTieFreeListBlockSize = 32; /* a free list's default block size (gtasa-windows-matching#32) */
+static RwInt32 _rpLightTieFreeListBlockSize = 32; /* a free list's default block size (#4452) */
 static RwInt32 _rpLightTieFreeListPreallocBlocks = 1;
 static RwFreeList _rpLightTieFreeList;
 

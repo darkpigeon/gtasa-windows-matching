@@ -1,7 +1,7 @@
 #include "Ped.h"
 #include "../Audio/AEPedSpeechAudioEntity.h"
 #include "../Audio/PC/GameAudioEvents.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (850f70-851010, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (850f70-851010, #383)
 #include "../Vehicles/handlingMgr.h"
 
 Bool8 CPed::GetPedTalking()

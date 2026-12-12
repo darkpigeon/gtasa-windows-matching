@@ -1,12 +1,12 @@
 /* Direct3D 9 first, so that rwcore.h gives the driver's state-caching macros (RwD3D9SetIndices and the rest) */
-#include "../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include "d3d9rendst.h"
 
 #include <string.h>
 
 /* The numbers left in this file are the Im3D vertex declarations' slots: position, normal, colour, texture
    coordinates and the D3DDECL_END entry (Stream 0xFF, D3DDECLTYPE_UNUSED) in declaration[4]; the other two drop the
-   normal, then the texture coordinates, and end in declaration[3] and [2] (gtasa-windows-matching#32) */
+   normal, then the texture coordinates, and end in declaration[3] and [2] (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/dev/rwsdk/src/pipe/p2/d3d9/nodeD3D9SubmitNoLight.c#28 $";
@@ -246,8 +246,8 @@ RwBool _rwD3D9Im3DRenderOpen(void)
 
    Where it differs from the SDK's text (not available; its object is byte-identical to the exe): three parts are VC6
    register and layout forms, each read off the object. The maintainer accepted them as the original's (class O on
-   gtasa-windows-matching#16, 2026-11-20). The large path's counter is a plain copy of numVertices, as in the unindexed path: fwd's
-   identical-arms `?:` on useTexCoords (sa_modern#3002) isn't needed with the parts below, and VC6 gives the same code either
+   #3296, 2026-11-20). The large path's counter is a plain copy of numVertices, as in the unindexed path: fwd's
+   identical-arms `?:` on useTexCoords (#3002) isn't needed with the parts below, and VC6 gives the same code either
    way (rwx; the `?:` only moved the jump tables' `$L` numbers up 2, where the object has 11 more than ours anyway):
    - one lockedVertices per path: VC6 gives the bottom frame slot to the 4-byte local that reaches the top reference
      count first, and the object shares its slot between two sibling-scope variables (73 -> 31, fwd);
@@ -347,7 +347,7 @@ RwBool rxD3D9SubmitNode(RxPipelineNodeInstance *self, const RxPipelineNodeParam 
             if (numIndices <= numVertices && numIndices <= IM3DMAXINDEXEXPAND)
             {
                 /* A few indices: their vertices are copied out in order and drawn unindexed */
-                /* One lockedVertices per path, for the object's frame slots (class O, gtasa-windows-matching#16) */
+                /* One lockedVertices per path, for the object's frame slots (class O, #3296) */
                 void *lockedVertices;
 
                 if (RwD3D9DynamicVertexBufferLock(vertexSize, numIndices, (void **)&CurrentVertexBuffer3D,
@@ -399,7 +399,7 @@ RwBool rxD3D9SubmitNode(RxPipelineNodeInstance *self, const RxPipelineNodeParam 
             }
             else if (IndexBuffer3D != NULL && numIndices <= IM3DMAXINDICES)
             {
-                /* One lockedVertices per path (class O, gtasa-windows-matching#16) */
+                /* One lockedVertices per path (class O, #3296) */
                 void *lockedVertices;
 
                 if (RwD3D9DynamicVertexBufferLock(vertexSize, numVertices, (void **)&CurrentVertexBuffer3D,
@@ -475,7 +475,7 @@ RwBool rxD3D9SubmitNode(RxPipelineNodeInstance *self, const RxPipelineNodeParam 
                 }
             }
 
-            /* The fallback inside the test, for the object's jumps (not its own epilogue; class O, gtasa-windows-matching#16) */
+            /* The fallback inside the test, for the object's jumps (not its own epilogue; class O, #3296) */
             if (FAILED(hr))
             {
                 /* Anything else is drawn from the pool's own vertices */
@@ -485,7 +485,7 @@ RwBool rxD3D9SubmitNode(RxPipelineNodeInstance *self, const RxPipelineNodeParam 
                                              sizeof(RwIm3DVertex));
             }
 
-            /* The indexed path's own return (class O, gtasa-windows-matching#16), so that no kill marker cuts the zero's register at
+            /* The indexed path's own return (class O, #3296), so that no kill marker cuts the zero's register at
                the numVertices test (see above) */
             return TRUE;
         }

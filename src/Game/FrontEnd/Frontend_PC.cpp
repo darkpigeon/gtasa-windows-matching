@@ -1,23 +1,24 @@
-// FAKEMATCH (gtasa-windows-matching#38): PedIntelligence.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): PedIntelligence.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Peds/PedIntelligence.h"
 // Pad.h ahead of Frontend.h, against Android's order: with Frontend.h first, GETTIMEINMILLISECONDS's body (Frontend.h)
 // sits below the precompiled CTimer::GetCurrentTimeInPauseMode in the file's own IL, so it waits to the end of the unit
-// (the symptom of 2026-11-25-1428 (docs/symptoms/README.md) *), and so do DrawContollerScreenExtraText and DisplayHelperText, which inline it. The
+// (docs/symptoms/2026-11-25-1428-*), and so do DrawContollerScreenExtraText and DisplayHelperText, which inline it. The
 // original has both in place (57d8d0, 57e240). Pad.h, which the file uses (CPad), is read there for its IL: its CPad
-// bodies ahead of Frontend.h are enough (sa_modern#3751 fea). Which header gave the original's unit that IL isn't known
+// bodies ahead of Frontend.h are enough (#3751 fea). Which header gave the original's unit that IL isn't known
 #include "../Core/Pad.h"
 #include "Frontend.h"
 #include "Menus.h"
 // the settings file's version (6), a const with no name. Defined before Camera.h, as the original's .rdata has it right
 // before Camera.h's MAX_HORIZ_MOUSE_ACCEL, which comes before handlingMgr.h's constants (AudioEngine.h brings that): any
 // other order leaves padding after the last of them before ControllerActionsAvailableOnFoot, and the data check of
-// 84ee60 or 84eea0 (sa_modern#383) fails
+// 84ee60 or 84eea0 (#383) fails
 // real name unknown: named from its use: the first thing CMenuManager::SaveSettings writes (was unk_865588)
 const int32 SETTINGS_FILE_VERSION = 6;
 #include "../Core/Camera.h"
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PC/GameAudioEvents.h"
+#include "../Audio/RadioStations.h"  // LoadSettings's check of the radio station
 #include "../Core/controllerconfig.h"
 #include "../Core/Debug.h"
 #include "../Core/FileMgr.h"
@@ -43,10 +44,11 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include <time.h>
 #include <windows.h>
 
+static bool8 GetFxaaSetting();  // the port's FXAA setting, for the Antialiasing setting (below)
 
 #include "../Core/Main.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are the PC menus' layout: places and sizes on the DEFAULT_HUD_WIDTH x
+// The numbers left bare in this file (#4452) are the PC menus' layout: places and sizes on the DEFAULT_HUD_WIDTH x
 // DEFAULT_HUD_HEIGHT screen that StretchX/StretchY scale (the redefine screen's box, titles and back button, its mouse
 // areas), font scales, CRGBA components and full alpha, each used once or twice; Android's Frontend_PC.cpp writes
 // them as literals too, so no name is known for them. Frontend.h names the ones the screens share (REDEFINE_*,
@@ -194,9 +196,9 @@ void CMenuManager::DisplayNoCDScreen()
 
 void CMenuManager::SaveSettings()
 {
-    CFileMgr::SetDirMyDocuments();
-
-    s_native fid = CFileMgr::OpenFile("gta_sa.set", "w+b");
+    // (fix) nothing written when the user's folder isn't there: PC wrote gta_sa.set into the current folder, the game's
+    // (CFileMgr::SetDirMyDocuments)
+    s_native fid = CFileMgr::SetDirMyDocuments() ? CFileMgr::OpenFile("gta_sa.set", "w+b") : 0;
 
     // three bytes spread through the file, which LoadSettings checks
     uint8 Check1 = SETTINGS_CHECK1;
@@ -220,7 +222,11 @@ void CMenuManager::SaveSettings()
         CFileMgr::Write(fid, (char *)&m_field3c, sizeof(m_field3c));
         CFileMgr::Write(fid, (char *)&m_PrefsMipMap, sizeof(m_PrefsMipMap));
         CFileMgr::Write(fid, (char *)&m_PrefsAutoMediaScan, sizeof(m_PrefsAutoMediaScan));
-        CFileMgr::Write(fid, (char *)&m_PrefsAntiAliasing, sizeof(m_PrefsAntiAliasing));
+        {
+            // FXAA's level is the port's: gta_sa.set has the level beneath it, as PC's exe reads it
+            RwInt32 antiAliasing = m_PrefsAntiAliasing == ANTIALIASING_FXAA_LEVEL ? 1 : m_PrefsAntiAliasing;
+            CFileMgr::Write(fid, (char *)&antiAliasing, sizeof(antiAliasing));
+        }
 
         int32 FxQuality = g_fx.GetFxQuality();
 
@@ -228,6 +234,7 @@ void CMenuManager::SaveSettings()
         CFileMgr::Write(fid, (char *)&Check1, sizeof(Check1));
         CFileMgr::Write(fid, (char *)&m_PrefsLOD, sizeof(m_PrefsLOD));
         CFileMgr::Write(fid, (char *)&m_PrefsShowSubtitles, sizeof(m_PrefsShowSubtitles));
+        // PC's Widescreen row: kept in the file, as PC's format has it, and ignored (#5554: widescreen is always on)
         CFileMgr::Write(fid, (char *)&m_PrefsUseWideScreen, sizeof(m_PrefsUseWideScreen));
         CFileMgr::Write(fid, (char *)&m_PrefsFrameLimiter, sizeof(m_PrefsFrameLimiter));
         CFileMgr::Write(fid, (char *)&m_PrefsResolution, sizeof(m_PrefsResolution));
@@ -257,6 +264,26 @@ void CMenuManager::SaveSettings()
     CFileMgr::SetDir("");
 }
 
+// LoadSettings's (a fix of PC's own, #4427): whether a bool read from gta_sa.set holds 0 or 1, as a bool PC wrote does.
+// The byte is looked at as a byte: another value in a bool is undefined, and the ports' compilers flip one with an
+// exclusive or, so a 2 stayed on whatever the menu did (2, 3, 2...)
+static bool IsSavedBool(const bool *pValue)
+{
+    uint8 Byte;
+    memcpy(&Byte, pValue, sizeof(Byte));
+    return Byte <= 1;
+}
+
+// LoadSettings's (a fix of PC's own, #4427): a float PC wrote is a number (not NaN or an infinity)
+static bool IsSavedNumber(float Value)
+{
+    return Value - Value == 0.0f;
+}
+
+// Controller Setup's Vibration row (#5638, below SetVerticalSync): PC's m_PrefsUseVibration, kept in the registry
+bool8 GetVibration();
+static void SetVibration(bool8 on);
+
 void CMenuManager::LoadSettings()
 {
     char FileHeader[50];  // a buffer with room to spare (only 29 bytes are read into it)
@@ -265,6 +292,9 @@ void CMenuManager::LoadSettings()
     uint8 Check1;
     uint8 Check2;
     uint8 Check3;
+
+    // the pad's vibration (#5638): PC's m_PrefsUseVibration, which gta_sa.set doesn't keep, from the registry
+    m_PrefsUseVibration = GetVibration();
 
     CFileMgr::SetDirMyDocuments();
 
@@ -328,13 +358,36 @@ void CMenuManager::LoadSettings()
                 CFileMgr::Read(fid, (char *)&m_PrefsSubSystem, sizeof(m_PrefsSubSystem));
                 CFileMgr::Read(fid, (char *)&Check3, sizeof(Check3));
 
-                if (Check1 == SETTINGS_CHECK1 && Check2 == SETTINGS_CHECK2 && Check3 == SETTINGS_CHECK3)
+                // A fix of PC's own bug (#4427): PC took the values as the file had them once its three check bytes
+                // were right. A damaged gta_sa.set (or one changed by another tool) with a radio station past the
+                // stations overran the radio's tables (entering Audio Setup starts it; a station of 101-127 also ran
+                // its name's key past its buffer), an FX quality past the four left the menu unable to change it, a
+                // bool that wasn't 0 or 1 couldn't be turned off, and a NaN sensitivity or draw distance went into
+                // the camera and the renderer. A file with a value PC can't have written is taken as damaged, as one
+                // with a wrong check byte is: PC's defaults
+                bool bValuesSaved =
+                    m_PrefsRadioStation >= RS_POLICE_BAND && m_PrefsRadioStation <= RS_OFF &&
+                    FxQuality >= FX_QUALITY_LOW && FxQuality <= FX_QUALITY_VERY_HIGH &&
+                    IsSavedNumber(CCamera::m_fMouseAccelHorzntl) && IsSavedNumber(m_PrefsLOD) &&
+                    IsSavedBool(&MousePointerStateHelper.m_bUpAndDownInverted) &&
+                    IsSavedBool(&CVehicle::m_bEnableMouseSteering) && IsSavedBool(&CVehicle::m_bEnableMouseFlying) &&
+                    IsSavedBool(&m_PrefsMipMap) && IsSavedBool(&m_PrefsAutoMediaScan) &&
+                    IsSavedBool(&m_PrefsSavePhotosToGallery) && IsSavedBool(&m_PrefsJoyLeftXInvert) &&
+                    IsSavedBool(&m_PrefsJoyLeftYInvert) && IsSavedBool(&m_PrefsJoyRightXInvert) &&
+                    IsSavedBool(&m_PrefsJoyRightYInvert) && IsSavedBool(&m_PrefsJoyLeftAxisInvert) &&
+                    IsSavedBool(&m_PrefsJoyRightAxisInvert);
+
+                if (Check1 == SETTINGS_CHECK1 && Check2 == SETTINGS_CHECK2 && Check3 == SETTINGS_CHECK3 &&
+                    bValuesSaved)
                 {
                     CCamera::m_bUseMouse3rdPerson = m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD;
                     CRenderer::SetLodDistanceScale(m_PrefsLOD);
                     g_fx.SetFxQuality((FxQuality_e)FxQuality);
                     gamma.setGamma(m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
                     m_PrefsAntiAliasing = m_PrefsAntiAliasingDisp;
+                    // no antialiasing with the port's FXAA setting on is the menu's FXAA
+                    if (m_PrefsAntiAliasing <= 1 && GetFxaaSetting())
+                        m_PrefsAntiAliasing = m_PrefsAntiAliasingDisp = ANTIALIASING_FXAA_LEVEL;
                     m_field1ade = true;
                     AudioEngine.SetMusicMasterVolume(FrontEndMenuManager.m_PrefsMusicVolume);
                     AudioEngine.SetEffectsMasterVolume(FrontEndMenuManager.m_PrefsSfxVolume);
@@ -387,7 +440,244 @@ void CMenuManager::ResetHelperText()
     DefaultsFadeCounter = HELPER_FADE_START;
 }
 
+// The frame limit (#4932, GTA_FIXES; the user's choice, 2026-12-03): Display Setup's "Frame Limiter" cycles through
+// these, 0 uncapped. gta_sa.set keeps PC's on/off byte, m_PrefsFrameLimiter: on is 30 (PC's RsGlobal.maxFPS, what
+// PC's limiter gives), off any other; the other limits are kept beside the settings PC keeps in the registry
+// ("FrameLimit": the Windows builds' registry, the ports' settings.ini). A .set PC saved with the limiter on gives
+// 30, with it off the registry's limit (uncapped if none)
+static const int32 FrameLimits[] = {25, 30, 60, 90, 120, 140, 300, 0};
+static int32 ChosenFrameLimit = -1;  // the registry's, read once
 
+bool ReadRegistryNumber(const char *name, int32 *value);  // osw.cpp's (osw_linux.cpp's): a REG_SZ or a REG_DWORD
+LONG WriteRegistryString(const char *name, const char *value);
+
+int32 GetFrameLimit()
+{
+    if (ChosenFrameLimit < 0)
+        ReadRegistryNumber("FrameLimit", &ChosenFrameLimit);  // 0 (uncapped) if there's none
+    if (FrontEndMenuManager.m_PrefsFrameLimiter)
+        return 30;
+    for (int32 i = 0; i < (int32)(sizeof(FrameLimits) / sizeof(FrameLimits[0])); i++)
+    {
+        if (FrameLimits[i] == ChosenFrameLimit && ChosenFrameLimit != 30)
+            return ChosenFrameLimit;
+    }
+    return 0;
+}
+
+// the next limit (step 1) or the one before (-1), wrapping
+static void ChangeFrameLimit(int32 step)
+{
+    const int32 count = (int32)(sizeof(FrameLimits) / sizeof(FrameLimits[0]));
+    int32 limit = GetFrameLimit();
+    int32 index = 0;
+    for (int32 i = 0; i < count; i++)
+    {
+        if (FrameLimits[i] == limit)
+            index = i;
+    }
+    index = (index + step + count) % count;
+    ChosenFrameLimit = FrameLimits[index];
+    FrontEndMenuManager.m_PrefsFrameLimiter = ChosenFrameLimit == 30;
+    char value[16];
+    sprintf(value, "%d", (int)ChosenFrameLimit);
+    WriteRegistryString("FrameLimit", value);
+}
+
+// Display Setup's "Vertical Sync" row (the user's request, 2026-12-10; in PC's Widescreen row's place, #5554): on, the
+// flip in play waits for the refresh or presents through a mailbox, never tearing (#5322); off, it doesn't wait and
+// may tear, for the least latency (osw.cpp's and osw_linux.cpp's PlayFlipFlags read it at every flip, so a change
+// shows at the next frame). Kept as #5486 kept it, beside the frame limit in the registry (the ports' settings.ini):
+// "AllowTearing", 1 for off, anything else or none for on (the default), a REG_DWORD or a string. A registry without
+// it gets "0" written, so the choice is there to find. gta_sa.set keeps PC's layout: the Widescreen byte stays ignored
+static int8 ChosenVerticalSync = -1;  // the registry's, read once
+
+bool8 GetVerticalSync()
+{
+    if (ChosenVerticalSync < 0)
+    {
+        int32 value;
+        if (!ReadRegistryNumber("AllowTearing", &value))
+            WriteRegistryString("AllowTearing", "0");
+        ChosenVerticalSync = value == 1 ? 0 : 1;
+    }
+    return ChosenVerticalSync != 0;
+}
+
+// the row's toggle, and Display Setup's Restore Defaults (on; not in SetDefaultPreferences, which the menu's
+// constructor calls before settings.ini is there)
+static void SetVerticalSync(bool8 on)
+{
+    ChosenVerticalSync = on ? 1 : 0;
+    WriteRegistryString("AllowTearing", on ? "0" : "1");
+}
+
+// Controller Setup's "Vibration" row (#5638; the user's choice, 2026-12-11): whether the pad shakes (win/PadDevices.cpp
+// plays CPad's shake on its motors). It's PC's own switch, CMenuManager's m_PrefsUseVibration, which CPad's StartShake,
+// StartShake_Distance and StartShake_Train test before they set a shake: PC sets it on in the constructor and never
+// changes it, with no menu row (the PlayStation 2's controller menu had one, whose text, FEC_VIB, PC's GXT keeps) and
+// no byte in gta_sa.set. gta_sa.set keeps PC's layout, so the choice is kept as Vertical Sync's is, in the registry
+// (the ports' settings.ini): "Vibration", 0 for off, anything else or none for on (the default). A registry without it
+// gets "1" written, so the choice is there to find. LoadSettings puts it in m_PrefsUseVibration at the start
+static int8 ChosenVibration = -1;  // the registry's, read once
+
+bool8 GetVibration()
+{
+    if (ChosenVibration < 0)
+    {
+        int32 value = 1;
+        if (!ReadRegistryNumber("Vibration", &value))
+        {
+            WriteRegistryString("Vibration", "1");
+            value = 1;
+        }
+        ChosenVibration = value == 0 ? 0 : 1;
+    }
+    return ChosenVibration != 0;
+}
+
+// the row's toggle, and Controller Setup's Restore Defaults (on, as PC's constructor sets it)
+static void SetVibration(bool8 on)
+{
+    ChosenVibration = on ? 1 : 0;
+    FrontEndMenuManager.m_PrefsUseVibration = on;
+    WriteRegistryString("Vibration", on ? "1" : "0");
+}
+
+// Frame Pacing (#5588; not PC's, and no menu row): with it on, where the renderer can tell when a frame is on screen
+// (Vulkan's VK_KHR_present_wait), a frame that waits for the refresh starts only once the one before it is shown
+// (osw.cpp's and osw_linux.cpp's WaitForFrameLimit), so frames don't queue up ahead of the display. Kept in the
+// registry (the ports' settings.ini) as "FramePacing", 1 on, anything else or none off (the default); a registry
+// without it gets "0" written, so the choice is there to find. $GTASA_PORT_FRAME_PACING's 0 or 1 overrides it (a
+// test's). Read once
+bool8 GetFramePacing()
+{
+    static int8 chosen = -1;
+    if (chosen < 0)
+    {
+        int32 value;
+        if (!ReadRegistryNumber("FramePacing", &value))
+        {
+            WriteRegistryString("FramePacing", "0");
+            value = 0;
+        }
+        chosen = value == 1 ? 1 : 0;
+        const char *test = getenv("GTASA_PORT_FRAME_PACING");
+        if (test && *test)
+            chosen = atoi(test) != 0 ? 1 : 0;
+    }
+    return chosen != 0;
+}
+
+// Display Setup > Advanced's "Smooth Gradients" row (#5614, the user's choice, 2026-12-10): not PC's. On, the renderers
+// keep the frame in 16 bits a channel until the swap (the back buffer, its resolve and the camera textures the post
+// effects draw through, as unorm: they clamp as PC's 8-bit ones do) and dither the swap's 8-bit output by up to one
+// level, which smooths the bands PC's colour filter (CPostEffects::ColourFilter's gain of 1.5 to 2.1 on an 8-bit frame)
+// and the brightness ramp leave in gradients. On is the default (the user's choice, 2026-12-10); off is PC's 8-bit
+// frame, unchanged. The renderers read it at every swap (the ports' rwmbr_os.cpp, the D3D9 driver's d3d9device.c), so a
+// change shows at the next frame. Kept in the registry (the ports' settings.ini) as "SmoothGradients", 0 off, anything
+// else or none on, a REG_DWORD or a string; a registry without it gets "1" written, so the choice is there to find
+static int8 ChosenSmoothGradients = -1;  // the registry's, read once
+
+bool8 GetSmoothGradients()
+{
+    if (ChosenSmoothGradients < 0)
+    {
+        int32 value;
+        ChosenSmoothGradients = 1;
+        if (!ReadRegistryNumber("SmoothGradients", &value))
+            WriteRegistryString("SmoothGradients", "1");
+        else if (value == 0)
+            ChosenSmoothGradients = 0;
+    }
+    return ChosenSmoothGradients != 0;
+}
+
+// for the renderers, in C (RenderWare's D3D9 driver): Smooth Gradients' row, or $GTASA_PORT_SMOOTH_GRADIENTS's 0 or 1
+// (a test's, as $GTASA_PORT_FXAA is), which the menu doesn't show
+extern "C" int PortSmoothGradients(void)
+{
+    const char *test = getenv("GTASA_PORT_SMOOTH_GRADIENTS");
+    if (test && *test)
+        return atoi(test) != 0;
+    return GetSmoothGradients() != 0;
+}
+
+// the row's toggle, and Display Setup's Restore Defaults (on)
+static void SetSmoothGradients(bool8 on)
+{
+    ChosenSmoothGradients = on ? 1 : 0;
+    WriteRegistryString("SmoothGradients", on ? "1" : "0");
+}
+
+// Display Setup > Advanced's "Discord Presence" row (#5599; port/linux/platform/discord_presence.cpp, which keeps
+// it in the registry, the ports' settings.ini, as DiscordPresence)
+bool8 GetDiscordPresence();
+void SetDiscordPresence(bool8 on);
+
+// The Antialiasing setting's levels (docs/linux-port.md#antialiasing, GTA_PORT): PC's, 1 (none) to
+// ANTIALIASING_MAX_LEVEL samples as far as the device has them, shown as PC shows them (OFF, "1" to "3"); then the
+// port's 8 and 16 samples where its renderer has them, shown as "8x" and "16x"; then FXAA, shown as "FXAA": the port's
+// FXAA with the device's lowest level (1). Their texts are the same in every language, so they're written as they are,
+// with no GXT key. gta_sa.set keeps the level as PC's exe reads it (8 or 16, which it takes as its card's highest;
+// FXAA as 1): FXAA itself is the port's FXAA setting ("FXAA": settings.ini, the Windows exe's registry), which the
+// menu sets when a level is applied and reads back when gta_sa.set is loaded
+static const int32 PortAntiAliasingLevels[] = {8, 16};
+
+// the port's FXAA setting, read from the registry or written to it (render_null.cpp reads it with each level)
+static bool8 GetFxaaSetting()
+{
+    int32 value;
+    ReadRegistryNumber("FXAA", &value);  // 0 (off) if there's none
+    return value != 0;
+}
+
+static void SetFxaaSetting(bool8 on) { WriteRegistryString("FXAA", on ? "1" : "0"); }
+
+// the levels the menu cycles through, into levels: how many
+static int32 GetAntiAliasingLevels(int32 *levels)
+{
+    const int32 maxLevels = (int32)RwD3D9EngineGetMaxMultiSamplingLevels();
+    int32 count = 0;
+    for (int32 level = 1; level <= ANTIALIASING_MAX_LEVEL && level <= maxLevels; level++)
+        levels[count++] = level;
+    if (count == 0)
+        levels[count++] = 1;
+    for (int32 i = 0; i < (int32)(sizeof(PortAntiAliasingLevels) / sizeof(PortAntiAliasingLevels[0])); i++)
+    {
+        if (PortAntiAliasingLevels[i] <= maxLevels)
+            levels[count++] = PortAntiAliasingLevels[i];
+    }
+    levels[count++] = ANTIALIASING_FXAA_LEVEL;
+    return count;
+}
+
+// the next level (step 1) or the one before (-1), wrapping; a level that isn't one of them (a .set's) steps from 1
+static void ChangeAntiAliasingLevel(int32 step)
+{
+    int32 levels[ANTIALIASING_MAX_LEVEL + sizeof(PortAntiAliasingLevels) / sizeof(PortAntiAliasingLevels[0]) + 1];
+    const int32 count = GetAntiAliasingLevels(levels);
+    int32 index = 0;
+    for (int32 i = 0; i < count; i++)
+    {
+        if (levels[i] == FrontEndMenuManager.m_PrefsAntiAliasingDisp)
+            index = i;
+    }
+    index = (index + step + count) % count;
+    FrontEndMenuManager.m_PrefsAntiAliasingDisp = levels[index];
+}
+
+// the text the menu shows for one of the port's levels (Frontend.cpp's DrawStandardMenus), NULL for PC's own
+const char *GetAntiAliasingText(int32 level)
+{
+    if (level == ANTIALIASING_FXAA_LEVEL)
+        return "FXAA";
+    if (level == 8)
+        return "8x";
+    if (level == 16)
+        return "16x";
+    return NULL;
+}
 
 bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
 {
@@ -438,8 +728,20 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         }
         break;
     case MENUOPT_ONOFF_FRAME:
-        m_PrefsFrameLimiter = !m_PrefsFrameLimiter;
+        ChangeFrameLimit(LeftRight < 0 ? -1 : 1);  // the frame limit (#4932): Enter steps on as the right arrow does
         SaveSettings();
+        break;
+    case MENUOPT_ONOFF_VSYNC:
+        SetVerticalSync(!GetVerticalSync());  // kept in the registry, not gta_sa.set
+        break;
+    case MENUOPT_ONOFF_SMOOTH_GRADIENTS:
+        SetSmoothGradients(!GetSmoothGradients());  // kept in the registry (#5614), not gta_sa.set
+        break;
+    case MENUOPT_ONOFF_DISCORD:
+        SetDiscordPresence(!GetDiscordPresence());  // Discord Rich Presence (#5599), kept in the registry
+        break;
+    case MENUOPT_ONOFF_VIBRATION:
+        SetVibration(!m_PrefsUseVibration);  // the pad's vibration (#5638), kept in the registry, not gta_sa.set
         break;
     case MENUOPT_ONOFF_MIPMAP:
         if (m_MainMenu)
@@ -520,29 +822,12 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
     case MENUOPT_ANTIALIASING:
         if (!EnterMenuOption)
         {
-            if (LeftRight > 0)
-            {
-                m_PrefsAntiAliasingDisp++;
-
-                if (m_PrefsAntiAliasingDisp > ANTIALIASING_MAX_LEVEL || m_PrefsAntiAliasingDisp > RwD3D9EngineGetMaxMultiSamplingLevels())
-                    m_PrefsAntiAliasingDisp = 1;
-            }
-            else
-            {
-                m_PrefsAntiAliasingDisp--;
-
-                if (m_PrefsAntiAliasingDisp < 1)
-                {
-                    if (RwD3D9EngineGetMaxMultiSamplingLevels() > ANTIALIASING_MAX_LEVEL)
-                        m_PrefsAntiAliasingDisp = ANTIALIASING_MAX_LEVEL;
-                    else
-                        m_PrefsAntiAliasingDisp = RwD3D9EngineGetMaxMultiSamplingLevels();
-                }
-            }
+            ChangeAntiAliasingLevel(LeftRight > 0 ? 1 : -1);  // with the port's levels after PC's
         }
         else if (m_PrefsAntiAliasingDisp != m_PrefsAntiAliasing)
         {
             m_PrefsAntiAliasing = m_PrefsAntiAliasingDisp;
+            SetFxaaSetting(m_PrefsAntiAliasing == ANTIALIASING_FXAA_LEVEL);  // before the level: it's read with it
             RwD3D9ChangeMultiSamplingLevels(m_PrefsAntiAliasing);
             CSettings__SetCurrentVideoMode(m_PrefsResolution);
             SaveSettings();
@@ -575,12 +860,21 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
 
         switch (aScreens[CurrentScreen].m_aEntries[2].m_nTargetMenu)
         {
+        case SCR_DISPLAY:
+            // Display Setup's Restore Defaults: SetDefaultPreferences resets Advanced's rows with it (the frame
+            // limiter's 30), and the Vertical Sync, Discord Presence and Smooth Gradients rows to their default, on
+            SetVerticalSync(true);
+            SetDiscordPresence(true);
+            SetSmoothGradients(true);
+            break;
         case SCR_DISPLAY_ADVANCED:
+            SetFxaaSetting(false);  // the default, off, as the level's
             RwD3D9ChangeMultiSamplingLevels(m_PrefsAntiAliasing);
             CSettings__SetCurrentVideoMode(m_PrefsResolution);
             break;
         case SCR_CONTROLLER_CONFIG_PC:
             ControlsManager.ReinitControls();
+            SetVibration(true);  // Controller Setup's Vibration row (#5638): its default, on, as PC's constructor sets it
             break;
         }
 
@@ -679,6 +973,51 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
     return action_done;
 }
 
+// The ports' languages (docs/linux-port.md#languages, not PC's). PC 1.0's US exe offers English and Spanish only
+// (aScreens's language screen), though the code above and CText::Load handle all five; its files have american.gxt
+// and spanish.gxt only. The European release's french.gxt, german.gxt and italian.gxt are the player's to copy into
+// text\. The language screen lists the languages whose GXT is there, in LANGUAGE order, with PC's first entry's place
+// and Back kept last; the system's language is the one in use when its GXT is there, else English (PC's US exe:
+// Spanish for a Spanish user, else English). gta_sa.set's saved language, read after this, wins as on PC.
+static bool8 LanguageTextExists(int32 Language)
+{
+    static const char *const Filenames[] = {"AMERICAN.GXT", "FRENCH.GXT", "GERMAN.GXT", "ITALIAN.GXT", "SPANISH.GXT"};
+
+    CFileMgr::SetDir("TEXT");
+    s_native fid = CFileMgr::OpenFile(Filenames[Language], "rb");
+    CFileMgr::SetDir("");
+    if (!fid)
+        return false;
+    CFileMgr::CloseFile(fid);
+    return true;
+}
+
+void InitialiseLanguages(int32 SystemLanguage)
+{
+    static const char *const Keys[] = {"FEL_ENG", "FEL_FRE", "FEL_GER", "FEL_ITA", "FEL_SPA"};
+    sMenuEntry *pEntries = aScreens[SCR_LANGUAGE].m_aEntries;
+    // PC's three entries, kept from the first call: English at the screen's place, Spanish placed after it, Back
+    static sMenuEntry First = pEntries[0];
+    static sMenuEntry Next = pEntries[1];
+    static sMenuEntry Back = pEntries[2];
+    int32 NumEntries = 0;
+
+    for (int32 Language = LANGUAGE_ENGLISH; Language <= LANGUAGE_SPANISH; Language++)
+    {
+        // English always: the game doesn't start without american.gxt
+        if (Language != LANGUAGE_ENGLISH && !LanguageTextExists(Language))
+            continue;
+        sMenuEntry Entry = NumEntries == 0 ? First : Next;
+        Entry.m_nAction = MENUOPT_LANGUAGE_ENGLISH + Language;
+        strncpy(Entry.m_szName, Keys[Language], sizeof(Entry.m_szName));
+        pEntries[NumEntries++] = Entry;
+    }
+    pEntries[NumEntries++] = Back;
+    memset(&pEntries[NumEntries], 0, (NUM_MENU_ENTRIES - NumEntries) * sizeof(sMenuEntry));
+
+    FrontEndMenuManager.m_PrefsLanguage =
+        SystemLanguage != LANGUAGE_ENGLISH && LanguageTextExists(SystemLanguage) ? SystemLanguage : LANGUAGE_ENGLISH;
+}
 
 // List the mission packs (MPACK//MPACK<n>//MPACK.DAT in the user's documents, n up to 24): each file holds
 // '#'-separated fields, alternately a pack's id and its name. Then the pack list screen, or a "none found" one
@@ -710,8 +1049,9 @@ void CMenuManager::ProcessMissionPackNewGame()
             char tempname;
             uint8 count = 0;
 
-            // original bug: a uint8 counter, so a file over 255 bytes never ends the loop
-            for (uint8 c = 0; c < ends; c++)
+            // A fix of PC's own bug (#4427): PC's counter was a uint8, so a file over 255 bytes never ended the loop
+            // (the game hung on "New Game" with such a pack). The pack names and ids are read as before
+            for (int32 c = 0; c < ends; c++)
             {
                 CFileMgr::Read(fid, &tempname, 1);
 
@@ -744,6 +1084,12 @@ void CMenuManager::ProcessMissionPackNewGame()
         }
     }
 
+    // A fix of PC's own bug (#4758, GTA_FIXES: docs/decompiling.md): the scan leaves the working directory in the
+    // user's documents (57d520 calls SetDirMyDocuments and never SetDir), so until something sets it back the game's
+    // relative opens fail there. With the menu over a game that has a stream track, the frame loop's
+    // IsBeatInfoPresent reads the track's header from AUDIO\STREAMS\ in that folder: the open fails, and PC reads from
+    // INVALID_HANDLE_VALUE, which Windows fails and the port's shim used to crash on
+    CFileMgr::SetDir("");
 
     if (packFound)
         SwitchToNewScreen(SCR_MISSIONPACKLIST);
@@ -913,7 +1259,7 @@ void CMenuManager::DrawContollerScreenExtraText(int StartingYPos)
             // a named colour, as the asm shows: the original copies it from its stack slot after the constructor,
             // where the two SetColor(CRGBA(...)) temporaries above read theirs through the constructor's eax (with
             // SetColor(CRGBA(200, 50, 50, 255)) it's 58 bytes off). Nothing contradicts it: mobile compiles this
-            // PC-only block out, so its DWARF can't list the block's locals (sa_modern#2387)
+            // PC-only block out, so its DWARF can't list the block's locals (#2387)
             CRGBA ComboColour(200, 50, 50, 255);
 
             CFont::SetColor(ComboColour);
@@ -946,9 +1292,11 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom)
             AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
             EscapeKeyPressed = true;
         }
+        // Fix from SilentPatch (MIT, by Silent): Num5 can be bound, as the 1.01 patch allows. The 1.0 exe refused it
+        // here, though the key is read and named like the other numpad keys (CControllerConfigManager, gtaTranslateKey)
         else if (*pControlEdit == 0 || *pControlEdit == rsF1 || *pControlEdit == rsF2 || *pControlEdit == rsF3 ||
-                 *pControlEdit == rsF9 || *pControlEdit == rsLEFT_WINDOW_KEY || *pControlEdit == rsNUMPAD_FIVE ||
-                 *pControlEdit == rsRIGHT_WINDOW_KEY || *pControlEdit == rsRALT)
+                 *pControlEdit == rsF9 || *pControlEdit == rsLEFT_WINDOW_KEY || *pControlEdit == rsRIGHT_WINDOW_KEY ||
+                 *pControlEdit == rsRALT)
         {
             AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
             RestrictedKeyPressed = true;
@@ -1043,7 +1391,9 @@ void CMenuManager::SaveStatsToFile()
     char *MissionName;
     FILE *fid;
 
-    CFileMgr::SetDirMyDocuments();
+    // (fix) nothing written when the user's folder isn't there: PC wrote stats.html into the current folder, the game's
+    // (CFileMgr::SetDirMyDocuments)
+    bool InUserFolder = CFileMgr::SetDirMyDocuments();
 
     _strdate(StatsDate);
 
@@ -1052,7 +1402,7 @@ void CMenuManager::SaveStatsToFile()
     else
         MissionName = TheText.Get("ITBEG");
 
-    fid = fopen("stats.html", "w");
+    fid = InUserFolder ? fopen("stats.html", "w") : NULL;
 
     if (fid)
     {
@@ -1127,11 +1477,14 @@ void CMenuManager::SaveStatsToFile()
             case 2:
                 fprintf(fid, "%s", GxtCharToAscii(TheText.Get("FES_WEA"), 0));
                 break;
+            // Fix from SilentPatch (MIT, by Silent): stats.html's GANGS and CRIMES headings (by sndth)
+            // aren't swapped. CStats::ConstructStatLine's category 3 is the crime stats and 4 the gang stats (the
+            // stats menu's FES_CRI and FES_GAN, in that order), and PC headed 3 GANGS and 4 CRIMES
             case 3:
-                fprintf(fid, "%s", GxtCharToAscii(TheText.Get("FES_GAN"), 0));
+                fprintf(fid, "%s", GxtCharToAscii(TheText.Get("FES_CRI"), 0));
                 break;
             case 4:
-                fprintf(fid, "%s", GxtCharToAscii(TheText.Get("FES_CRI"), 0));
+                fprintf(fid, "%s", GxtCharToAscii(TheText.Get("FES_GAN"), 0));
                 break;
             case 5:
                 fprintf(fid, "%s", GxtCharToAscii(TheText.Get("FES_ACH"), 0));
@@ -1245,7 +1598,11 @@ void CMenuManager::DisplayHelperText(char *passedHelper)
         // every HELPER_FADE_TIME ms, and reset to 0 when it runs out
         if (CurrentHelperMessage != HELPER_NONE && CurrentHelperMessage != HELPER_APPLY)
         {
-            if (GETTIMEINMILLISECONDS() - LastFlash > HELPER_FADE_TIME)
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The fade steps in a
+            // frame more than HELPER_FADE_TIME (10) ms after the last step, which at 25 fps is every frame and at 300 one
+            // frame in 4, so a helper text faded out in 6 s at 25 fps and 2 s at 140 and 300. Here a step is taken once a
+            // frame that starts a new HELPER_FADE_FRAME_MS, one of PC's 25 fps frames, so at 25 fps nothing changes
+            if (CTimer::IsNewStepSince(GETTIMEINMILLISECONDS(), LastFlash, HELPER_FADE_FRAME_MS))
             {
                 LastFlash = GETTIMEINMILLISECONDS();
                 DefaultsFadeCounter -= HELPER_FADE_STEP;
@@ -2253,6 +2610,12 @@ void CMenuManager::UserInput()
     MousePosX = WinMousePosX;
     MousePosY = WinMousePosY;
 
+    // the 4:3 front end in the middle (#5554, drawMenu): the pointer's place on PC's stretched
+    // screen the menus are laid out on
+    if (CDraw::GetWideScreenScale() > 1.0f)
+        MousePosX = (Int32)((WinMousePosX - RsGlobal.screenWidth * (1.0f - 1.0f / CDraw::GetWideScreenScale()) * 0.5f) *
+                            CDraw::GetWideScreenScale());
+
     if (MousePosX < 0)
         MousePosX = 0;
     if (MousePosX > RsGlobal.screenWidth)
@@ -2378,7 +2741,7 @@ void CMenuManager::UserInput()
 
     // the original calls GetPad(0) twice for the walk input, as calling the static GetPad through a pad does.
     // Android calls LIB_KeyboardIsDown for the arrow keys here. Both arrows are read through GetPad(0), as
-    // ControllerConfig.cpp reads the keys: the original has no copy of an inline CPad::GetLeftArrow (sa_modern#3901, sa_modern#811)
+    // ControllerConfig.cpp reads the keys: the original has no copy of an inline CPad::GetLeftArrow (#3901, #811)
     if (CPad::GetPad(0)->NewKeyState.kLEFT || CPad::GetPad(0)->GetPad(0)->GetPedWalkLeftRight() < 0 ||
         CPad::GetPad(0)->DPadLeftDown())
     {

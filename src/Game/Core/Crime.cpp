@@ -6,12 +6,16 @@
 #include "../Peds/PedType.h"
 #include "../Peds/PlayerPed.h"
 #include "../Text/text.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84d930-84d9d0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84d930-84d9d0, #383)
 #include "../Vehicles/handlingMgr.h"
 
 #include "../Text/messages.h"
+#include "../Audio/PC/GlobalSpeechContexts.h"
+#include "../Event/EventTypes.h"
+#include "../Event/Events.h"
+#include "../Peds/PedIntelligence.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the immediate detection ranges (60, 30 and 14
+// The numbers left bare in this file (#4452), Android's literals too: the immediate detection ranges (60, 30 and 14
 // m by crime), and a good citizen's 5000 ms message and 50 points
 
 float CCrime::FindImmediateDetectionRange(eCrimeType CrimeType)
@@ -42,16 +46,43 @@ void CCrime::ReportCrime(eCrimeType CrimeType, CEntity *pVictim, CPed *pCommited
         Int32 PedType = ((CPed *)pVictim)->GetPedType();
         bPoliceDontCare = CPedType::PoliceDontCareAboutCrimesAgainstPedType(PedType);
     }
+    // Fix from SilentPatch (MIT, by Silent): the Good Citizen Bonus. Hitting a ped the police are after, with no
+    // wanted level, was to give $50 and no crime, but the test is bBeingChasedByPolice, a flag nothing in the game
+    // sets (a leftover), so the bonus never came. A ped fleeing from cops is one whose current event is
+    // EVENT_PED_TO_FLEE from a cop, as SilentPatch has it; the flag now marks a ped the bonus was given for, so it's
+    // given once, and hitting that ped again still isn't a crime. The cop thanks the player (GOOD_CITIZEN, a cops'
+    // line never said before). 1.0's texts have no GOODBOY; the releases' texts, built from sa_data_files (README, "The
+    // data files"), add it in each language, and SilentPatch's English text stands in for it in a text without it
     if (CrimeType == CRIME_HIT_PED && pVictim->GetIsTypePed() && IsPedPointerValid((CPed *)pVictim) &&
-        ((CPlayerPed *)pCommitedby)->GetWantedLevel() == 0 && ((CPed *)pVictim)->m_nPedFlags.bBeingChasedByPolice)
+        ((CPlayerPed *)pCommitedby)->GetWantedLevel() == 0)
     {
         CPed *pVictimPed = (CPed *)pVictim;
-        if (pVictimPed->GetPedState() != PED_DIE && pVictimPed->GetPedState() != PED_DEAD)
+        CPed *pChasingCop = NULL;
+        bool bFleeingFromCops = pVictimPed->m_nPedFlags.bBeingChasedByPolice;
+        if (!bFleeingFromCops)
         {
-            CMessages::AddBigMessage(TheText.Get("GOODBOY"), 5000, 0);
-            CWorld::Players[CWorld::PlayerInFocus].Score += 50;
+            CEvent *pEvent = pVictimPed->GetPedIntelligence()->GetCurrentEvent();
+            if (pEvent && pEvent->GetEventType() == CEventTypes::EVENT_PED_TO_FLEE)
+            {
+                pChasingCop = ((CEventPedToFlee *)pEvent)->GetPedToFlee();
+                bFleeingFromCops = pChasingCop && pChasingCop->GetPedType() == PEDTYPE_COP;
+            }
         }
-        return;
+        if (bFleeingFromCops)
+        {
+            if (!pVictimPed->m_nPedFlags.bBeingChasedByPolice && pVictimPed->GetPedState() != PED_DIE &&
+                pVictimPed->GetPedState() != PED_DEAD)
+            {
+                static char GoodCitizenText[] = "$50 Good Citizen Bonus!";
+                char *pText = TheText.Get("GOODBOY");
+
+                pVictimPed->m_nPedFlags.bBeingChasedByPolice = true;
+                pChasingCop->Say(CONTEXT_GLOBAL_GOOD_CITIZEN, 0, 1.0f, false, false, false);
+                CMessages::AddBigMessage(pText[0] != '\0' ? pText : GoodCitizenText, 5000, 0);
+                CWorld::Players[CWorld::PlayerInFocus].Score += 50;
+            }
+            return;
+        }
     }
     if (CrimeType == CRIME_NONE)
         return;

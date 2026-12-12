@@ -12,10 +12,10 @@
 #include "../Task/Task.h"
 #include "../Task/TaskTypes.h"
 #include "../Weapons/WeaponInfo.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (851360-851400, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (851360-851400, #383)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the limbs' and the slope's angles, named in
+// The numbers left bare in this file (#4452) are Android's literals too: the limbs' and the slope's angles, named in
 // place as their statics' first values (DEGTORAD(45.0f) and the like), the 0.01 under which a slope or roll counts as
 // none and the 0.9 blend past which a limb counts as at its target
 
@@ -206,10 +206,10 @@ bool CPedIK::PointGunInDirection(float yaw, float pitch, bool bRollPitch, float 
 
     float fHipYaw;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
     // fHipY and fHipX are invented: libGTASA's DWARF has no such locals (only fHipYaw, 297), and
     // Android passes -pMatrix->at.y and -pMatrix->at.x to ATan2 directly. cl evaluates an inline's arguments right to
-    // left (x first, as a constructor's, PR sa_modern#2090), but the original computes y first, so Android's form gives other
+    // left (x first, as a constructor's, PR #2090), but the original computes y first, so Android's form gives other
     // bytes (PointGunInDirection differs); the locals give y its own statement first
     float fHipY = -pMatrix->at.y;
     float fHipX = -pMatrix->at.x;

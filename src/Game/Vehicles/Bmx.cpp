@@ -25,7 +25,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Bmx.cpp has 42 of their 44 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CBmx::CBmx(int nModelIndex, UInt8 CreatedBy)
     : CBike(nModelIndex, CreatedBy)
@@ -127,6 +127,9 @@ static const float MAX_CROUCH_ANIM_POS = 0.2f;
 static const float BMX_BUNNYHOP_FORCE = 0.06f;
 static const float BMX_BUNNYHOP_TURNF = 0.01f;
 static const float BMX_BUNNYHOP_JUMPPLAYSPEED = 1.5f;
+// ProcessAI's on-rails wheel turn (#4956): the share of ProcessWheelRotation's turn a time step added a time step
+// (all of it once a frame at PC's 25 fps)
+static const float BMX_ON_RAILS_WHEEL_TURN_PER_TIME_STEP = 0.5f;
 
 void CBmx::ProcessControl()
 {
@@ -291,9 +294,15 @@ bool CBmx::ProcessAI(uint32 &nProcContFlags)
 
         pHandling->Transmission.CalculateGearForSimpleCar(AutoPilot.ActualSpeed / 50.0f, m_nCurrentGear);
 
-        m_aWheelPitchAngles[0] += ProcessWheelRotation(WS_ROLLING, GetMatrix().GetForward(), m_vecMoveSpeed,
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page), as CAutomobile's on-rails
+        // wheels: PC adds the turn a time step once a frame; here half of it a time step (all of it in a 25 fps frame,
+        // BMX_ON_RAILS_WHEEL_TURN_PER_TIME_STEP), so at 25 fps nothing changes. CBike's arm already multiplies by the
+        // time step
+        m_aWheelPitchAngles[0] += BMX_ON_RAILS_WHEEL_TURN_PER_TIME_STEP * CTimer::GetTimeStep() *
+                                  ProcessWheelRotation(WS_ROLLING, GetMatrix().GetForward(), m_vecMoveSpeed,
                                                        0.5f * pModelInfo->GetWheelScale(true));
-        m_aWheelPitchAngles[1] += ProcessWheelRotation(WS_ROLLING, GetMatrix().GetForward(), m_vecMoveSpeed,
+        m_aWheelPitchAngles[1] += BMX_ON_RAILS_WHEEL_TURN_PER_TIME_STEP * CTimer::GetTimeStep() *
+                                  ProcessWheelRotation(WS_ROLLING, GetMatrix().GetForward(), m_vecMoveSpeed,
                                                        0.5f * pModelInfo->GetWheelScale(false));
 
         PlayHornIfNecessary();
@@ -793,7 +802,7 @@ void CBmx::GetFrameOffset(float &fZOffset, float &fAngleOffset)
 
 void CBmx::PreRender()
 {
-    // libGTASA's bMoveWheels (Bmx.cpp:1138): a static of this function, as its DIE comes ahead of `this` (sa_modern#3549), where
+    // libGTASA's bMoveWheels (Bmx.cpp:1138): a static of this function, as its DIE comes ahead of `this` (#3549), where
     // Android's text has a local. Nothing here writes it. PC has it after the file's header constants, in a section of
     // its own (c1c83c)
     static bool bMoveWheels;
@@ -1046,10 +1055,10 @@ void CBmx::PreRender()
     }
 }
 
-// FAKEMATCH (gtasa-windows-matching#26): libGTASA's DWARF has these two bodies in class (Bmx.h:42 and :45, decl_line and rows alike).
+// FAKEMATCH (#4396): libGTASA's DWARF has these two bodies in class (Bmx.h:42 and :45, decl_line and rows alike).
 // Defined here, out of class and after GetFrameOffset (the unit's last first-pass function), cl writes them where the
 // original has them (6c0550/6c0560, ahead of the waiting `??_G`); in class, nothing in their bodies can hold them, and
-// they go with the constructor's vtable group (nof, sa_modern#3750 7253436349).
+// they go with the constructor's vtable group (nof, #3750 7253436349).
 float CBmx::FindWheelWidth(bool bRear)
 {
     return 0.07f;

@@ -384,3 +384,6 @@ enum GlobalSpeechContexts
     CONTEXT_GLOBAL_END,
 };
 
+// what a passenger's remarks and a drugged ped's chat count to 16384 in place of frames (#4956): 40 ms of the game
+// clock, PC's frame at its 25 fps
+#define SPEECH_FRAME_MS 40

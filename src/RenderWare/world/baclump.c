@@ -6,7 +6,7 @@
 
 /* Android's baclump.cpp's includes, in its order, those of them this tree has (babincam.h, babinfrm.h, batypehf.h,
    balibtyp.h and batype.h it doesn't yet). What they declare ahead of the TKLists is what lets DestroyClumpLight and
-   DestroyClumpCamera sit at Android's place with RpClumpClone matching (fmc2, sa_modern#3856, swept it at 21 to 44 mod 64).
+   DestroyClumpCamera sit at Android's place with RpClumpClone matching (fmc2, #3856, swept it at 21 to 44 mod 64).
    With bageomet.h and p2core.h here and the module's open and close functions in baclump.h and bamatrix.h,
    RpClumpClone's room is -10..+13; baresour.h, which this file doesn't use, is left out, as with it RpClumpClone
    differs (rwm) */
@@ -132,7 +132,7 @@ static RwUInt32 lastSeenExtraData;
    then the rest. VC6 emits a static only after the first function that needs it out of line, so this gives the RW 3.6
    SDK's baclump.obj its function order (AtomicDefaultRenderCallBack 4th), which the original has from 749120, and the
    order its undefined names are asked for in, which sets the order LINK 7.0 pulls rwcore's members in (bapipe,
-   baresour, batkreg, baerr, batkbin, babincam; sa_modern#3752). The types are declared ahead of the TKLists, at libGTASA's
+   baresour, batkreg, baerr, batkbin, babincam; #3752). The types are declared ahead of the TKLists, at libGTASA's
    decl_lines (110-140). */
 static void ClumpTidyDestroyClump(void *object, void *data)
 {
@@ -821,7 +821,7 @@ void _rpAtomicResyncInterpolatedSphere(RpAtomic *atomic)
             startMorphTarget = &geom->morphTarget[interpolator->startMorphTarget];
             endMorphTarget = &geom->morphTarget[interpolator->endMorphTarget];
 
-            /* the scale and radius bracketed as libGTASA's rows have them (sa_modern#1877) */
+            /* the scale and radius bracketed as libGTASA's rows have them (#1877) */
             atomic->boundingSphere.radius =
                 ( ( (endMorphTarget->boundingSphere.radius)
                      -
@@ -910,7 +910,7 @@ void *_rpClumpClose(void *instance, RwInt32 offset, RwInt32 size)
 /* The free lists and their parameters beside their setters, where libGTASA's DWARF declares them (decl_lines
    1662-1694). rpworld.lib's baclump.obj lists initialised statics up front whatever their place, so it doesn't
    place them */
-RwInt32 _rpAtomicFreeListBlockSize = 128; /* a free list's default block size (gtasa-windows-matching#32) */
+RwInt32 _rpAtomicFreeListBlockSize = 128; /* a free list's default block size (#4452) */
 RwInt32 _rpAtomicFreeListPreallocBlocks = 1;
 static RwFreeList _rpAtomicFreeList;
 
@@ -920,7 +920,7 @@ void RpAtomicSetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPreal
     _rpAtomicFreeListPreallocBlocks = numBlocksToPrealloc;
 }
 
-RwInt32 _rpClumpFreeListBlockSize = 128; /* a free list's default block size (gtasa-windows-matching#32) */
+RwInt32 _rpClumpFreeListBlockSize = 128; /* a free list's default block size (#4452) */
 RwInt32 _rpClumpFreeListPreallocBlocks = 1;
 static RwFreeList _rpClumpFreeList;
 
@@ -1300,7 +1300,7 @@ RpAtomic *RpAtomicClone(RpAtomic *atomic)
     return newAtomic;
 }
 
-/* (rwtag, 2026-11-15) MATCHES with the declaration pad above (FAKEMATCH sa_modern#2663), 0 against rpworld.lib's baclump.obj. */
+/* (rwtag, 2026-11-15) MATCHES with the declaration pad above (FAKEMATCH #2663), 0 against rpworld.lib's baclump.obj. */
 /* (dpl, 2026-11-19) The pad is gone: with the TKLists, the extension offsets and the module declared ahead of the
    rights' statics and functions, as libGTASA's DWARF has them, it MATCHES with no unused declaration. Only the free
    lists' placement stayed tagged. */
@@ -1322,7 +1322,7 @@ RpAtomic *RpAtomicClone(RpAtomic *atomic)
    clumpTKList's hasn't, 16 offsets in 64). So in the original's layout the pair depends on how many declarations the
    SDK's own headers put ahead of the file, which nothing on disk records. Not applied. */
 /* (fmc2, 2026-11-23) DestroyClumpLight and DestroyClumpCamera are at Android's place now (after ClumpDeInitLightExt;
-   they were 3 functions up, sa_modern#3856): with Android's includes the TKLists are symbols 8173 and 8178 and
+   they were 3 functions up, #3856): with Android's includes the TKLists are symbols 8173 and 8178 and
    DestroyClumpCamera 8522 (buckets 45, 50 and 10), and it MATCHES. */
 /* (vc6sched, 2026-11-15) Not the scheduler: the two reloads have equal priority (81920) in a region of their own, so
    they issue in the order they were inserted. VC6's split pass (C2 10744286) inserts each edge's loads in ascending
@@ -1337,7 +1337,7 @@ RpAtomic *RpAtomicClone(RpAtomic *atomic)
    unused `RwInt32` declarations after this function's locals, ahead of them, in the inlined callback, in
    RpClumpForAllAtomics, and 1 to 67 file-scope statics ahead of the callback, all leave the same 2 (a 64 window would
    have shown in each sweep). */
-/* (rwz2, 2026-11-15) sa_modern#2542's rules don't apply: libGTASA's DWARF has no result variable in RpClumpClone (only
+/* (rwz2, 2026-11-15) #2542's rules don't apply: libGTASA's DWARF has no result variable in RpClumpClone (only
    clumpCloneStatus and clone) and every value read once is already the inlined RpClumpForAllAtomics' or callback's
    parameter. In VC6's scheduler log the two reloads sit in a block of their own with equal priority (81920, height
    2), so their order is the order they're inserted in, here clumpCloneStatus's range (id 11, ebp) before clump's
@@ -1352,8 +1352,8 @@ RpAtomic *RpAtomicClone(RpAtomic *atomic)
    *)RpAtomicGetFrame(atomic);` or rwObjectGetParent), RpAtomicSetFrame one level deeper (frame->root at column 44), so
    `if (frame) { RpAtomicSetFrame(...); } else { RpAtomicDestroy(...); RWERROR(...); return NULL; }`. Unchanged under VC6
    (2). */
-/* (rwnull, 2026-11-14) Neither of sa_modern#2411's VC6 rules applies: rpworld.lib's baclump.obj has no test of a local's address
-   here (the exe's RW range has none outside the three functions sa_modern#2411 matched), and the inlined callback has one
+/* (rwnull, 2026-11-14) Neither of #2411's VC6 rules applies: rpworld.lib's baclump.obj has no test of a local's address
+   here (the exe's RW range has none outside the three functions #2411 matched), and the inlined callback has one
    RWERROR block, in the slot the SDK object uses. Still 2 off. */
 /* (rwline2, 2026-11-14) The callback's tests written `NULL == newAtomic` / `NULL == frame` (or `NULL != frame` in the
    if/else form), the forms that kept other drafts' tests (RpClumpStreamRead, MatFXMaterialCopy, RpSkinCreate), leave

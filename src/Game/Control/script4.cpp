@@ -74,7 +74,7 @@ extern bool gPlayerPedVisible;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script4.cpp has 5 of their 5 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints left are Android's literals too: the local text buffers' sizes, LOAD_SPRITE's 15-character file names and
 // the txd path's 11 characters ("models\\txd\\"), CREATE_RANDOM_CHAR's 5 tries and a car park car's cruise speed of
 // 9, a pickup blip's scale of 3 (as script2.cpp's ADD_BLIP_FOR_* commands), and the two commented in place.
@@ -541,6 +541,12 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand)
             fHeading += 360.0f;
         TargetRotation = *(float *)&ScriptParams[1];
         RotationStep = *(float *)&ScriptParams[2];
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page), SLIDE_OBJECT's twin
+        // below. PC turns the object by the step once a call, and its callers in main.scm call it once a frame from a
+        // WAIT 0 loop until it says it's there, so objects turned faster the higher the frame rate: WUZI5's and
+        // HEIST9's (2 degrees a call) at 50 degrees a second at 25 fps, 280 at 140 and 600 at 300. The step is now per
+        // time step, 25 fps's a frame, so they turn at 25 fps's speed at every rate; at 25 fps nothing changes
+        RotationStep *= CTimer::GetTimeStep() * SCRIPT_ROTATE_PER_TIME_STEP;
         LatestCmpFlagResult = FALSE;
         if (fHeading == TargetRotation)
         {
@@ -630,6 +636,14 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand)
             XIncrement = *(float *)&ScriptParams[4];
             YIncrement = *(float *)&ScriptParams[5];
             ZIncrement = *(float *)&ScriptParams[6];
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC moves the object
+            // by the increments once a call, and all 75 calls in main.scm and script.img run once a frame from a WAIT 0
+            // loop, so doors, gates and lifts slid faster the higher the frame rate: Robbing Uncle Sam's warehouse door
+            // (0.1 m a frame) rose at 2.5 m/s at 25 fps, 14 at 140 and 30 at 300. The increments are now per time
+            // step, 25 fps's a frame, so they slide at 25 fps's speed at every rate; at 25 fps nothing changes
+            XIncrement *= CTimer::GetTimeStep() * SCRIPT_SLIDE_PER_TIME_STEP;
+            YIncrement *= CTimer::GetTimeStep() * SCRIPT_SLIDE_PER_TIME_STEP;
+            ZIncrement *= CTimer::GetTimeStep() * SCRIPT_SLIDE_PER_TIME_STEP;
             if (XDiff >= 0.0f)
             {
                 if (XDiff > XIncrement)
@@ -1167,7 +1181,11 @@ int32 CTheScripts::AddScriptSphere(UInt32 SphereId, CVector CentreCoords, float 
     UInt32 Index = 0;
 
     // original bug: no check that a free slot was found (Index 16 writes past the array)
-    while (ScriptSphereArray[Index].bUsed && Index < NUM_SCRIPT_SPHERES)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The entry is read before the bound is tested, so
+    // with every sphere in use the loop reads ScriptSphereArray[NUM_SCRIPT_SPHERES], past the table. That read is
+    // undefined behaviour, which newer compilers (clang 22 and 23, gcc) may take as proof that a free slot is always
+    // found and so drop the bound. The bound first; a full table still writes at its end, as PC does
+    while (Index < NUM_SCRIPT_SPHERES && ScriptSphereArray[Index].bUsed)
         Index++;
     ScriptSphereArray[Index].bUsed = TRUE;
     ScriptSphereArray[Index].UniqueId = SphereId + Index;
@@ -1304,11 +1322,11 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand)
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptSpriteIndex =
             ScriptParams[0] - 1;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMinX =
-            ((CentreX - Width) * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)));
+            (CentreX - Width) * HUD_STRETCH_X;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMinY =
             (CentreY - Height) * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMaxX =
-            ((CentreX + Width) * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)));
+            (CentreX + Width) * HUD_STRETCH_X;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMaxY =
             (CentreY + Height) * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectRotation = 0.0f;
@@ -1326,11 +1344,11 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand)
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].eWindowType = WINDOW_SOLID_COLOUR;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptSpriteIndex = -1;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMinX =
-            ((CentreX - Width) * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)));
+            (CentreX - Width) * HUD_STRETCH_X;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMinY =
             (CentreY - Height) * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMaxX =
-            ((CentreX + Width) * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)));
+            (CentreX + Width) * HUD_STRETCH_X;
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectMaxY =
             (CentreY + Height) * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
         CTheScripts::IntroRectangles[CTheScripts::NumberOfIntroRectanglesThisFrame].ScriptRectRotation = 0.0f;
@@ -1970,7 +1988,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand)
         CTheScripts::bAddNextMessageToPreviousBriefs = TRUE;
         return 0;
     case COMMAND_CLEAR_HELP:
-        // ME (gtasa-windows-matching#16): libGTASA's pHelpText is mobile's help-widget hook here (strap3 and heist9, Android's text); PC
+        // ME (#3296): libGTASA's pHelpText is mobile's help-widget hook here (strap3 and heist9, Android's text); PC
         // clears the help message at once (rvn2, 2026-11-21)
         CHud::SetHelpMessage(NULL, true, false, false);
         return 0;

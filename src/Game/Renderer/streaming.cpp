@@ -10,10 +10,10 @@
 // streaming.cpp's own headers and its four stubs are placed by the original's layout: its head run of copies (406c90-407410)
 // has each header's copies, and each stub, in the order below, and cl writes a function, a header's inline copies included,
 // where its body is parsed (definition and include order fitted to the original's layout, untagged: maintainer's
-// ruling 2026-11-28 12:43Z, sa_modern#3750). The original's address of each line's first copy is beside it. ColModel.h's line is
+// ruling 2026-11-28 12:43Z, #3750). The original's address of each line's first copy is beside it. ColModel.h's line is
 // new (Entity.h and ClumpModelInfo.h include it too): it puts GetBoundRadius's copy ahead of Camera.h's. The headers with no copy in
 // the run follow, in their old order.
-// The stubs are PC-only, with no name or use in any source (was FAKEMATCH sa_modern#2901; closed as unimprovable, maintainer
+// The stubs are PC-only, with no name or use in any source (was FAKEMATCH #2901; closed as unimprovable, maintainer
 // 2026-11-19): EmptyStreamingFunction0 to EmptyStreamingFunction3 are written as free functions with invented names.
 // Nothing in the exe refers to any of them, so their class, names and parameters are unknown, and only their addresses
 // put them here.
@@ -23,11 +23,11 @@
 // and Streaming.h's, among the ones of the headers below; with it, any place ahead of
 // Camera.h's line puts CMaths', CVector's, CCamera::GetMatrix's and CBaseModelInfo's copies (406ce0-406e30) in the
 // original's order. math.h's three (406c90-406cc0) come ahead of the stub only once the unit has parsed enough IL of
-// its own first (its key about 6,080-8,196, where the lines above give 199). No backed text gives it (sh2, sa_modern#4475).
-// FAKEMATCH (sa_modern#4825): Placeable.h is read here only for its IL. It's ~6.9 KB with no copy in the run, and it doesn't
+// its own first (its key about 6,080-8,196, where the lines above give 199). No backed text gives it (sh2, #4475).
+// FAKEMATCH (#4825): Placeable.h is read here only for its IL. It's ~6.9 KB with no copy in the run, and it doesn't
 // reach Camera.h, which this unit parses itself (rule E1). Camera.h reads it a few lines later anyway. With it, the
 // stub's key is about 7,115. CBoundingBox::GetBoundRadius's copy (406d40) comes after CVector's (406d20) because
-// ColModel.h defines it after CColModel (FAKEMATCH sa_modern#4863)
+// ColModel.h defines it after CColModel (FAKEMATCH #4863)
 // Android's own lines ahead of Camera.h with no copy in the run (IplStore.h, ColStore.h, pathfind.h, record.h, in its
 // order), here instead, still leave the stub ahead of math.h's copies, and libGTASA's streaming.cpp has nothing with a
 // body ahead of its first function, so the tag stays: readable, accepted (fm1, 2026-12-03)
@@ -43,15 +43,15 @@ void EmptyStreamingFunction0() // real name unknown: an empty function nothing c
 // carctrl.h ahead of Entity.h, as Android's streaming.cpp has it (:40, :44): its IL takes the unit past
 // CAnimManager::GetAnimationBlock's offset in the .pch (precompiled_streaming.h has AnimManager.h right after Timer.h),
 // so that copy (406f90) comes after CPopulation's and ahead of CEntity's, as the original's run has it (include order
-// fitted to the original's layout, cen13, sa_modern#4475)
+// fitted to the original's layout, cen13, #4475)
 #include "../Control/carctrl.h"
 #include "../Core/Entity.h"  // 406fa0-407020 CEntity's
 #include "../Control/script.h"  // 407060 CStreamedScripts::GetNumUsersOfStreamedScript
-// Streaming.h declares it (see there). Its body is the unit's own text, here: an (RV) form (was FAKEMATCH sa_modern#4199;
-// maintainer's ruling 2026-11-27, sa_modern#3403). Mobile can't tell where the body was: libGTASA (armv7 and arm64) and Android's
+// Streaming.h declares it (see there). Its body is the unit's own text, here: an (RV) form (was FAKEMATCH #4199;
+// maintainer's ruling 2026-11-27, #3403). Mobile can't tell where the body was: libGTASA (armv7 and arm64) and Android's
 // text have no RequestTxd at all, as mobile streams no txds. PC's bytes accept only a body streaming.cpp parses itself:
 // with Streaming.h precompiled, cl inlines a body in the class or after it into RequestModel (4087e0, 119 bytes off),
-// where the original calls the copy (407100), and streaming.cpp's .bss needs Streaming.h precompiled (pch2, sa_modern#3258). A
+// where the original calls the copy (407100), and streaming.cpp's .bss needs Streaming.h precompiled (pch2, #3258). A
 // plain definition without `inline` gives the same bytes (mbo, rtx). Its place is the original's layout: its copy
 // (407100) comes after script.h's (407060), ahead of RequestAnimations' (407120) and EmptyStreamingFunction1 (407140).
 // Under the unit's own precompiled header (build.STREAMING_PCH_UNITS) Streaming.h's CStreamingInfo copies come ahead of
@@ -61,7 +61,7 @@ void EmptyStreamingFunction0() // real name unknown: an empty function nothing c
 inline void CStreaming::RequestTxd(int32 index, int32 flags) { RequestModel(index + RESOURCE_ID_TXD, flags); }
 // Pools.h here, not with the headers that have no copy in the run: its IL between RequestTxd and the stub takes the
 // unit past Streaming.h's precompiled RequestAnimations, whose copy then comes ahead of the stub, as the original's
-// (407120, 407140), instead of after CGeneral's (include order fitted to the original's layout, lc3, sa_modern#4475)
+// (407120, 407140), instead of after CGeneral's (include order fitted to the original's layout, lc3, #4475)
 #include "../Core/Pools.h"
 // 407140: after Streaming.h's RequestAnimations copy (407120), ahead of zones.h's
 void EmptyStreamingFunction1() // real name unknown: an empty function nothing calls (was sub_407140)
@@ -71,7 +71,7 @@ void EmptyStreamingFunction1() // real name unknown: an empty function nothing c
 // (407150) comes once the unit's own IL passes its offset in the .pch, and these two lines move it there. They are
 // Android's relative order (zones.h, Radar.h, CutsceneObject.h, Object.h, ..., General.h): their IL puts it after
 // EmptyStreamingFunction1 and ahead of CGeneral's copies, as the original's run has it. This include order is
-// fitted to the original's layout (cen13, sa_modern#4475)
+// fitted to the original's layout (cen13, #4475)
 #include "../Core/zones.h"  // 407150 CTheZones::GetLevelPlayerIsIn
 #include "../Objects/CutsceneObject.h"
 #include "../Objects/Object.h"
@@ -130,7 +130,7 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 #include "../IOP/cdstream/CdStream.h"
 #include "../RwStuff/ClumpLoad.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: model ids in the tables below, one-off timings
+// The numbers left bare in this file (#4452) are Android's literals too: model ids in the tables below, one-off timings
 // (the channels' load times, the next ped, gang and vehicle loads), frame staggers (& 127 == 106, & 63) and random
 // chances, the boats' 500 height and 80 reach, IsVeryBusy's 5 requests, LoadAllRequestedModels' 10 passes, a sector's
 // 50 units (World.h's macros where the code allows), the death's 3 sectors kept, the loops' model ranges (the first
@@ -266,7 +266,7 @@ CStreamingInfo *CStreamingInfo::GetPrev()
 }
 
 // Android defines CStreamingInfo::SetNext and SetPrev here for SortRequests (its streaming.cpp:1594), which
-// PC hasn't: the original has neither, and LINK 7.0's /OPT:NOREF keeps every function an object emits (sa_modern#3736)
+// PC hasn't: the original has neither, and LINK 7.0's /OPT:NOREF keeps every function an object emits (#3736)
 
 bool CStreamingInfo::InList()
 {
@@ -777,7 +777,7 @@ bool CStreaming::IsObjectInCdImage(int32 index)
 
 void CStreaming::RequestModel(int32 index, int32 flags)
 {
-    // FAKEMATCH (gtasa-windows-matching#23): an invented dead call (rqa's), which only steers RequestAnimations' copy to its place. cl
+    // FAKEMATCH (#4349): an invented dead call (rqa's), which only steers RequestAnimations' copy to its place. cl
     // holds the first precompiled partner of RequestModel's call cycle that it references: this makes that RequestIpl,
     // so RequestAnimations' copy comes out in the head run, as the original's (407120). C2 deletes it: the same bytes
     if (0)
@@ -1025,7 +1025,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
             if (!rt)
             {
                 RemoveModel(index);
-                // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2832).
+                // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832).
                 // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
                 RequestModel(index, ms_aInfoForModel[index].GetFlags());
                 RwStreamClose(pStream, &memInfo);
@@ -1035,7 +1035,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         else
         {
             RemoveModel(index);
-            // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2832).
+            // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832).
             // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
             RequestModel(index, ms_aInfoForModel[index].GetFlags());
             RwStreamClose(pStream, &memInfo);
@@ -1087,7 +1087,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         if (!CColStore::LoadCol(index - RESOURCE_ID_COL, (uint8 *)pBuffer, size * CDSTREAM_SECTOR_SIZE))
         {
             RemoveModel(index);
-            // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2832).
+            // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832).
             // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
             RequestModel(index, ms_aInfoForModel[index].GetFlags());
             RwStreamClose(pStream, &memInfo);
@@ -1099,7 +1099,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         if (!CIplStore::LoadIpl(index - RESOURCE_ID_IPL, (uint8 *)pBuffer, size * CDSTREAM_SECTOR_SIZE))
         {
             RemoveModel(index);
-            // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2832).
+            // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832).
             // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
             RequestModel(index, ms_aInfoForModel[index].GetFlags());
             RwStreamClose(pStream, &memInfo);
@@ -1159,7 +1159,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     if (pHasLoaded->GetStatus() != STRINFO_LOADING_LARGEFILE)
     {
         pHasLoaded->SetStatus(STRINFO_LOADED);
-        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2832).
+        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832).
         // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
         ms_memoryUsed += ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
     }
@@ -2042,6 +2042,23 @@ void CStreaming::MakeSpaceFor(int32 bytes)
     }
 }
 
+#include "fluff.h"
+
+// An escalator's owner deletes the escalator's step objects with its RwObject (CEntity::DeleteRwObject ->
+// RemoveEscalatorsForEntity -> CEscalator::SwitchOff). AddEntity's eviction runs inside CreateRwObject, mostly in the
+// middle of CRenderer's world scan, so evicting an owner deletes steps the scan is still using: the step being created
+// (its CreateRwObject then reads its NULL m_pRwObject: the crash at 1716,-1618, Commerce), or steps already on this
+// frame's render lists (CRenderer::PreRender then calls into freed objects) (#4860)
+static bool EntityOwnsActiveEscalator(CEntity *pEntity)
+{
+    for (Int32 C = 0; C < NUM_ESCALATORS; C++)
+    {
+        if (CEscalators::aArray[C].bUsed && CEscalators::aArray[C].bActive &&
+            CEscalators::aArray[C].pOwnerEntity == pEntity)
+            return true;
+    }
+    return false;
+}
 
 CLink<CEntity *> *CStreaming::AddEntity(CEntity *pEntity)
 {
@@ -2054,7 +2071,9 @@ CLink<CEntity *> *CStreaming::AddEntity(CEntity *pEntity)
         CLink<CEntity *> *pLastLink = ms_rwObjectInstances.GetLast()->GetPrevious();
         while (pLastLink != ms_rwObjectInstances.GetFirst())
         {
-            if (!pLastLink->item->m_nFlags.bImBeingRendered && !pLastLink->item->m_nFlags.bStreamingDontDelete)
+            // never an escalator's owner with its steps out: deleting its RwObject deletes them, perhaps pEntity
+            if (!pLastLink->item->m_nFlags.bImBeingRendered && !pLastLink->item->m_nFlags.bStreamingDontDelete &&
+                !EntityOwnsActiveEscalator(pLastLink->item))
             {
                 pLastLink->item->DeleteRwObject();
                 break;
@@ -2171,7 +2190,7 @@ void CStreaming::DeleteRwObjectsBehindCamera(int32 memory)
 
     // the forward vector's members read in place, not through CMatrix::GetForward: libGTASA's DWARF has no GetForward
     // inlined here (GetPosition, two lines up, is), and the original has GetForward's copy (41bd10) among carai.cpp's,
-    // a later object (sa_modern#3751)
+    // a later object (#3751)
     dirX = TheCamera.GetMatrix().xy;
     dirY = TheCamera.GetMatrix().yy;
 
@@ -2353,7 +2372,7 @@ void CStreaming::DeleteRwObjectsBehindCamera(int32 memory)
 // IsTxdUsedByRequestedModels) where Android doesn't, and steps the index down in place for each kind, so each removal
 // is RemoveModel of the index stepped back up: RemoveTxd's, RemoveAnimations' and RemoveScript's bodies. The original
 // has the three copies together among this file's (40c180, 40c1a0, 40c1c0), and nothing else here calls
-// RemoveAnimations, so they're written as the calls (sa_modern#3751)
+// RemoveAnimations, so they're written as the calls (#3751)
 bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
 {
     CStreamingInfo *pToDelete;
@@ -2594,7 +2613,7 @@ bool CStreaming::RemoveLeastUsedTxds(int32 memory)
             if (CTxdStore::GetNumRefs(index) == 0)
             {
                 // RemoveTxd: the same call, and the original waits on its late copy (40c180), coming out after
-                // RemoveUnusedTxds as this does (sa_modern#3750)
+                // RemoveUnusedTxds as this does (#3750)
                 RemoveTxd(index);
                 if (ms_memoryUsed < memory)
                     return true;
@@ -2913,7 +2932,11 @@ void CStreaming::StreamCopModels(int32 level)
     if (FindPlayerWanted() && FindPlayerWanted()->GetWantedLevel() < WANTED_LEVEL3 && level != LEVEL_GENERIC &&
         !gDisableCopsOnBikes)
     {
-        if (gTimeBeforeChangeVehicles < CTimer::GetTimeInMilliseconds())
+        // A fix of PC's own (#4427, wrapA): PC tests only `gTimeBeforeChangeVehicles < now`, so once the clock wrapped
+        // past 2^32 ms (49.7 days) cops stayed on bikes or in cars for 49.7 days. The clock's signed difference counts
+        // too; PC's own test still holds for a time far behind
+        if (gTimeBeforeChangeVehicles < CTimer::GetTimeInMilliseconds() ||
+            CTimer::HasPassed((UInt32)gTimeBeforeChangeVehicles))
         {
             gGenerateCopsOnBikes = !gGenerateCopsOnBikes;
             gTimeBeforeChangeVehicles = CTimer::GetTimeInMilliseconds() + CGeneral::GetRandomNumberInRange(30000, 50000);

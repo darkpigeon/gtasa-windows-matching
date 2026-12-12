@@ -2,13 +2,16 @@
 // follow the symbol numbers mod 64 of string literals it uses ("DATA" first), and in this order it matches with no pad,
 // with room for 48 more symbols ahead of it and none fewer (crX's cwprobe on main c6611453b; pay14 replaced blk2's
 // unbacked forward declarations here with the same count of libGTASA's DWARF-only declarations in Coronas.h,
-// CustomCarPlateMgr.h and glass.h; 29 more and 19 fewer with sa_modern#3812's RW includes; 5 more and 31 fewer on main 85dc4753c; 19 more
-// and 26 fewer when this was first written; the symptom of 2026-11-12-1349 (docs/symptoms/README.md) *). The PC-only D3DDeviceRestoreCallback sits before InitialiseRenderWare, which
+// CustomCarPlateMgr.h and glass.h; 29 more and 19 fewer with #3812's RW includes; 5 more and 31 fewer on main 85dc4753c; 19 more
+// and 26 fewer when this was first written; docs/symptoms/2026-11-12-1349-*). The PC-only D3DDeviceRestoreCallback sits before InitialiseRenderWare, which
 // installs it.
 
 // VehicleAnimGroupData.h and population.h first: the original's Init_overlay.obj starts with CVehicleAnimGroup's copies
 // (5b9e30-5b9eb0), then CPopulation's setters (5b9f30-5b9fd0), and only then Camera.h's
 // CCam::SetPlayerVelocityFor1stPerson (5b9ff0) and PedIntelligence.h's CDecision copies (5ba000/5ba020)
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Vehicles/VehicleAnimGroupData.h"
 #include "../Peds/population.h"
 #include "Game.h"
@@ -165,6 +168,7 @@ static const float CAM_UNUSED_DIST_2_FROM_GROUND = 5.85f - MIN_REAL_GROUND_DIST;
 #include "../RwStuff/RwCam.h"
 #include "../RwStuff/handy.h"
 #include "../RwStuff/TexturePool.h"
+#include "../Renderer/PadGlyphs.h"
 RwCamera *CameraCreate(RwInt32 width, RwInt32 height, RwBool zBuffer);
 RpWorld *LightsCreate(RpWorld *world);
 void InitModelIndices();
@@ -175,7 +179,7 @@ extern bool gPlayerPedVisible;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Init_overlay.cpp has 238 of their 251 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 
 RwBool Initialise3D(void *param)
 {
@@ -717,6 +721,9 @@ void CFont::Initialise()
     PS2Sprite[FO_PS2_DPAD_LEFT].SetTexture((char *)"left", (char *)"leftA");
     PS2Sprite[FO_PS2_DPAD_RIGHT].SetTexture((char *)"right", (char *)"rightA");
     CTxdStore::PopCurrentTxd();
+
+    // the pads' button glyphs (#5634): models/padbtns.txd, when it's there
+    CPadGlyphs::Initialise();
 }
 
 void CHud::Initialise()
@@ -902,7 +909,7 @@ void cHandlingDataMgr::Initialise()
 // that the number of declarations the file sees decides: two more externs in ModelIndices.h flipped both blocks, and
 // Android's dead `veh = 0` initialiser flipped them back (docs/symptoms/*a-header-flips-two-reloads*).
 // Each section's `case`s are the columns of its handling.cfg lines, counted from the line's tag, and stay numbers as
-// Android writes them (gtasa-windows-matching#32): the field each one fills says what it is
+// Android writes them (#4452): the field each one fills says what it is
 void cHandlingDataMgr::LoadHandlingData()
 {
     s_native fid;
@@ -1473,7 +1480,7 @@ void CPedStats::LoadPedStats()
         if (*pLine == '#' || *pLine == '\0')
             continue;
 
-        sscanf(pLine, "%s %f %f %d %d %d %d %f %f %d %d", aString, &fFleeDist, &fHeadingRate, &nFear, &nTemper,
+        sscanf(pLine, "%31s %f %f %d %d %d %d %f %f %d %d", aString, &fFleeDist, &fHeadingRate, &nFear, &nTemper,
                &nLawfulness, &nSexiness, &fAttackMult, &fDefendMult, &nFlags, &nDefaultDecisionMaker);
 
         ms_apPedStats[i].m_ePedStatType = (ePedStats)i;
@@ -1518,8 +1525,12 @@ void CDecisionMakerTypes::LoadEventIndices(int *pMap, const char *pName)
         {
             int iEventType;
             char eventName[256];
-            sscanf(line, "%s %d", eventName, &iEventType);
-            pMap[iEventType] = index;
+            // A fix of PC's own bug (#4427): PC used the event's number unchecked, so a line with no number (sscanf
+            // leaves iEventType as it was: the last line's, or unset for the first) or one outside the table wrote
+            // anywhere. Such a line is skipped; it still takes its index, as on PC, so the lines after it keep theirs
+            if (sscanf(line, "%255s %d", eventName, &iEventType) == 2 && iEventType >= 0 &&
+                iEventType < CEventTypes::MAX_NUM_EVENT_TYPES)
+                pMap[iEventType] = index;
             index++;
         }
     }
@@ -1588,12 +1599,12 @@ void CTimeCycle::Initialise(bool bPalFile)
     float fPostFx1Red, fPostFx1Green, fPostFx1Blue, fPostFx1Alpha;
     float fPostFx2Red, fPostFx2Green, fPostFx2Blue, fPostFx2Alpha;
     float fCloudAlpha;
-    // RV (gtasa-windows-matching#16): libGTASA's location list starts fDirLightMult at a constant 1.28f (+0x1e), which Android's
+    // RV (#3296): libGTASA's location list starts fDirLightMult at a constant 1.28f (+0x1e), which Android's
     // `float fDirLightMult = 1.28f;` reproduces under r15c. Its address goes to sscanf, so cl 13 keeps that store (953
     // bytes off from +0xf, and a 1.28f constant PC's .rdata doesn't have), and PC has none (cro)
     float fDirLightMult;
     s_native fid;
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3324).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3324).
     // libGTASA's DWARF declares i an int (line 3616); as an int the function is 906 bytes off (and the
     // file's next two functions move): cl indexes with the int itself (esi, `lea edi, [esi+esi]`), where the original
     // keeps two offsets and a down-counter from 23, as cl does for an Int16. PC never holds i's value, so its code
@@ -1614,6 +1625,11 @@ void CTimeCycle::Initialise(bool bPalFile)
                  pLine = CFileLoader::LoadLine(fid))
                 ;
 
+            // timecyc.dat's own bugs are fixed in the file (sa_data_files, which every release ships, #5544): PC 1.0's
+            // has no directional light multiplier (the last value) on any line, and its RAINY_COUNTRYSIDE 8PM line has
+            // one value where the ambient colour's three go, which reads the rest of it two slots early (the
+            // red-tinted rainy countryside evening). Both were worked around here (from SilentPatch, #5094) until the
+            // fixed file shipped
             sscanf(pLine,
                    "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %f %f %f %d %d %d %f %f %f %d %d %d "
                    "%d %d %d %f %f %f %f  %f %f %f %f  %f %f %f %f %f %d %d %f",
@@ -1669,20 +1685,23 @@ void CTimeCycle::Initialise(bool bPalFile)
             m_fPostFx2Red[Weathers][i] = fPostFx2Red;
             m_fPostFx2Green[Weathers][i] = fPostFx2Green;
             m_fPostFx2Blue[Weathers][i] = fPostFx2Blue;
-            m_fPostFx1Alpha[Weathers][i] = fPostFx1Alpha * 2.0f;
-            m_fPostFx2Alpha[Weathers][i] = fPostFx2Alpha * 2.0f;
+            // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); timecyc.dat's alphas of
+            // 255 double to 510, a byte of 254 on PC, where arm64 saturates
+            m_fPostFx1Alpha[Weathers][i] = (UInt8)ClFtol(fPostFx1Alpha * 2.0f);
+            m_fPostFx2Alpha[Weathers][i] = (UInt8)ClFtol(fPostFx2Alpha * 2.0f);
             m_fCloudAlpha[Weathers][i] = fCloudAlpha;
             m_nHighLightMinIntensity[Weathers][i] = nHighLightMinIntensity;
             m_nWaterFogAlpha[Weathers][i] = nWaterFogAlpha;
-            m_nDirectionalMult[Weathers][i] = fDirLightMult;
-            m_nDirectionalMult[Weathers][i] *= 100.0f;
+            // Fix from SilentPatch (MIT, by Silent): the multiplier is stored as a percentage in a byte. PC stored the
+            // float in the byte first, dropping its fraction, then multiplied, so only 0, 1 and 2 survived (0.5 was 0)
+            m_nDirectionalMult[Weathers][i] = fDirLightMult * 100.0f;
         }
     }
 
     CFileMgr::CloseFile(fid);
 
-    // A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#3489's fAzimuth local), accepted as class K by
-    // the maintainer (gtasa-windows-matching#16, 2026-11-20), as SpawnFlyingComponent's 0.10666668f (sa_modern#1075) is. Android writes
+    // A stand-in for text neither binary can recover (was FAKEMATCH #3489's fAzimuth local), accepted as class K by
+    // the maintainer (#3296, 2026-11-20), as SpawnFlyingComponent's 0.10666668f (#1075) is. Android writes
     // -3.0f * PI / 4.0f at both calls, and libGTASA's DWARF has no local here (the direction folds to constants).
     // cl folds that product in double, so the double passed to cos and sin differs in its low bits (86a6c8); the
     // original's is the product rounded to float, and -2.3561945f is that float
@@ -1944,7 +1963,7 @@ void CCamera::Init()
     m_uiTimeWeEnteredIdle = 0;
 
     LODDistMultiplier = 1.0f;
-    // written out, where Android's calls SetCamDirectlyBehind: the original has no copy of that inline (sa_modern#3901)
+    // written out, where Android's calls SetCamDirectlyBehind: the original has no copy of that inline (#3901)
     m_bCamDirectlyBehind = false;
     m_bCamDirectlyInFront = false;
 
@@ -2010,14 +2029,14 @@ void CAnimManager::ReadAnimAssociationDefinitions()
 
         if (!loadingAnims)
         {
-            sscanf(pLine, "%s %s %s %d", name, file, type, &numAnims);
+            sscanf(pLine, "%31s %31s %31s %d", name, file, type, &numAnims);
             // 7 is ModelIds.h's MODEL_MALE01, the default ped, which this file doesn't include
             pDef = AddAnimAssocDefinition(name, file, 7, numAnims, aStdAnimDescs);
             loadingAnims = true;
         }
         else
         {
-            if (sscanf(pLine, "%s", name) == 1)
+            if (sscanf(pLine, "%31s", name) == 1)
             {
                 if (!strcmp(name, "end"))
                     loadingAnims = false;
@@ -2225,6 +2244,10 @@ void CStreaming::ReadIniFile()
     }
 
     CFileMgr::CloseFile(fid);
+#if defined(PLATFORM_PSP)
+    // the PSP's memory for streamed models and textures (platform/main_psp.cpp's budget), whatever stream.ini says
+    ms_memoryAvailable = pspStreamingBudget();
+#endif
 }
 
 // WeaponModelInfo.h here, ahead of the CWeaponInfo functions: the original's copy run has CWeaponModelInfo::SetWeaponInfo
@@ -2321,8 +2344,8 @@ void CWeaponInfo::LoadWeaponData()
 
         if (*pLine == '\xa3')
         {
-            sscanf(pLine, "%s %s %s %f %f %d %d %d %s %d %x %s", aIdent, aWeaponName, aFireType, &fRange1, &fRange2,
-                   &nModelId, &nModelId2, &nSlot, aComboName, &nNumCombos, &nFlags, aAnimGroupName);
+            sscanf(pLine, "%7s %31s %31s %f %f %d %d %d %31s %d %x %31s", aIdent, aWeaponName, aFireType, &fRange1,
+                   &fRange2, &nModelId, &nModelId2, &nSlot, aComboName, &nNumCombos, &nFlags, aAnimGroupName);
 
             WeaponType = FindWeaponType(aWeaponName);
 
@@ -2355,7 +2378,8 @@ void CWeaponInfo::LoadWeaponData()
         {
             fSpeed = fRadius = fLifeSpan = fSpread = 0.0f;
 
-            sscanf(pLine, "%s %s %s %f %f %d %d %d %s %d %d %f %f %f %d %d %f %f %d %d %d %d %d %d %d %x %f %f %f %f",
+            sscanf(pLine,
+                   "%7s %31s %31s %f %f %d %d %d %31s %d %d %f %f %f %d %d %f %f %d %d %d %d %d %d %d %x %f %f %f %f",
                    aIdent, aWeaponName, aFireType, &fRange1, &fRange2, &nModelId, &nModelId2, &nSlot, aAnimGroupName,
                    &nAmmo, &nDamage, &vecFireOffset.x, &vecFireOffset.y, &vecFireOffset.z, &nSkillLevel, &nReqStatLevel,
                    &fSkillAccuracy, &fSkillMoveSpeed, &nLoopStart, &nLoopEnd, &nFireTime, &nLoopStart2, &nLoopEnd2,
@@ -2453,8 +2477,9 @@ void CWeaponInfo::LoadWeaponData()
         }
         else if (*pLine == '%')
         {
-            sscanf(pLine, "%s %s %f %f %f %f %d %d %d %d", aIdent, aAnimGroupName, &vecFireOffset.x, &vecFireOffset.z,
-                   &fRange1, &fRange2, &nRSampleA, &nRSampleB, &nRSampleCrouchedA, &nRSampleCrouchedB);
+            sscanf(pLine, "%7s %31s %f %f %f %f %d %d %d %d", aIdent, aAnimGroupName, &vecFireOffset.x,
+                   &vecFireOffset.z, &fRange1, &fRange2, &nRSampleA, &nRSampleB, &nRSampleCrouchedA,
+                   &nRSampleCrouchedB);
             int32 nFindAnimGroup;
             for (nFindAnimGroup = 0; nFindAnimGroup < CAnimManager::GetNumAnimAssocDefinitions(); nFindAnimGroup++)
             {
@@ -2473,7 +2498,7 @@ void CWeaponInfo::LoadWeaponData()
         }
         else
         {
-            sscanf(pLine, "%s", aWeaponName);
+            sscanf(pLine, "%31s", aWeaponName);
             if (!strncmp(aWeaponName, "ENDWEAPONDATA", 13))
                 break;
         }
@@ -2713,7 +2738,7 @@ void CTaskSimpleFight::LoadMeleeData()
             }
             else if (bReadingLevels)
             {
-                sscanf(pLine, "%s %f %f %f", aDataType, &vecHitLevel.x, &vecHitLevel.y, &vecHitLevel.z);
+                sscanf(pLine, "%31s %f %f %f", aDataType, &vecHitLevel.x, &vecHitLevel.y, &vecHitLevel.z);
                 m_aHitOffset[nCurrentLine] = vecHitLevel;
                 nCurrentLine++;
             }
@@ -2725,7 +2750,7 @@ void CTaskSimpleFight::LoadMeleeData()
                 switch (nCurrentLine)
                 {
                 case 1:
-                    sscanf(pLine, "%s %s", aDataType, aTempName);
+                    sscanf(pLine, "%31s %31s", aDataType, aTempName);
                     for (int32 i = 0; i < CAnimManager::GetNumAnimAssocDefinitions(); i++)
                     {
                         if (!strcmp(aTempName, CAnimManager::GetAnimGroupName((AssocGroupId)i)))
@@ -2736,7 +2761,7 @@ void CTaskSimpleFight::LoadMeleeData()
                     }
                     break;
                 case 2:
-                    sscanf(pLine, "%s %f", aDataType, &fRange);
+                    sscanf(pLine, "%31s %f", aDataType, &fRange);
                     m_aComboData[nCurrentCombo].fGroupRange = fRange;
                     break;
                 case 3:
@@ -2745,8 +2770,8 @@ void CTaskSimpleFight::LoadMeleeData()
                 case 6:
                 case 7:
                     fGroundLoop = 0.0f;
-                    sscanf(pLine, "%s %f %f %f %s %d %d %d %f", aDataType, &fHitTime, &fChainTime, &fRadius, aTempName,
-                           &nDamage, &nHitSound, &nAltHitSound, &fGroundLoop);
+                    sscanf(pLine, "%31s %f %f %f %31s %d %d %d %f", aDataType, &fHitTime, &fChainTime, &fRadius,
+                           aTempName, &nDamage, &nHitSound, &nAltHitSound, &fGroundLoop);
                     switch (nCurrentLine)
                     {
                     case 3:
@@ -2780,12 +2805,12 @@ void CTaskSimpleFight::LoadMeleeData()
                     }
                     break;
                 case 8:
-                    sscanf(pLine, "%s %f %f", aDataType, &fHitTime, &fChainTime);
+                    sscanf(pLine, "%31s %f %f", aDataType, &fHitTime, &fChainTime);
                     m_aComboData[nCurrentCombo].aBlockLoopStart = fHitTime * (1.0f / 30.0f);
                     m_aComboData[nCurrentCombo].aBlockLoopEnd = fChainTime * (1.0f / 30.0f);
                     break;
                 case 9:
-                    sscanf(pLine, "%s %x", aDataType, &nFlags);
+                    sscanf(pLine, "%31s %x", aDataType, &nFlags);
                     m_aComboData[nCurrentCombo].nFlags = nFlags;
                     break;
                 }

@@ -188,7 +188,7 @@ void *_rwSListToArray(RwSList *sList)
         {
             RwFree(sList->listElements);
             sList->listElements = NULL;
-            /* cpNew is already NULL, and the game clears it again here (sa_modern#496): the second xor edi, edi is this
+            /* cpNew is already NULL, and the game clears it again here (#496): the second xor edi, edi is this
                statement, a definition of cpNew in this block in VC6's allocator log, which VC6 doesn't make up.
                Android's cpNew = NULL at the start of the else is 34 bytes off, without this one 19 */
             cpNew = NULL;

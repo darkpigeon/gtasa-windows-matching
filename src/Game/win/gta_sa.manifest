@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- The Windows exes' manifest, merged by the linker with its own (the UAC part): the process's ANSI code page is
+     UTF-8 (#4427, pathA). The game calls Windows' A functions (CreateFileA, FindFirstFileA, RegQueryValueExA, the
+     CRT's fopen and _chdir) with char paths, which Windows reads in the ANSI code page. PC ran in the system's (1252 on
+     a Western Windows), so a user name, a documents folder, an install folder or a user track named with letters
+     outside it (Cyrillic or CJK on a Western Windows) came back as '?' and couldn't be opened: no saves, no settings, no
+     user tracks. Windows 10 1903 and later take this; older Windows keep the system's code page, as PC. -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

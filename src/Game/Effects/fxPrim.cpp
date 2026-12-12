@@ -5,7 +5,7 @@
 #include "fxManager.h"
 #include "fxUtils.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: m_matVals_i16's twelve values, the matrix's
+// The numbers left bare in this file (#4452) are Android's literals too: m_matVals_i16's twelve values, the matrix's
 // right, up, at and position three by three
 
 // Android's (its fxPrim.cpp:7): the file's .data (8a6230)
@@ -16,7 +16,7 @@ RwBlendFunction g_blendFunctions[FX_NUM_BLEND_FUNCTIONS] = {
 };
 
 // a matrix entry stored as a signed 16-bit fraction. libGTASA's rows put all of each `x / 32767.0f` (the load, the
-// conversion and the divide) at one column: a macro (sa_modern#2777). real name unknown: named from what it does
+// conversion and the divide) at one column: a macro (#2777). real name unknown: named from what it does
 #define FX_DIV32767(x) ((x) / FX_MATRIX_SCALE)
 
 FxPrimBP_c::FxPrimBP_c()

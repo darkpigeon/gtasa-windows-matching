@@ -48,7 +48,7 @@ static rwResources *ResourcesInit(rwResources *res, RwUInt32 size)
 }
 
 /* _rwResourcesOpen (807c90), _rwResourcesClose (807d80) and RwResourcesFreeResEntry, from Android's baresour.cpp, are
-   filed under sa_modern#374's chunk (babinfrm.cpp). RwResourcesFreeResEntry is here as the functions below inline it */
+   filed under #374's chunk (babinfrm.cpp). RwResourcesFreeResEntry is here as the functions below inline it */
 
 void *_rwResourcesOpen(void *instance, RwInt32 offset, RwInt32 size)
 {

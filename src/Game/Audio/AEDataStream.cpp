@@ -161,6 +161,6 @@ ULONG CAEDataStream::Release()
         return 0;
     }
 
-    // 0xbad: a marker where COM's Release returns the count left (meant only for tests); no name is known (gtasa-windows-matching#32)
+    // 0xbad: a marker where COM's Release returns the count left (meant only for tests); no name is known (#4452)
     return 0xbad;
 }

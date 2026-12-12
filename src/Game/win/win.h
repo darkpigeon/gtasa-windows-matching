@@ -30,24 +30,21 @@ typedef struct
 #define IDC_RENDERER_NOTE 1007  // real name unknown: the non-matching builds' only
 // the most subsystems (monitors) the dialog lists
 #define MAX_SUBSYSTEMS 16  // real name unknown
-// a video mode the game offers: at least 640 x 480, with a height to width ratio of 4:3, 5:4, 5:3 or 16:10, and
-// beyond 640 x 480 only with more than this much video memory left after its frame buffer; 800 x 600 x 32 is the one
-// picked when none is chosen, and refresh rates under 60 Hz are passed over
+// a video mode the game offers: at least 640 x 480 (PC also wanted a height to width ratio of 4:3, 5:4, 5:3 or 16:10
+// and 45 MB of video memory spare: #5554 dropped both). The desktop's size is picked when none is chosen, else
+// 800 x 600 x 32, and refresh rates under 60 Hz are passed over. ASPECT_RATIO_4_3 parts the dialog's FULLSCREEN modes
+// from its WIDESCREEN ones
 #define MIN_VIDEO_MODE_WIDTH 640  // real name unknown
 #define MIN_VIDEO_MODE_HEIGHT 480  // real name unknown
 #define ASPECT_RATIO_4_3 0.75f  // real name unknown
-#define ASPECT_RATIO_5_4 0.8f  // real name unknown
-#define ASPECT_RATIO_5_3 0.6f  // real name unknown
-#define ASPECT_RATIO_16_10 0.625f  // real name unknown
-#define MIN_SPARE_VIDEO_MEMORY 0x2d00000  // real name unknown: 45 MB
 #define DEFAULT_VIDEO_MODE_WIDTH 800  // real name unknown
 #define DEFAULT_VIDEO_MODE_HEIGHT 600  // real name unknown
 #define DEFAULT_VIDEO_MODE_DEPTH 32  // real name unknown
 #define MIN_REFRESH_RATE 60  // real name unknown
 #define NO_REFRESH_RATE 0x7fffffff  // real name unknown: none found yet
-// GetDirectXVersion's results: the version whose DLL is missing first, or 9.0 when all are there
+// GetDirectXVersion's results: the version whose DLL is missing first, or 9.0 when all are there. PC's 8.0, for a
+// missing dpnhpast.dll, went with that test (#5668)
 #define DIRECTX_VERSION_7 0x700  // real name unknown
-#define DIRECTX_VERSION_8 0x800  // real name unknown
 #define DIRECTX_VERSION_8_1 0x801  // real name unknown
 #define DIRECTX_VERSION_9 0x900  // real name unknown
 // windowsVersion's values: 95, 98 or Me, NT 4, 2000 or XP, and anything later

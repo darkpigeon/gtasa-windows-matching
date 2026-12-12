@@ -5,11 +5,11 @@
 #include "dma.h"
 
 // Android's calls strcasecmp, the POSIX name. Here it's the CRT's old name, which OLDNAMES gives: the original's files
-// before AnimManager.cpp, its first direct reference to _stricmp, call it so (sa_modern#3752), and the files after it call
+// before AnimManager.cpp, its first direct reference to _stricmp, call it so (#3752), and the files after it call
 // _stricmp itself
 #define strcasecmp stricmp
 
-// The numbers left bare in this file (gtasa-windows-matching#32): align4bytes' rounding up to 4, rand()'s 15 bits (0x7fff, RAND_MAX, and
+// The numbers left bare in this file (#4452): align4bytes' rounding up to 4, rand()'s 15 bits (0x7fff, RAND_MAX, and
 // GetRandomNumber16's 0xffff) and the random floats' 32767.0f and 1/32768, as Android has them
 inline int32 align4bytes(int32 value)
 {
@@ -22,9 +22,18 @@ public:
     static void SetRandomSeed(uint32 seed) { srand(seed); }
     static int32 GetRandomNumber16() { return rand() & 0xffff; }
     static int32 GetRandomNumber() { return rand(); }
+    // Fix from SilentPatch (MIT, by Silent): a random number from 0 to 0x7fffffff, the range of the PS2's rand() that
+    // some of the game's tests were written for. PC's rand() stops at RAND_MAX, 0x7fff (the ports' too), so those
+    // tests never or always pass. Three draws: 15, 15 and 1 bits
+    static int32 GetRandomNumber31()
+    {
+        int32 low = rand() & 0x7fff;
+        int32 middle = rand() & 0x7fff;
+        return low | (middle << 15) | ((rand() & 1) << 30);
+    }
     // PC's test (Android's is `& 1`), as an if and else: a stored result then goes through al as the original's
     // (setl al; mov), which Process_DW_PlaneSpotterCam and Process_DW_HeliChaseCam need, where a ternary sets the byte in
-    // memory or in cl (sa_modern#2103). As a bare comparison CFireManager::Update calls an out-of-line copy (sa_modern#1261)
+    // memory or in cl (#2103). As a bare comparison CFireManager::Update calls an out-of-line copy (#1261)
     static bool GetRandomTrueFalse()
     {
         if (GetRandomNumber() < RAND_MAX / 2)

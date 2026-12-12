@@ -7,7 +7,7 @@
 class BreakObject_c;
 class CObject;
 
-// gtasa-windows-matching#32: a name's 32 bytes and a triangle's 3 corners, as Android has them
+// #4452: a name's 32 bytes and a triangle's 3 corners, as Android has them
 typedef struct
 {
     char name[32];
@@ -110,6 +110,9 @@ private:
 #define BREAK_REST_AXIS_UP 1
 #define BREAK_REST_AXIS_AT 2
 
+// a break object's age and its groups' timers count once every BREAK_OBJECT_FRAME_MS of the game clock (#4956): PC's
+// frame at its 25 fps
+#define BREAK_OBJECT_FRAME_MS 40
 
 extern BreakManager_c g_breakMan;
 

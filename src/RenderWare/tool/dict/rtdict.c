@@ -8,7 +8,7 @@
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/dev/rwsdk/plugin/uvanim/dict.c";
 
 /* The dictionary toolkit (the SDK's tool/dict/rtdict.obj in rtdict.lib, which has the game's bytes). Its functions were
-   filed under rtbmp's chunk (sa_modern#355), as they follow rtbmp.obj in the game. */
+   filed under rtbmp's chunk (#355), as they follow rtbmp.obj in the game. */
 
 typedef union _rwPtrDictEntry _rwPtrDictEntry;
 union _rwPtrDictEntry

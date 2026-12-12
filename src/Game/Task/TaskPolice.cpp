@@ -39,7 +39,7 @@
 #include "TaskJumpFall.h"
 #include "TaskSeekEntity.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the 4.0f and 8.0f blend deltas (tuning, as in
+// The numbers left bare in this file (#4452) are Android's literals too: the 4.0f and 8.0f blend deltas (tuning, as in
 // every task), the arrest speech's 0.6 s, the handling's top speed scaled by 60 into a drive speed, an even chance as
 // `& 3) < 2`, the move test's 50.0f scale and the tuning floats
 
@@ -383,7 +383,7 @@ CTask *CTaskComplexArrestPed::CreateFirstSubTask(CPed *pPed)
 CTask *CTaskComplexArrestPed::CreateSubTask(int iSubTaskType, CPed *pPed)
 {
     // libGTASA has one return (its epilogue on 629's return row) and pSubTask (573), NULL from the switch's line.
-    // The FINISHED and default arms are sa_modern#3418's form (class U): an r15c splice of Android's text with them gives
+    // The FINISHED and default arms are #3418's form (class U): an r15c splice of Android's text with them gives
     // libGTASA's code, location lists and scopes, and their stores have no row; cl needs both
     CTask *pSubTask = NULL;
     switch (iSubTaskType)
@@ -569,7 +569,14 @@ CTask *CTaskComplexArrestPed::ControlSubTask(CPed *pPed)
     {
         if (FindPlayerWanted()->m_nCopsInPursuit == 1)
         {
-            pPed->Say(CONTEXT_GLOBAL_SOLO, 0, 1.0f, false, false, false);
+            // Fix from SilentPatch (MIT, by Silent): CJ shouts his chase quotes at 1 star too. His CHASED lines
+            // only answer a cop's SOLO or CHASE_FOOT line in CTaskComplexKillPedOnFootArmed::CreateSubTask, but at 1
+            // star the cop arrests, so this task says SOLO and nobody answered it: the quotes were next to never
+            // heard there. CJ answers here too, on foot only (some lines are about running), and with a lower
+            // probability than the kill task's, since SOLO is said very often
+            if (pPed->Say(CONTEXT_GLOBAL_SOLO, 0, 1.0f, false, false, false) >= 0 &&
+                !m_pTargetPed->m_nPedFlags.bInVehicle)
+                m_pTargetPed->Say(CONTEXT_GLOBAL_CHASED, KILL_PED_ARMED_CHASED_SAY_DELAY, 0.6f, false, false, false);
         }
         else if (FindPlayerWanted()->m_nCopsInPursuit > 1)
         {
@@ -899,7 +906,12 @@ bool CTaskComplexKillCriminal::MakeAbortable(CPed *pPed, const int iPriority, co
                 if (pEvent->GetSourceEntity() && pEvent->GetSourceEntity()->GetType() == ENTITY_TYPE_PED &&
                     !((CPed *)pEvent->GetSourceEntity())->IsPlayer() && m_pCopPed)
                 {
-                    if (m_pCopPed->AddCriminalToKill((CPed *)pEvent->GetSourceEntity()) &&
+                    // A fix of PC's own (#4427, the wiki's Fixes page). AddCriminalToKill gives the criminal's slot (0
+                    // to 4) or -1 when it won't take him (a mission ped, a cop, medic or firefighter, a dead ped, or
+                    // all 5 slots taken), and PC, as Android, tested it as a bool: a refused ped counted as taken, so
+                    // ChangeTarget could abort the cop's attack on foot before finding the ped wasn't one of his
+                    // criminals, and one taken into slot 0 counted as refused, so the cop didn't turn on him
+                    if (m_pCopPed->AddCriminalToKill((CPed *)pEvent->GetSourceEntity()) >= 0 &&
                         (iEvent == CEventTypes::EVENT_DAMAGE || iEvent == CEventTypes::EVENT_VEHICLE_DAMAGE_WEAPON))
                     {
                         if (m_pCriminal)
@@ -924,7 +936,7 @@ bool CTaskComplexKillCriminal::MakeAbortable(CPed *pPed, const int iPriority, co
 // The not-mad-driver arm keeps a dead store of the criminal's model index (`xor edx, edx; mov dx, [eax + 22h];
 // mov [esp + 58h], edx`, pPed's slot), as Steam's VC10 build does too (6bafe6); libGTASA has no rows for TaskPolice.cpp
 // 1531-1534 and 1539-1556, so the source had something there that clang compiled to nothing. Its stand-in is tagged
-// (was sa_modern#2787). CreateSubTask has to be defined first, to inline here.
+// (was #2787). CreateSubTask has to be defined first, to inline here.
 // 2026-11-18: the else arm setting bProbabilityOfChase and one test after the if/else (Android's single return) lay the
 // store block out after the partner loop with no goto; the stand-in went from a false flag's block to a uint16 local
 // tested to pick between equal values (symptom 2026-11-17-2337).
@@ -967,7 +979,7 @@ CTask *CTaskComplexKillCriminal::CreateFirstSubTask(CPed *pPed)
         else
         {
             // A stand-in for code the PC binary proves was there and neither binary's text recovers (was FAKEMATCH
-            // sa_modern#2787), accepted on class K's footing (gtasa-windows-matching#16, 2026-11-20); libGTASA's rows leave 1531-1534 and 1539-1556
+            // #2787), accepted on class K's footing (#3296, 2026-11-20); libGTASA's rows leave 1531-1534 and 1539-1556
             // code-less (see above), and mi is a guess: a uint16 local of the model index tested to pick between equal
             // values keeps the original's dead store of it (zero-extended, into pPed's slot); what the original had
             // here is unknown
@@ -1702,6 +1714,12 @@ CTaskComplexCopInCar::CTaskComplexCopInCar(CVehicle *pCopVehicle, CPed *pColleag
       m_bIsDriver(bIsDriver),
       m_bFirstTimeStoppedVehicle(true)
 {
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC leaves m_bArrivedAtDestination as the task
+    // pool's slot held it (Android's constructor too). CCarAI::TellOccupantsToLeaveCar sets it once the car has
+    // reached the player, and ControlSubTask then has the cops get out: with the bit already set, a passenger left
+    // the new car on its first frame and its CreateNextSubTask stopped the car's chase (MISSION_NONE), and the driver
+    // got out 3-5 s later. It starts unset. (m_bTargetInVehicleAtDriveMissionStart is always set before it's read)
+    m_bArrivedAtDestination = false;
     if (m_pCopVehicle)
         REGREF(m_pCopVehicle, (CEntity **)&m_pCopVehicle);
     if (m_pColleague)
@@ -1924,7 +1942,7 @@ CTask *CTaskComplexCopInCar::ControlSubTask(CPed *pPed)
     return pSubTask;
 }
 
-// At libGTASA's place (TaskPolice.cpp:2910, after ControlSubTask). At the top of the file (sa_modern#4113's place) it waited for
+// At libGTASA's place (TaskPolice.cpp:2910, after ControlSubTask). At the top of the file (#4113's place) it waited for
 // a later pass and came out after the Clone copies; here it comes out right after MakeAbortable, as at 68c9e0.
 CTask *CTaskComplexCopInCar::CreateSubTask(const int iSubTaskType, CPed *pPed) const
 {

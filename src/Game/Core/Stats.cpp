@@ -7,7 +7,7 @@
 #include "../Maths/Maths.h"
 // Physical.h (m_vecMoveSpeed) and menusystem.h (CMenuSystem::NumMenusInUse), which the file uses, ahead of
 // PlayerPed.h, an order chosen for their IL: NumMenusInUse's copy (558dc0) then comes between tag.h's and
-// stuntjump.h's, as in the original's run (fpb's find, sa_modern#3751 7264435222), and ConstructStatLine (55a780) keeps its
+// stuntjump.h's, as in the original's run (fpb's find, #3751 7264435222), and ConstructStatLine (55a780) keeps its
 // keys' numbers. Which headers gave the original's unit that IL there isn't known
 #include "Physical.h"
 #include "../FrontEnd/menusystem.h"
@@ -48,19 +48,19 @@
 // Android's definitions, in its order. With the precompiled header the plain ones come out in .bss last defined
 // first, then the ones with `= 0` in definition order, which is the original's section (b78200-b79530): the
 // stats arrays from StatMessage back to DebugStatValue, then m_ThisStatIsABarChart, TotalNumStatMessages,
-// m_byteB794D4 and the counters. The zero initialisers are class K (gtasa-windows-matching#16). PC has no usingSexCheat or
+// m_byteB794D4 and the counters. The zero initialisers are class K (#3296). PC has no usingSexCheat or
 // usingRespectCheat (nothing reads them, and m_byteB794D4 is where they'd be), so they're only declared.
 UInt32 CStats::DebugStatValue;
 // The functions are defined in Android's order (its DWARF's decl_lines), the original's, with BuildStatLine after
 // ConstructStatLine, which inlines it. ConstructStatLine's registers follow several of its string literals' symbol
-// numbers mod 64 (the symptom of 2026-11-12-1349 (docs/symptoms/README.md) *): in this order it matches with no pad. Its room moves with the
-// headers this file reads (0..0 after sa_modern#3693's headers; -1..+0 by crU's cwprobe on main 85dc4753c after sa_modern#3777; -2..+0
+// numbers mod 64 (docs/symptoms/2026-11-12-1349-*): in this order it matches with no pad. Its room moves with the
+// headers this file reads (0..0 after #3693's headers; -1..+0 by crU's cwprobe on main 85dc4753c after #3777; -2..+0
 // by crX's cwprobe on main 65ee6d95f after cheat.h's +5, blk2, where 2 more keep and 1 or 3 more break it; -5..+3 after
 // wid's FileLoader.h and font.h payments), so any symbol ahead of it needs a payment: measure it with cwprobe. Its
 // keys are StatsDisplayList.h's eight lists and its literals: what comes between them moves only the literals.
 // StatsDisplayList.h's include and TheCamera, which the stat messages' checks read, are paid by FileLoader.h's
-// LoadXtraCompsObject, a libGTASA declaration no unit defines (sa_modern#3667), and Timer.h's GetTimeElapsedInMilliseconds cast
-// (sa_modern#4823) by leaving out LoadMLO, another (sa_modern#4475); the TweakFloats below are the DWARF's file statics, defined at their
+// LoadXtraCompsObject, a libGTASA declaration no unit defines (#3667), and Timer.h's GetTimeElapsedInMilliseconds cast
+// (#4823) by leaving out LoadMLO, another (#4475); the TweakFloats below are the DWARF's file statics, defined at their
 // users, so they cost nothing here.
 float CStats::StatTypesFloat[MAX_FLOAT_STATS];
 Int32 CStats::StatTypesInt[MAX_INT_STATS];
@@ -103,7 +103,7 @@ int32 CStats::m_LastWeaponTypeFired = 0;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Stats.cpp has 106 of their 106 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 void CStats::Init()
 {
@@ -213,7 +213,9 @@ void CStats::IncrementStat(UInt16 index, float amount)
                     pPlayer->TimeLastEaten = 0;
                 }
                 pPlayer->pPed->m_nHealth += amount;
-                UpdateStatsAddToHealth(amount);
+                // the ports (#4670): with health over the maximum the amount is negative, which cl's __ftol2 wraps
+                // to a huge count (pickups.cpp's health pickup has the same); arm64 would make it 0
+                UpdateStatsAddToHealth((uint32)(Int64)amount);
                 break;
             }
             default:
@@ -270,7 +272,12 @@ void CStats::SetStatValue(UInt16 index, float NewValue)
     {
         // Through Int16: where an integer reaches here inlined (RegisterFastestTime's first SetStatValue), the
         // original stores it sign-extended from 16 bits (sxth), which only an int16 conversion folds to.
-        StatTypesInt[index - FIRST_INT_STAT] = (Int16)NewValue;
+        // A fix of PC's own truncation (#4427, GTA_FIXES: the wiki's Fixes page). StatTypesInt is 32-bit, and the save
+        // keeps all 32 bits, but PC stores the value through 16: past 32767 it wraps negative. main.scm's insane stunt
+        // bonus registers MAX_JUMP_SPINS in degrees (REGISTER_INT_STAT, SetNewRecordStat), so a jump of 91 turns or
+        // more shows a negative record, and every later jump beats it. Here the whole value is kept, as
+        // IncrementStat keeps its sum
+        StatTypesInt[index - FIRST_INT_STAT] = (Int32)NewValue;
         CheckForStatsMessage();
     }
 }
@@ -1162,8 +1169,11 @@ void CStats::BuildStatLine(char *TEXT, void *NumberPtr, Int32 bNumberIsFloat, vo
                     // row doesn't show the product's order: its multiply, the 0.4536 load and inum1's int->float all
                     // sit at :45, which only a one-column macro puts together (r15c, conversion/multiply/inum1:
                     // `(Int32)(inum1 * 0.4536f)` :42/:49/:43, `(Int32)(0.4536f * inum1)` :42/:51/:53). Android's
-                    // order, as before sa_modern#3889.
-                    sprintf(gString2, "%dkgs", inum1 * 0.4536f);
+                    // order, as before #3889.
+                    // Fix from SilentPatch (MIT, by Silent): the weight in kg shows as a whole number. PC passed
+                    // %d the product, a double, so it showed the double's low dword: 0 or a multiple of 2^29 (the
+                    // ports' branch below shows the same). %.0f shows the product rounded, as meant
+                    sprintf(gString2, "%.0fkgs", inum1 * 0.4536f);
                 else
                     sprintf(gString2, "%dlbs", inum1);
                 break;
@@ -1177,7 +1187,9 @@ void CStats::BuildStatLine(char *TEXT, void *NumberPtr, Int32 bNumberIsFloat, vo
                 break;
             case NUMBER_IS_FEET:
                 fnum1 = *(float *)NumberPtr;
-                sprintf(gString2, "%.2fft", fnum1 / 0.3f);
+                // Fix from SilentPatch (MIT, by Silent): metres to feet by a foot's real length, 0.3048 m; PC took
+                // 0.3 m, which made every distance in feet 1.6% too long
+                sprintf(gString2, "%.2fft", fnum1 / 0.3048f);
                 break;
             case NUMBER_IS_MILES:
                 fnum1 = *(float *)NumberPtr;
@@ -1441,7 +1453,7 @@ void CStats::LoadStatUpdateConditions()
     {
         if (*pLine != '#' && *pLine != '\0')
         {
-            sscanf(pLine, "%d %s %s %f %s", &num, name, cond, &value, textid);
+            sscanf(pLine, "%d %79s %8s %f %7s", &num, name, cond, &value, textid);
 
             StatMessage[c].stat_num = num;
             StatMessage[c].processed = false;
@@ -1478,7 +1490,7 @@ void CStats::LoadActionReactionStats()
     {
         if (*pLine == '#' || *pLine == '\0')
             continue;
-        sscanf(pLine, "%d %s %f", &num, name, &value);
+        sscanf(pLine, "%d %79s %f", &num, name, &value);
         StatReactionValue[num] = value;
     }
     CFileMgr::CloseFile(fid);
@@ -1638,6 +1650,22 @@ void CStats::UpdateSexAppealStat()
     SetStatValue(SEX_APPEAL, Sex_Appeal_Total);
 }
 
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The exercise counter (fat and
+// muscle) and the driving, flying and bike skill counters are whole numbers, and PC adds a rate times the frame's
+// milliseconds to them once a frame, cutting off the fraction each time. At 25 fps's 40 ms frames nothing is cut, but
+// the higher the frame rate the more of each frame is lost: running and cycling (rate 5) and driving at the standard
+// rate (0.5) counted 12% slow at 140 fps, 20% at 300 and nothing at all uncapped (frames of 0 or 1 ms), so fat, muscle
+// and the driving skill stopped changing. The fraction is now carried to the next frame, so they count the time spent
+// at every rate; at 25 fps nothing changes
+static float FatCounterFraction, DrivingCounterFraction, FlyingCounterFraction, BikeCounterFraction;
+
+static void AddToStatCounter(UInt32 &Counter, float Amount, float &Fraction)
+{
+    Amount += Fraction;
+    UInt32 Whole = (UInt32)Amount;
+    Fraction = Amount - Whole;
+    Counter += Whole;
+}
 
 void CStats::UpdateFatAndMuscleStats(uint32 nExerciseRate)
 {
@@ -1670,7 +1698,8 @@ void CStats::UpdateFatAndMuscleStats(uint32 nExerciseRate)
         }
     }
     else
-        m_FatCounter += CTimer::GetTimeElapsedInMilliseconds() * nExerciseRate / 10;
+        AddToStatCounter(m_FatCounter, CTimer::GetTimeElapsedInMilliseconds() * nExerciseRate / 10.0f,
+                         FatCounterFraction);
 
     if (m_MaxHealthCounter > StatReactionValue[STAT_TIMELIMIT_MAX_HEALTH] * 1000.0f)
     {
@@ -1813,9 +1842,11 @@ void CStats::UpdateStatsWhenDriving(CVehicle *pVehicle)
     {
         float fSpeed = pVehicle->m_vecMoveSpeed.Magnitude();
         if (fSpeed > DRIVING_FAST_STAT_SPEED || (pCar && pCar->nNoOfContactWheels == 0))
-            m_DrivingCounter += DRIVING_FAST_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds();
+            AddToStatCounter(m_DrivingCounter, DRIVING_FAST_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds(),
+                             DrivingCounterFraction);
         else if (fSpeed > DRIVING_STD_STAT_SPEED)
-            m_DrivingCounter += DRIVING_STD_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds();
+            AddToStatCounter(m_DrivingCounter, DRIVING_STD_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds(),
+                             DrivingCounterFraction);
     }
 }
 
@@ -1842,9 +1873,11 @@ void CStats::UpdateStatsWhenFlying(CVehicle *pVehicle)
     {
         float fSpeed = pVehicle->m_vecMoveSpeed.Magnitude();
         if (fSpeed > FLYING_FAST_STAT_SPEED || pVehicle->GetMatrix().GetUp().z < 0.0f)
-            m_FlyingCounter += FLYING_FAST_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds();
+            AddToStatCounter(m_FlyingCounter, FLYING_FAST_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds(),
+                             FlyingCounterFraction);
         else if (fSpeed > FLYING_STD_STAT_SPEED)
-            m_FlyingCounter += FLYING_STD_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds();
+            AddToStatCounter(m_FlyingCounter, FLYING_STD_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds(),
+                             FlyingCounterFraction);
     }
 }
 
@@ -1869,9 +1902,11 @@ void CStats::UpdateStatsWhenOnMotorBike(CBike *pBike)
         float fSpeed = pBike->m_vecMoveSpeed.Magnitude();
         if (fSpeed > MOTORBIKE_FAST_STAT_SPEED ||
             (pBike->nNoOfContactWheels < 3 && fSpeed > MOTORBIKE_STD_STAT_SPEED_MIN))
-            m_BikeCounter += MOTORBIKE_FAST_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds();
+            AddToStatCounter(m_BikeCounter, MOTORBIKE_FAST_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds(),
+                             BikeCounterFraction);
         else if (fSpeed > MOTORBIKE_STD_STAT_SPEED)
-            m_BikeCounter += MOTORBIKE_STD_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds();
+            AddToStatCounter(m_BikeCounter, MOTORBIKE_STD_STAT_RATE * CTimer::GetTimeElapsedInMilliseconds(),
+                             BikeCounterFraction);
     }
 }
 
@@ -1993,7 +2028,7 @@ float CStats::GetFatAndMuscleModifier(eStatModAbilities nAbility)
         fModifier += (GetStatValue(BODY_MUSCLE) - BASE_MUSCLE_LEVEL) * FIGHT_MUSCLE_MULT / (STAT_CAPPED_MAX - BASE_MUSCLE_LEVEL);
         if (fModifier < 0.8f)
             fModifier = 0.8f;
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA puts every epilogue on 3042:2, a one-tab `return fModifier;`, so the original
         // returns once; `break;` here is 46 bytes off from +10b (this case's tail lands after the next case's code)
         return fModifier;

@@ -41,7 +41,7 @@ float Windyness[WEATHER_LAST] = {0.0f, 0.25f, 0.0f, 0.2f, 0.7f, 0.25f, 0.0f, 0.7
 
 // Android's definitions (its 42-84), in the order the original's .bss (c812a8-c81410) needs. Under the precompiled
 // header the plain ones come out last defined first (TrafficLightsBrightness at c812a8 to OldWeatherType at c81320),
-// then those with a zero initialiser in definition order (Rain at c81324 to Earthquake at c81340: class K, gtasa-windows-matching#16),
+// then those with a zero initialiser in definition order (Rain at c81324 to Earthquake at c81340: class K, #3296),
 // then the header constants and the constructed ones (m_WeatherAudioEntity, WindDir, TwisterPos). Rain and AddRain's
 // pPrevRain lead the zero-initialised run, where Android has Rain after InTunnelness and pPrevRain at AddRain
 CAEWeatherAudioEntity CWeather::m_WeatherAudioEntity;
@@ -434,7 +434,7 @@ Int8 WeatherTypesListDesert[WEATHER_LIST_LENGTH] =
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's weather.cpp has 94 of their 94 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: random chances out of 256 or 65536 (lightning's 24 and 200), the lightning's
 // pad shake, the hours the sun glare shows, the water fog's 95 percent, and the wind variation's 1024 and 256 ms steps
 // and table offsets
@@ -501,40 +501,49 @@ void CWeather::Update()
     if (IsRainy(NewWeatherType) && IsRainy(OldWeatherType) && !CCullZones::CamNoRain() &&
         !(CCullZones::PlayerNoRain()) && UnderWaterness <= 0.0f && CGame::currArea == AREA_MAIN_MAP)
     {
-        if (LightningBurst)
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC draws a burst's start
+        // (200 in 65536) and end (24 in 256) once a frame and counts its length in frames, so in a storm lightning
+        // came 9 times a minute at 25 fps and 107 at 300, each burst a few frames, with 31 thunders a minute. Here
+        // they're drawn on a frame that starts a new 40 ms of the game clock (PC's 25 fps frame) and the length is
+        // counted in those, so at 25 fps, where every frame starts one, nothing changes
+        if (CTimer::IsNewStep(LIGHTNING_FRAME_MS))
         {
-            if ((CGeneral::GetRandomNumber() & 255) < 24)
+            if (LightningBurst)
             {
-                LightningBurst = false;
-                LightningDuration = MIN(LIGHTNING_MAX_FRAMES, CTimer::m_FrameCounter - LightningStart);
-                WhenToPlayLightningSound =
-                    CTimer::GetTimeInMilliseconds() +
-                    (LIGHTNING_MAX_FRAMES - LightningDuration) * LIGHTNING_SOUND_DELAY_PER_FRAME;
-                LightningFlash = false;
-            }
-            else
-            {
-                if (CTimer::GetTimeInMilliseconds() - LightningFlashLastChange > LIGHTNING_FLASH_CHANGE_TIME)
+                if ((CGeneral::GetRandomNumber() & 255) < 24)
                 {
-                    bool OldLightingFlash = LightningFlash;
-                    LightningFlash = CGeneral::GetRandomNumber() & 1;
-                    if (OldLightingFlash != LightningFlash)
-                        LightningFlashLastChange = CTimer::GetTimeInMilliseconds();
+                    LightningBurst = false;
+                    LightningDuration = MIN(LIGHTNING_MAX_FRAMES,
+                                            CTimer::GetTimeInMilliseconds() / LIGHTNING_FRAME_MS - LightningStart);
+                    WhenToPlayLightningSound =
+                        CTimer::GetTimeInMilliseconds() +
+                        (LIGHTNING_MAX_FRAMES - LightningDuration) * LIGHTNING_SOUND_DELAY_PER_FRAME;
+                    LightningFlash = false;
+                }
+                else
+                {
+                    if (CTimer::GetTimeInMilliseconds() - LightningFlashLastChange > LIGHTNING_FLASH_CHANGE_TIME)
+                    {
+                        bool OldLightingFlash = LightningFlash;
+                        LightningFlash = CGeneral::GetRandomNumber() & 1;
+                        if (OldLightingFlash != LightningFlash)
+                            LightningFlashLastChange = CTimer::GetTimeInMilliseconds();
+                    }
                 }
             }
-        }
-        else
-        {
-            if ((CGeneral::GetRandomNumber() & 0xffff) < 200)
-            {
-                LightningBurst = true;
-                LightningStart = CTimer::m_FrameCounter;
-                LightningFlash = true;
-                LightningFlashLastChange = CTimer::GetTimeInMilliseconds();
-            }
             else
             {
-                LightningFlash = false;
+                if ((CGeneral::GetRandomNumber() & 0xffff) < 200)
+                {
+                    LightningBurst = true;
+                    LightningStart = CTimer::GetTimeInMilliseconds() / LIGHTNING_FRAME_MS;
+                    LightningFlash = true;
+                    LightningFlashLastChange = CTimer::GetTimeInMilliseconds();
+                }
+                else
+                {
+                    LightningFlash = false;
+                }
             }
         }
     }
@@ -543,7 +552,9 @@ void CWeather::Update()
         LightningBurst = LightningFlash = false;
     }
 
-    if (WhenToPlayLightningSound != 0 && CTimer::GetTimeInMilliseconds() > WhenToPlayLightningSound)
+    // PC: `GetTimeInMilliseconds() > WhenToPlayLightningSound`, so thunder due when the clock wrapped at 2^32 ms
+    // (49.7 days) didn't come until the next lightning (#4427, wrapA): the signed difference
+    if (WhenToPlayLightningSound != 0 && CTimer::HasPassed(WhenToPlayLightningSound))
     {
         m_WeatherAudioEntity.AddAudioEvent(AUDIO_EVENT_THUNDER);
 
@@ -771,7 +782,7 @@ void CWeather::Update()
     WindDir.z = 0.0f;
 
     // Accepted as the original's: RV, PC's own code excludes mobile's form
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3324).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3324).
     // libGTASA's DWARF declares VarIndex Int32 (line 794); the original reduces `(VarIndex + n) % NUM_WIND_VARIATIONS` with a plain
     // `and 0xf`, an unsigned remainder, where an Int32 gives cl's signed one (`and 0x8000000f; jns; dec; or -16; inc`,
     // the form this function uses for its signed `% 64` earlier) and is 793 bytes off
@@ -835,7 +846,7 @@ void CWeather::Update()
     // (rvs) libGTASA's bPlayerInAir (DWARF 856) is set when the player is climbing, as PC's code has it: under r15c
     // this text gives libGTASA's instructions (the cbz at 858:2, the `&&` leading the second line at the if's column;
     // the select at 858:82, one column left of ours, `)==`) and its location list (const 0 for 0x34 bytes from the
-    // first call, then const 1). Was an RV note (aud7; maintainer 2026-11-20, gtasa-windows-matching#16) that took the select's register
+    // first call, then const 1). Was an RV note (aud7; maintainer 2026-11-20, #3296) that took the select's register
     // for the local, so read the local as its negation
     bool bPlayerInAir = false;
     if (FindPlayerPed()->GetPedIntelligence()->GetTaskActiveSimplest()
@@ -937,7 +948,7 @@ void CWeather::AddSandStormParticles()
     RoughPos.x += TheCamera.GetMatrix().GetForward().x * 10.0f;
     RoughPos.y += TheCamera.GetMatrix().GetForward().y * 10.0f;
 
-    // Accepted as the original's, one of equal forms: class T, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2933).
+    // Accepted as the original's, one of equal forms: class T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2933).
     // The bare braces give vel libGTASA's block scope (DWARF 1110); there the block is the arm of a mobile settings
     // test (row 1102, the Pos statements two tabs in) that PC doesn't have. The alternative, vel at function level,
     // gives the same bytes.
@@ -955,6 +966,8 @@ void CWeather::AddSandStormParticles()
     }
 }
 
+// AddRain's particle block a time step (#4799): once a frame at PC's 25 fps, a frame being 2.0 of time step
+#define RAIN_FRAMES_PER_TIME_STEP 0.5f
 
 void CWeather::AddRain()
 {
@@ -996,6 +1009,18 @@ void CWeather::AddRain()
 
     static float rainAlpha;
 
+    // A fix of PC's own frame-rate dependence (#4799, GTA_FIXES: docs/decompiling.md): PC runs the block below once a
+    // frame, adding one prt_sand2 haze sprite (5 s life) and Rain * 5 drops of 15 + Rain * 2 prt_splash particles
+    // (3.5 s life) each time, and the particles age by the time step, so the number alive, and the haze, go with the
+    // frame rate (90 fps is far hazier than 30). Here it runs RAIN_FRAMES_PER_TIME_STEP times a time step: once a
+    // frame at PC's default frame limiter's 25 fps (a frame of 2.0 of time step), so the default look is PC's, the
+    // fraction carried to the next frame: 0, 1 or more times a frame. The streaks (RenderRainStreaks, a fixed number
+    // drawn each frame) are left as they are
+    static float rainFramesDue;
+    rainFramesDue += RAIN_FRAMES_PER_TIME_STEP * CTimer::GetTimeStep();
+    int32 rainFrames = (int32)rainFramesDue;
+    rainFramesDue -= rainFrames;
+    for (; rainFrames > 0; rainFrames--)
     if (Rain > 0.1f || rainAlpha != 0.0f)
     {
         // RV: libGTASA declares unused CRGBA dummyCol (DWARF line 1208); declared, it calls PC's out-of-line
@@ -1090,10 +1115,21 @@ void CWeather::RenderRainStreaks()
 
     RainStrength = (64.0f - CTimeCycle::m_FogReduction) / 64.0f * RainStrength;
 
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC steps the streaks once a
+    // frame: the strength 1 toward its target, and each streak down by a random 0.01-0.1 m (to a whole metre, the
+    // coordinates being integers) and its alpha by 2-5. So the faster the frame rate, the faster the streaks fell and
+    // the sooner they were gone: a streak lived 132 ms at 25 fps, 56 at 60, 24 at 140, 11 at 300 and 2 uncapped,
+    // falling 25 m/s at 25 fps and 300 at 300. Here the steps are taken RAIN_FRAMES_PER_TIME_STEP times a time step
+    // (as AddRain's particles are): once a frame at PC's 25 fps, the fraction carried to the next frame, so 0, 1 or
+    // more times a frame. The streaks are still drawn every frame. At 25 fps nothing changes
+    static float rainStreakFramesDue;
+    rainStreakFramesDue += RAIN_FRAMES_PER_TIME_STEP * CTimer::GetTimeStep();
+    Int32 rainStreakFrames = (Int32)rainStreakFramesDue;
+    rainStreakFramesDue -= rainStreakFrames;
     if (CurrentRainParticleStrength < RainStrength)
-        CurrentRainParticleStrength++;
+        CurrentRainParticleStrength = MIN(CurrentRainParticleStrength + rainStreakFrames, RainStrength);
     if (CurrentRainParticleStrength > RainStrength)
-        CurrentRainParticleStrength--;
+        CurrentRainParticleStrength = MAX(CurrentRainParticleStrength - rainStreakFrames, RainStrength);
     CurrentRainParticleStrength = MAX(0, CurrentRainParticleStrength);
     if (CurrentRainParticleStrength == 0)
         return;
@@ -1182,13 +1218,17 @@ void CWeather::RenderRainStreaks()
         TempBufferVerticesStored += 2;
         TempBufferIndicesStored += 2;
 
-        zCoor[i] -= CGeneral::GetRandomNumberInRange(0.01f, 0.1f);
+        // the streak's fall and fade, RAIN_FRAMES_PER_TIME_STEP times a time step (above)
+        for (Int32 step = 0; step < rainStreakFrames; step++)
+        {
+            zCoor[i] -= CGeneral::GetRandomNumberInRange(0.01f, 0.1f);
 
-        int32 alphaSub = CGeneral::GetRandomNumberInRange(2, 5);
-        if (rainAlpha[i] <= alphaSub)
-            rainAlpha[i] = 0;
-        else
-            rainAlpha[i] -= alphaSub;
+            int32 alphaSub = CGeneral::GetRandomNumberInRange(2, 5);
+            if (rainAlpha[i] <= alphaSub)
+                rainAlpha[i] = 0;
+            else
+                rainAlpha[i] -= alphaSub;
+        }
     }
 
     if (TempBufferIndicesStored)

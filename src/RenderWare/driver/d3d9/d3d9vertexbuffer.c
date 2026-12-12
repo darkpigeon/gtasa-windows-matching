@@ -1,6 +1,6 @@
 #include "d3d9rendst.h"
 
-/* The numbers left in this file: the default vertex buffer's 128 KB and the free lists' 4-byte alignment (gtasa-windows-matching#32) */
+/* The numbers left in this file: the default vertex buffer's 128 KB and the free lists' 4-byte alignment (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/dev/rwsdk/driver/d3d9/d3d9vertexbuffer.c#3 $";

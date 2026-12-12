@@ -575,7 +575,12 @@ RpWorld *RpWorldUnlock(RpWorld *world)
         if (sector->type < 0)
         {
             RpWorldSector *worldSector = (RpWorldSector *)sector;
-            RpMaterial **matBase = &world->matList.materials[worldSector->matListWindowBase];
+            /* PC took the sector's window into the materials even when the world had none: RpWorldCreate's empty world
+               has no materials, and its sector's matListWindowBase is never set, so that was an offset from a null
+               pointer (undefined in C; UBSan's report on every start). WorldBuildMeshAtomicSector reads the window only
+               when the world has materials, so it's taken only then */
+            RpMaterial **matBase =
+                world->matList.materials ? &world->matList.materials[worldSector->matListWindowBase] : NULL;
 
             if (!worldSector->mesh)
             {

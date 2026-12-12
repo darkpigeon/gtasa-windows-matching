@@ -8,8 +8,8 @@ static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/an
 /* The SDK's plugin/anisot/rpanisot.c (rpanisot.lib's rpanisot.obj has the game's bytes for all of it). Android has no
    anisotropy plugin, so the bodies come from the asm and the static names from the SDK object's symbols. */
 
-/* Direct3D 9's caps, from the DirectX 9.0b SDK in deps (it isn't on the include path) */
-#include "../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+/* Direct3D 9's caps (the Windows SDK's) */
+#include <d3d9.h>
 
 /* The D3D9 driver's render state cache, for _rwD3D9SetTextureAnisotropyOffset (not in the SDK's headers) */
 #include "../../driver/d3d9/d3d9rendst.h"

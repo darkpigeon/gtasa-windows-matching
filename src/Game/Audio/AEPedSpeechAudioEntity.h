@@ -111,7 +111,7 @@ public:
     static Int16 s_Conversation[PED_CONVERSATION_MAX_LENGTH][2];
     static Int16 s_ConversationLength;
     static Bool8 s_bForceAudible;
-    CAESound *SoundPtrs[5];  // gtasa-windows-matching#32: five sounds, as Android has it (nothing on PC reads them)
+    CAESound *SoundPtrs[5];  // #4452: five sounds, as Android has it (nothing on PC reads them)
     static Int16 s_PhraseMemory[PED_SPEECH_PHRASE_MEMORY_SIZE][2];
     static CAEPedSpeechSlot s_PedSpeechSlots[PED_SPEECH_NUM_SLOTS];
     static Int16 s_NextSpeechSlot;
@@ -154,6 +154,7 @@ public:
                                    Bool8 bForceAudible, Bool8 bFrontEnd);  // vtable 1
     virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);  // vtable 0
     static void StaticInitialise();
+    static void FixSpeechLookups();  // GTA_FIXES only (SilentPatch's speech table fixes)
     static void Service();
     static void Reset();
     static Bool8 RequestPedConversation(CPed *pPed1, CPed *pPed2);
@@ -216,7 +217,7 @@ public:
 // 0x118 bytes: CAudioEngine has it at 0x1e38 and m_GlobalDoorAudioEntity at 0x1f50
 class CAEPedlessSpeechAudioEntity : public CAEPedSpeechAudioEntity
 {
-    CAESound *SoundPtrs[5];  // gtasa-windows-matching#32: likewise
+    CAESound *SoundPtrs[5];  // #4452: likewise
     CEntity *m_pEntityAttachedTo;
 public:
     CAEPedlessSpeechAudioEntity();

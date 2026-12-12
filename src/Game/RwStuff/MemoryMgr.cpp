@@ -3,7 +3,7 @@
 #include "../Maths/Maths.h"
 #include <stdlib.h>
 #include <string.h>
-// the original's file works out Camera.h's constants at startup (855650, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (855650, #383)
 #include "../Core/Camera.h"
 
 // defined in osw.cpp (no header of theirs is known)
@@ -12,7 +12,7 @@
 // the largest block the small heap takes (Android's name, which its text marks as its own and not confirmed)
 #define SMALL_HEAP_MAX_ALLOC 2048
 
-// The number left bare in this file (gtasa-windows-matching#32): the memory ids' stack's 16 levels, as Android and MemoryMgr.h have it
+// The number left bare in this file (#4452): the memory ids' stack's 16 levels, as Android and MemoryMgr.h have it
 
 static CMemoryHeap gMainHeap;
 static CMemoryHeap gSmallHeap;
@@ -42,7 +42,7 @@ int32 memoryMgrUnreferencedWord;
 #include <windows.h>
 #undef MoveMemory
 
-// PC-only functions with no name or use in any source (was FAKEMATCH sa_modern#2926; closed as unimprovable, maintainer 2026-11-19)
+// PC-only functions with no name or use in any source (was FAKEMATCH #2926; closed as unimprovable, maintainer 2026-11-19)
 // fuckoff, nullsub_470 and nullsub_471 are written as free functions with their placeholder names:
 // nothing in the exe refers to any of them, so their class, names and parameters are unknown, and only their addresses
 // put them here, ahead of the file's other functions (72f380-72f3a0), which is where cl emits them from.

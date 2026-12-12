@@ -69,12 +69,12 @@
 #include "../Control/replay.h"
 
 // Android's strcasecmp calls, by the CRT's own name: General.h's strcasecmp is the old name, which only the
-// original's files before AnimManager.cpp, its first direct reference, call (sa_modern#3752)
+// original's files before AnimManager.cpp, its first direct reference, call (#3752)
 
 // The file's .bss (c0e998-c0fd00): the plain globals defined last to first, from m_LoadedBoats to m_PedGroups, then
 // the flags and counts with an initialiser in the order they're defined (m_bDontCreateRandomGangMembers to
 // CurrentWorldZone, c0fcb2-c0fcc0), the way cl lays out globals with an initialiser after the others
-// (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *), then the header constants and the three CVectors. These are Android's, with the
+// (docs/symptoms/2026-11-20-1342-*), then the header constants and the three CVectors. These are Android's, with the
 // groups' arrays first. Android has no initialisers on them; the `= 0`s stand for what the PC binary shows and neither
 // binary can spell out. Android's bZoneChangeHasHappened has no place in it.
 UInt16 CPopulation::m_PedGroups[NUM_PED_GROUPS][MAX_PEDS_IN_PED_GROUP];
@@ -124,7 +124,7 @@ UInt32 CPopulation::m_TranslationArray[NUM_POP_PED_GROUPS][POP_WORLD_ZONES] = {
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Population.cpp has 59 of their 59 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 // The bare ints are of the same kind: random chances and ranges, frame staggers, the hours sunbathers and day peds
 // keep, retry counts, usage limits, cop counts by wanted level and delayed weapons' times, each used once and written
 // as literals by Android too.
@@ -291,8 +291,12 @@ void CPopulation::ManageObject(CObject *pObj, const CVector &vecCentre)
             }
             else
             {
+                // A fix of PC's own (#4427, wrapA): PC tests `now > m_nEndOfLifeTime`, so once the game clock (saved
+                // with the game) wrapped to 0 after 2^32 ms (49.7 days) a temporary object made before the wrap never
+                // timed out, and one whose end overflowed went at once, on screen too. CTimer::HasPassedOrUnset takes
+                // the clock's signed difference
                 if (fDistance > 54.5f || (fDistance > 25.0f && !pObj->GetIsOnScreen()) ||
-                    CTimer::GetTimeInMilliseconds() > pObj->m_nEndOfLifeTime)
+                    CTimer::HasPassedOrUnset(pObj->m_nEndOfLifeTime))
                 {
                     CWorld::Remove(pObj);
                     delete pObj;
@@ -405,7 +409,9 @@ void CPopulation::ManagePed(CPed *pPed, const CVector &vecCentre)
 
                         // the time test comes first (the member at column 54, the `&&` at 81, which the on-screen test
                         // takes): written the other way round, jump threading merges this test with line 667's
-                        if (CTimer::GetTimeInMilliseconds() > pPed->DontUseSmallerRemovalRange && !bPedIsOnScreen)
+                        // PC: now > DontUseSmallerRemovalRange (#4427, wrapA): a keep time from before the clock's
+                        // wrap past 2^32 ms kept roadblock and set-piece peds on the far range for good
+                        if (CTimer::HasPassedOrUnset(pPed->DontUseSmallerRemovalRange) && !bPedIsOnScreen)
                         {
                             // the Looking* tests are a continuation of the same condition (line 663 starts at the
                             // condition's column, 12)
@@ -678,8 +684,12 @@ void CPopulation::ConvertToDummyObject(CObject *pObject)
         pDummyObject->UpdateFromObject(pObject);
     }
 
-    // a bug in the original: this runs without a related dummy too, and writes through the null pointer for glass
-    if (CGlass::IsObjectGlass(pObject) && !CGlass::GlassObjectKeepsOwnModel(pObject))
+    // PC hid the related dummy here for every glass object, and wrote through the null pointer for one that has no
+    // dummy. The stock game never converts such an object: the random objects it makes without a dummy (the gang peds'
+    // cigarettes and bottles, the looters' TV, procedural objects and interior furniture) have no glass model. A mod that
+    // gives procobj.dat or the furniture data a glass model, or code that makes a random glass object, crashed PC when
+    // the player walked away from it or a game was loaded.
+    if (pDummyObject && CGlass::IsObjectGlass(pObject) && !CGlass::GlassObjectKeepsOwnModel(pObject))
     {
         pDummyObject->m_nFlags.bIsVisible = false;
     }
@@ -1132,7 +1142,7 @@ bool CPopulation::AddToPopulation(float fMinRad, float fMaxRad, float fMinRadClo
                 // The original's latch tests these two before the loop condition, and returns: cl 13 adds no test
                 // the source lacks (docs/decompiling.md, "Statements the asm shows"). libGTASA's latch has
                 // NumPedsInGroup > 1 at line 0, clang having dropped the other, and with no test there its code differs
-                // (spl3). (fmb, 2026-11-20) Was FAKEMATCH sa_modern#2529, now a note
+                // (spl3). (fmb, 2026-11-20) Was FAKEMATCH #2529, now a note
                 if (PedInGroup + 1 > NumPedsInGroup || NumPedsInGroup <= 1)
                     return bMorePedsNeeded;
             }
@@ -1634,8 +1644,8 @@ Int32 CPopulation::ChooseCivilianOccupation(bool bMustBeMale, bool bMustBeFemale
 
     if (!bTestForUsedOccupations)
         return MODEL_MALE01;
-    // A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#2679), accepted as class K by the
-    // maintainer (gtasa-windows-matching#16, 2026-11-20).
+    // A stand-in for text neither binary can recover (was FAKEMATCH #2679), accepted as class K by the
+    // maintainer (#3296, 2026-11-20).
     // A stand-in condition; any side-effect-free compare that returns -1 both ways gives these bytes
     if (bAtAttractor)
         return -1;
@@ -2196,13 +2206,13 @@ void CPopulation::PlaceMallPedsAsStationaryGroup(const CVector &vCentrePos, cons
 // __forceinline, and still emits this out-of-line copy that nothing calls, as the original has (613d60)
 // __forceinline is the original's: cl 13 refuses any callee above a hard-coded cost of 450 before scoring it (C2's
 // cmp esi, 1C2h at 10771718), and only __forceinline's site flag skips that check, so the exe's inlined copy proves
-// the keyword (the symptom of 2026-11-20-2324 (docs/symptoms/README.md) *; maintainer, 2026-11-20, sa_modern#2536)
+// the keyword (docs/symptoms/2026-11-20-2324-*; maintainer, 2026-11-20, #2536)
 __forceinline
 void CPopulation::PlaceCouple(const ePedType malePedType, const Int32 iMaleOccupation, const ePedType femalePedType,
                               const Int32 iFemaleOccupation, const CVector vManPos)
 {
     // an early return, not Android's `if (couple) { ... }`: libGTASA's DWARF has fRadius, bFoundGround, fGroundZ, z,
-    // pManPed and pWomanPed at function level, outside any block (sa_modern#2958); the rows' odd columns here (4325:9, 4333:8,
+    // pManPed and pWomanPed at function level, outside any block (#2958); the rows' odd columns here (4325:9, 4333:8,
     // 4335:13) are mixed whitespace, as the depth-1 rows (4343:5, 4361:18, 4362:5, 4368:2) show
     if (malePedType != PEDTYPE_CIVMALE || femalePedType != PEDTYPE_CIVFEMALE)
         return;
@@ -2689,7 +2699,7 @@ Int32 CPopulation::PickRiotRoadBlockCar()
         // The original tests the index's sign before the list (`test edx, edx; jl` to the step), and cl 13 adds no
         // test the source lacks (docs/decompiling.md, "Statements the asm shows"). Two lines without rows sit between
         // MI's and the test's in libGTASA's line table, where clang drops it, as C is never negative. (fmb,
-        // 2026-11-20) Was FAKEMATCH sa_modern#1082, now a note
+        // 2026-11-20) Was FAKEMATCH #1082, now a note
         if (C < 0)
             continue;
         if (((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_BIG &&
@@ -2704,7 +2714,7 @@ Int32 CPopulation::PickRiotRoadBlockCar()
         // The original tests the index's sign before the list (`test edx, edx; jl` to the step), and cl 13 adds no
         // test the source lacks (docs/decompiling.md, "Statements the asm shows"). Two lines without rows sit between
         // MI's and the test's in libGTASA's line table, where clang drops it, as C is never negative. (fmb,
-        // 2026-11-20) Was FAKEMATCH sa_modern#1082, now a note
+        // 2026-11-20) Was FAKEMATCH #1082, now a note
         if (C < 0)
             continue;
         if (((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_BIG &&

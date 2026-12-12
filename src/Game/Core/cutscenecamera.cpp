@@ -15,7 +15,7 @@
 // control values before and after it. Each path starts with its number of points.
 const int NO_OF_ELEMENTS_IN_VECTOR_PATH = 10;
 const int NO_OF_ELEMENTS_IN_FLOAT_PATH = 4;
-// The offsets left bare below (gtasa-windows-matching#32) are into those points, from ArrayMarker at a point's time: a vector point's
+// The offsets left bare below (#4452) are into those points, from ArrayMarker at a point's time: a vector point's
 // position at +1 to +3, the control point before it at +4 to +6 and the one after it at +7 to +9 (so -9 to -7 is the
 // previous point's position, -3 to -1 its control point after); a float point's value at +1 (-3 the previous one's).
 // Times are in seconds (* 1000.0f to milliseconds), and 3.0f is the cubic Bezier's weight
@@ -32,8 +32,8 @@ enum
 
 float MAX_CUTJUMP_TIME = 32.0f;
 
-// FAKEMATCH (gtasa-windows-matching#37): setpieces.h is read here only for its IL: it puts FindSplinePathPositionVector past the
-// precompiled CVector::operator+= it inlines, so it comes out in place (5b2090) under the one precompiled header (gtasa-windows-matching#34)
+// FAKEMATCH (#4966): setpieces.h is read here only for its IL: it puts FindSplinePathPositionVector past the
+// precompiled CVector::operator+= it inlines, so it comes out in place (5b2090) under the one precompiled header (#4885)
 #include "../Control/setpieces.h"
 
 void FindSplinePathPositionVector(CVector *pResult, float *pPath, float Timer, UInt32 &ArrayMarker)
@@ -45,6 +45,7 @@ void FindSplinePathPositionVector(CVector *pResult, float *pPath, float Timer, U
 
     float TimeBetClosestPoints = (pPath[ArrayMarker] - pPath[ArrayMarker - NO_OF_ELEMENTS_IN_VECTOR_PATH]) * 1000.0f;
     float TotalFinishTime = pPath[PointsInPath * NO_OF_ELEMENTS_IN_VECTOR_PATH - 9] * 1000.0f;
+    bool PastLastPoint = false;  // the step past a cut would have left the path (below)
 
     if (Timer < TotalFinishTime)
     {
@@ -58,8 +59,16 @@ void FindSplinePathPositionVector(CVector *pResult, float *pPath, float Timer, U
         if (TimeBetClosestPoints <= MAX_CUTJUMP_TIME && NotAtEnd == true)
         {
             ArrayMarker += NO_OF_ELEMENTS_IN_VECTOR_PATH;
-            if ((ArrayMarker - 1) / NO_OF_ELEMENTS_IN_VECTOR_PATH > PointsInPath)
+            // PC's test is `> PointsInPath`, which lets the step past a cut that ends the path put the marker one
+            // point past the last (index PointsInPath): the reads below then went past the end of the path's array
+            // (#4427, msnSan: AddressSanitizer in SWEET3's, RIOT1's and SYN2's cutscenes). There PC showed the last
+            // point (the step's fraction is 0, and the point before the marker is the last one); the marker now stays
+            // on the last point and its fraction is 1, the same point
+            if ((ArrayMarker - 1) / NO_OF_ELEMENTS_IN_VECTOR_PATH >= PointsInPath)
+            {
                 ArrayMarker = (PointsInPath - 1) * NO_OF_ELEMENTS_IN_VECTOR_PATH + 1;
+                PastLastPoint = true;
+            }
         }
     }
 
@@ -70,7 +79,7 @@ void FindSplinePathPositionVector(CVector *pResult, float *pPath, float Timer, U
     else if (TimerFraction < 0.0f)
         TimerFraction = 0.0f;
 
-    if (Timer > TotalFinishTime)
+    if (Timer > TotalFinishTime || PastLastPoint)
         TimerFraction = 1.0f;
 
     CVector VPrev;
@@ -128,6 +137,7 @@ void FindSplinePathPositionFloat(float *pResult, float *pPath, float Timer, UInt
 
     float TimeBetClosestPoints = (pPath[ArrayMarker] - pPath[ArrayMarker - NO_OF_ELEMENTS_IN_FLOAT_PATH]) * 1000.0f;
     float TotalFinishTime = pPath[PointsInPath * NO_OF_ELEMENTS_IN_FLOAT_PATH - 3] * 1000.0f;
+    bool PastLastPoint = false;  // the step past a cut would have left the path (below)
 
     if (Timer < TotalFinishTime)
     {
@@ -141,8 +151,15 @@ void FindSplinePathPositionFloat(float *pResult, float *pPath, float Timer, UInt
         if (TimeBetClosestPoints <= MAX_CUTJUMP_TIME && NotAtEnd == true)
         {
             ArrayMarker += NO_OF_ELEMENTS_IN_FLOAT_PATH;
-            if ((ArrayMarker - 1) / NO_OF_ELEMENTS_IN_FLOAT_PATH > PointsInPath)
+            // as FindSplinePathPositionVector's (#4427, msnSan): PC's `> PointsInPath` left the marker one point past
+            // the last, and the time and values below were read from past the end of the array, so the roll or the
+            // field of view of that frame was the last point's pulled toward whatever followed the array. The marker
+            // now stays on the last point, at its fraction 1: the last point's value, the step's own target
+            if ((ArrayMarker - 1) / NO_OF_ELEMENTS_IN_FLOAT_PATH >= PointsInPath)
+            {
                 ArrayMarker = PointsInPath * NO_OF_ELEMENTS_IN_FLOAT_PATH - 3;
+                PastLastPoint = true;
+            }
         }
     }
 
@@ -156,7 +173,7 @@ void FindSplinePathPositionFloat(float *pResult, float *pPath, float Timer, UInt
 
     int NoOfPoints;
 
-    if (Timer > TotalFinishTime)
+    if (Timer > TotalFinishTime || PastLastPoint)
         TimerFraction = 1.0f;
 
     float OneMinusT = 1.0f - TimerFraction;
@@ -311,6 +328,15 @@ void CCam::Process_FlyBy(const CVector &ThisCamsTarget, float TargetOrientation,
 
         if (Timer < m_uiFinishTime)
         {
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The while loops keep
+            // each marker at the first point after the timer. FindSplinePathPosition* then steps past a segment of
+            // MAX_CUTJUMP_TIME or less (a camera cut) to show the cut's far side at once, but it stepped the static
+            // marker, so the step stayed for the next frame. A second frame before the segment's end then stepped past
+            // the next segment too: where a short segment comes just ahead of a cut (Sweet's Girl's first cutscene's
+            // look-at points at 9.933-9.949-9.950 s and 17.900-17.916-17.936 s), the cut came up to 16 ms early, the
+            // look-at point on the far side with the camera still on the near side. At 25 fps two frames never fall
+            // in one such segment; with frames under 16 ms they can. The step is now taken on a copy, for this frame
+            UInt32 CutMarker;
             TheCamera.m_fPositionAlongSpline = Timer / m_uiFinishTime;
 
             while ((TheCamera.m_arrPathArray[SPLINE_SOURCE].m_arr_PathData[ArrayMarkerSource] -
@@ -320,8 +346,9 @@ void CCam::Process_FlyBy(const CVector &ThisCamsTarget, float TargetOrientation,
             {
                 ArrayMarkerSource += NO_OF_ELEMENTS_IN_VECTOR_PATH;
             }
+            CutMarker = ArrayMarkerSource;
             FindSplinePathPositionVector(&Source, TheCamera.m_arrPathArray[SPLINE_SOURCE].m_arr_PathData, Timer,
-                                         ArrayMarkerSource);
+                                         CutMarker);
 
             while ((TheCamera.m_arrPathArray[SPLINE_FRONT].m_arr_PathData[ArrayMarkerFront] -
                     TheCamera.m_arrPathArray[SPLINE_FRONT].m_arr_PathData[1]) *
@@ -330,8 +357,9 @@ void CCam::Process_FlyBy(const CVector &ThisCamsTarget, float TargetOrientation,
             {
                 ArrayMarkerFront += NO_OF_ELEMENTS_IN_VECTOR_PATH;
             }
+            CutMarker = ArrayMarkerFront;
             FindSplinePathPositionVector(&Front, TheCamera.m_arrPathArray[SPLINE_FRONT].m_arr_PathData, Timer,
-                                         ArrayMarkerFront);
+                                         CutMarker);
 
             while ((TheCamera.m_arrPathArray[SPLINE_UP].m_arr_PathData[ArrayMarkerUp] -
                     TheCamera.m_arrPathArray[SPLINE_UP].m_arr_PathData[1]) *
@@ -340,8 +368,9 @@ void CCam::Process_FlyBy(const CVector &ThisCamsTarget, float TargetOrientation,
             {
                 ArrayMarkerUp += NO_OF_ELEMENTS_IN_FLOAT_PATH;
             }
+            CutMarker = ArrayMarkerUp;
             FindSplinePathPositionFloat(&RollValue, TheCamera.m_arrPathArray[SPLINE_UP].m_arr_PathData, Timer,
-                                        ArrayMarkerUp);
+                                        CutMarker);
             // Android stores the angle back in RollValue (RollValue = RollValue * PI / 180.0f, then + HALFPI;
             // libGTASA's rows 425:13/462:13 put that multiply and divide at one column, the macro), which has to go
             // through memory here, as its address is taken: the original keeps it on the FPU stack
@@ -355,8 +384,9 @@ void CCam::Process_FlyBy(const CVector &ThisCamsTarget, float TargetOrientation,
             {
                 ArrayMarkerFOV += NO_OF_ELEMENTS_IN_FLOAT_PATH;
             }
+            CutMarker = ArrayMarkerFOV;
             FindSplinePathPositionFloat(&PsuedoFOV, TheCamera.m_arrPathArray[SPLINE_FOV].m_arr_PathData, Timer,
-                                        ArrayMarkerFOV);
+                                        CutMarker);
 
             m_cvecTargetCoorsForFudgeInter = Front;
             Front = Front - Source;

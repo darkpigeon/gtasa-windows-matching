@@ -118,7 +118,7 @@ public:
     static uint32 n2PlayerPedInFocus;
     static uint32 nPrintFocusHelpTimer;
     static uint32 nPrintFocusHelpCounter;
-    static CWeapon SavedWeaponSlots[13];  // gtasa-windows-matching#32: Ped.h's NUM_WEAPON_SLOTS, which this header doesn't include
+    static CWeapon SavedWeaponSlots[13];  // #4452: Ped.h's NUM_WEAPON_SLOTS, which this header doesn't include
     static CVector vec2PlayerStartLocation;
     static float f2PlayerStartHeading;
     static void InitAtStartOfGame();

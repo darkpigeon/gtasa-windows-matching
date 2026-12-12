@@ -19,7 +19,7 @@ static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/pip
    fields (masked with 0x3ff, packed at bits 0, 10 and 20). A weights instancer writes the last weight as the largest
    value minus the others, so the weights still sum to one after rounding (`0xff - ...`, `32767 - ...`). Subscripts 0-3
    are the components (x, y, z, w; D3DCOLOR's bytes are b, g, r, a); an RwRGBA source is 4 bytes and a triangle list
-   takes 3 indices a triangle. The readers undo the same packing (10-bit fields: 0x3ff, >> 10, >> 20) (gtasa-windows-matching#32) */
+   takes 3 indices a triangle. The readers undo the same packing (10-bit fields: 0x3ff, >> 10, >> 20) (#4452) */
 
 /* The size of each D3DDECLTYPE, in bytes */
 static const RwUInt32 D3D9VertexTypeSize[D3DDECLTYPE_UNUSED] = {
@@ -108,7 +108,7 @@ _rpD3D9VertexDeclarationGetStride(const void *vertexDeclaration)
    (1, 0) under _res 2.42db, (3, 1) either side of _res 2.413b). With one function-level dst the plain function is 13 lines off: (3, 2) above _res 2.451b and (1, 3)
    above _res 2.3f7b. Earlier notes follow. */
 /* (rwtag, 2026-11-15) MATCHED (0 against rpworld.lib's d3d9vertexdeclaration.obj) with volatile byte reads in the
-   D3DCOLOR and UBYTE4N remainders (sa_modern#2668, now gone), which kept the subtraction order; rwsdk3's probe bracket round
+   D3DCOLOR and UBYTE4N remainders (#2668, now gone), which kept the subtraction order; rwsdk3's probe bracket round
    `src->y * 255.0f` isn't needed with them. (rwnat, 2026-11-15) UBYTE4N's volatile read is not needed and is gone;
    D3DCOLOR's two remain. There the SDK object loads dst[1] and dst[0] into al and subtracts the register, where VC6
    folds each plain load into `sub bl, [mem]` (FoldLoadIntoUse: a temp with a def and one use that can take memory).
@@ -119,7 +119,7 @@ _rpD3D9VertexDeclarationGetStride(const void *vertexDeclaration)
 /* (rwsweep, 2026-11-15) OPERAND RANK (commute), not scheduling or allocation: still 4 lines off
    d3d9vertexdeclaration.obj, all in D3DCOLOR's `0xff - ...` remainder, where the SDK object subtracts dst[0] ([ecx])
    before dst[-1] and every register is already the SDK's. The requirement is rwcom's below: dst+1's temporary at 1
-   mod 4 and dst[0]'s at 0, with UBYTE4N's kept, which no count of the known bracket classes reaches. sa_modern#2618's stepped
+   mod 4 and dst[0]'s at 0, with UBYTE4N's kept, which no count of the known bracket classes reaches. #2618's stepped
    pointer doesn't apply: the remainder's operands are loads, and the stores are already in the SDK's order */
 RwUInt32
 _rpD3D9VertexDeclarationInstWeights(RwUInt32 type, RwUInt8 *mem, const RwV4d *src, RwInt32 numVerts, RwUInt32 stride)
@@ -895,7 +895,7 @@ _rpD3D9VertexDeclarationInstV3dComp(RwUInt32 type, RwUInt8 *mem, const RpVertexN
    8007, the same numbers in every case, so no uniform source form can tell the cases apart): bracketing the scale
    product in those three lines makes it a deeper tree (104.810c against 103.a2b0), which matches. Bracketing it in
    every blend, every x blend or all three lines of those cases doesn't (64, 16 and 20 bytes). Accepted as
-   readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2265) */
+   readable (maintainer, 2026-11-24; was FAKEMATCH #2265) */
 /* (rw4) 373 -> 90 instructions under VC6 with each loop walking a copy of mem (the original's form, as in
    _rpD3D9VertexDeclarationInstIndices). */
 /* The 9044 compiler: cl unrolls the plain copy loops, and keeps the temporaries of the inlined
@@ -1547,10 +1547,10 @@ _rpD3D9VertexDeclarationInstIndicesRemap(RwUInt32 type, RwUInt8 *mem, const RwUI
     return D3D9VertexTypeSize[type];
 }
 
-/* Matches the SDK object (byte-identical to the exe), one part tagged (gtasa-windows-matching#15). The accepted pointers to the triangle's
+/* Matches the SDK object (byte-identical to the exe), one part tagged (#3024). The accepted pointers to the triangle's
    three tangents are what make VC6 drop tangents' register in the triangle body (the [esp+2ch] spill, meshHeader in
    ebp, the strip arms' minVert reloads, the z block's leas). The x block reads cp.y back from its slot. The old
-   draft's notes (206 instructions off, sa_modern#2988, sa_modern#3023) are in git history. */
+   draft's notes (206 instructions off, #2988, #3023) are in git history. */
 RwUInt32
 _rpD3D9VertexDeclarationInstTangent(RwUInt32 type, RwUInt8 *mem, const RwV3d *pos, const RwTexCoords *texCoord,
                                     RxD3D9ResEntryHeader *meshHeader, RwUInt32 stride)
@@ -1587,7 +1587,7 @@ _rpD3D9VertexDeclarationInstTangent(RwUInt32 type, RwUInt8 *mem, const RwV3d *po
         {
             RwUInt32 a, b, c;
             RwV3d edge1, edge2, cp;
-            /* Accepted as the original's: class O, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH gtasa-windows-matching#15): pointers to
+            /* Accepted as the original's: class O, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3024): pointers to
                the three tangents, a plain part of the D3D9 driver read off the SDK object, which no text shows. Every
                other form measured is off (crH, 2026-11-20: no pointers 283 lines, set c, b, a 245, re-pointed per
                update 279, set after the x block's cross product 279); `tangents + a` gives the same bytes (T) */
@@ -1637,14 +1637,14 @@ _rpD3D9VertexDeclarationInstTangent(RwUInt32 type, RwUInt8 *mem, const RwV3d *po
             RwV3dCrossProduct(&cp, &edge1, &edge2);
             if ((RwReal)fabs(cp.x) > D3D9TANGENTEPSILON)
             {
-                /* FAKEMATCH (gtasa-windows-matching#15): the SDK stores this block's cp.y and reads it back: the object gives cp.y a
+                /* FAKEMATCH (#3024): the SDK stores this block's cp.y and reads it back: the object gives cp.y a
                    frame slot ([esp+40h], stored after the cross product, then fmul's memory operand) and keeps cp.x
                    on the x87 stack, where plain reads keep both on the stack (29 lines off). The x87 code generator
                    takes the home from the last-use flags of VC6's final liveness pass: plain reads cp.y only here and
                    redefines it in the y block's cross product, so it's dead after this arm and stays on the stack
-                   (x87, gtasa-windows-matching#15 issuecomment-7209540666). Numbers, ranks, the scheduler and colouring don't decide it
+                   (x87, #3024 issuecomment-7209540666). Numbers, ranks, the scheduler and colouring don't decide it
                    (v6n, pfv, v6s). Closest readable form: `const RwReal det = cp.x;` in this arm with
-                   `cp.y * (1.0f / det)`, 25 lines off (v6n, gtasa-windows-matching#15 issuecomment-7186966523) */
+                   `cp.y * (1.0f / det)`, 25 lines off (v6n, #3024 issuecomment-7186966523) */
                 const RwReal tangent = *(volatile RwReal *)&cp.y * (1.0f / cp.x);
 
                 ta->x -= tangent;

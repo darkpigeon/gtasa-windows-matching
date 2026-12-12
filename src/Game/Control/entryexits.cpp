@@ -3,7 +3,7 @@
 #include "entryexits.h"
 // copies-only: the original's run has CPlaceable::SetHeading's copy (43e0c0) right after entryexits.h's (CEntryExit::
 // GetCentre, 43e090) and ahead of Vector2D.h's precompiled ones (CVector2D(), 43e0e0), so this unit read Placeable.h
-// here, not later through Camera.h (sa_modern#4475, op)
+// here, not later through Camera.h (#4475, op)
 #include "../Core/Placeable.h"
 #include "gamelogic.h"
 #include "garages.h"
@@ -44,7 +44,7 @@
 #include "../Task/TaskBasic.h"
 #include "../Task/TaskGoTo.h"
 
-// Maths.h's DEGTORAD: its parentheses are what GenerateAmbientPeds needs (sa_modern#1735). AddOne's prot conversion goes
+// Maths.h's DEGTORAD: its parentheses are what GenerateAmbientPeds needs (#1735). AddOne's prot conversion goes
 // through it too: libGTASA's rows 548:25, 1355:24, 1363:29 and 1509:44 put the multiply and the divide in one column
 // (was written out, `x * PI / 180.0f`)
 #include "../Task/TaskSecondary.h"
@@ -62,11 +62,11 @@
 
 
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the marker cone's yellow, as RGBA literals, and the static camera
+// The numbers left bare in this file (#4452): the marker cone's yellow, as RGBA literals, and the static camera
 // offsets' first values (named in place); PC_Scratch's 64 has its comment
 
 // libGTASA's definition order (its .bss), with gpEntryExitCycle at its place there, ahead of GotoNextEntryExit (:780).
-// The original's .bss follows from it (rule BSS-Z, real cl 13 boxes, sa_modern#4475): under /Yu a unit lays out its uninitialised
+// The original's .bss follows from it (rule BSS-Z, real cl 13 boxes, #4475): under /Yu a unit lays out its uninitialised
 // statics in reverse order of first use, then the ones defined with an initialiser, in definition order. This unit
 // parses entryexits.h itself (build.ENTRYEXITS_PCH_UNITS), and the accessors in its class use ms_exitEnterState,
 // ms_bDisabled and ms_entryExitStackPosn first. The five initialised definitions are fitted: they're the one set that
@@ -251,7 +251,7 @@ void CEntryExitManager::SetEnabledByName(const char *p_cName, bool enabled)
     SetEntryExitFlag(p_cName, EEFLAG_ENABLED, enabled);
 }
 
-// Equivalent: the original has this one read of the flags as [base + index] the other way round, in the SIB byte only (docs/decompiling.md (symptom 2026-11-06-2348, listed in docs/symptoms/README.md))
+// Equivalent: the original has this one read of the flags as [base + index] the other way round, in the SIB byte only (docs/symptoms/2026-11-06-2348-pool-flag-reads-have-two-register-orders.md)
 void CEntryExitManager::SetEntryExitFlag(const char *pName, uint32 flag, bool bSet)
 {
     int32 iSize = mp_poolEntryExits->GetSize();
@@ -281,7 +281,7 @@ void CEntryExitManager::SetEnabled(int32 index, bool enabled)
 // Equivalent: the original has this one read of the flags as [base + index] the other way round, in the SIB byte only.
 void CEntryExitManager::SetEntryExitFlagWithIndex(const int32 index, uint32 flag, bool bSet)
 {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3464).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
     // contradicted: libGTASA's DWARF inlines CPool::GetSlot straight into this function (call_line
     // 473, Android's mp_poolEntryExits->GetSlot(index)) with no GetEntryExit frame. The call is here because it is
     // what makes cl emit GetEntryExit's out-of-line copy (43ef00, called from script11) in this object
@@ -301,8 +301,14 @@ int32 CEntryExitManager::AddOne(float px, float py, float pz, float prot, float 
 
     CEntryExit *p_newEntryExit = mp_poolEntryExits->New();
 
+    // A fix of PC's own (#4427, the wiki's Fixes page). PC returned 0 here, a valid index, when the pool was full, as
+    // Android does. CEntity::CreateEffects tests for -1, so each refused add (burglary houses' doors streaming in, up
+    // to 200 times in 95 game minutes of play) went on with entry 0, LSPD's front door, and switched it off if the
+    // entry it links to (the station's inside) was off. The game's scripts switch both sides by name, so that never
+    // happened in play; with only the inside switched off, the next refusal left the front door closed, in saves too.
+    // A full pool gives no index now, and the callers skip their work on -1
     if (p_newEntryExit == NULL)
-        return 0;
+        return -1;
 
     if (flags & EEFLAG_BURGLARY_HOUSE)
     {
@@ -571,6 +577,16 @@ void CEntryExitManager::AddEntryExitToStack(CEntryExit *pEE)
     }
     else
     {
+        // A fix of PC's own write past an array (#4427, GTA_FIXES: the wiki's Fixes page). The stack has
+        // ENTRYEXIT_STACK_SIZE (4) places and PC pushes with no test, so a fifth entry wrote ms_bBurglaryHousesEnabled
+        // and the ones after it ms_oldAreaCode and ms_visibleEntityList (.bss from 0x96a730). Through doors it never
+        // gets past 2 (Caligula's upper floor, a safehouse's wardrobe), but an interior left without a door, a restart
+        // or SET_CHAR_AREA_VISIBLE 0 (a teleport) leaves its entry behind, and each such trip adds one. Here a fifth
+        // isn't pushed and the oldest 4 stay. The door out to the main map then doesn't find its entry on top and
+        // empties the stack, as from any depth; dropping the oldest instead would pop the newest there and leave the
+        // older ones on the main map
+        if (ms_entryExitStackPosn >= ENTRYEXIT_STACK_SIZE)
+            return;
         ms_entryExitStack[ms_entryExitStackPosn++] = pEE;
     }
 }
@@ -1094,7 +1110,7 @@ void CEntryExit::GetPositionRelativeToOutsideWorld(CVector &posn)
 }
 
 // the i-th of eight angles round a circle, as all four of FindValidTeleportPoint's Cos and Sin calls take it. Its own
-// parentheses keep cl from folding the constants into PI / 4 (sa_modern#746)
+// parentheses keep cl from folding the constants into PI / 4 (#746)
 // real name unknown: named from its use in CEntryExit::FindValidTeleportPoint (was UNK_MACRO_43EAF0)
 #define EIGHTH_TURN_ANGLE(i) (((i) * PI * 2.0f) / 8.0f)
 

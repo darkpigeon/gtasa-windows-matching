@@ -39,7 +39,7 @@ public:
     const CBox &GetBoundBox() const { return m_boxBound; }
     CBox &GetBoundBox() { return m_boxBound; }
     void SetBoundRadius(float r) { m_sphereBound.m_fRadius = r; }
-    float GetBoundRadius() const;  // defined after CColModel: see there (FAKEMATCH sa_modern#4863)
+    float GetBoundRadius() const;  // defined after CColModel: see there (FAKEMATCH #4863)
     void SetBoundOffset(const CVector &v) { m_sphereBound.m_vecCentre = v; }
     const CVector &GetBoundOffset() const { return m_sphereBound.m_vecCentre; }
     const CVector &GetBoundBoxMin() const { return m_boxBound.m_vecMin; }
@@ -144,16 +144,16 @@ public:
     void RemoveCollisionVolumes();
     CCollisionData *GetCollisionData() { return m_pColData; }
     // libGTASA's DWARF also declares a const GetCollisionData (ColModel.h:204), which no libGTASA unit defines and PC
-    // has no code for, so it's left out (lk5, sa_modern#4475): it paid for GetBoundRadius's definition below, which costs every
+    // has no code for, so it's left out (lk5, #4475): it paid for GetBoundRadius's definition below, which costs every
     // unit that reads this header one symbol (CStats::ConstructStatLine 55a780, CPedGroup 5f8180)
     void CalculateTrianglePlanes();
     void RemoveTrianglePlanes();
     void MakeMultipleAlloc();
 };
 
-// FAKEMATCH (sa_modern#4863): Android has GetBoundRadius's body in CBoundingBox. Its copy in streaming.obj (406d40) comes after
+// FAKEMATCH (#4863): Android has GetBoundRadius's body in CBoundingBox. Its copy in streaming.obj (406d40) comes after
 // CVector(float, float, float)'s precompiled one (406d20) and ahead of CVector::Magnitude2D's (406d50), so its body has
 // to be parsed ~2 KB of streaming.cpp's IL later than in the class (a precompiled inline's copy comes out where the
-// unit's IL passes its offset in the .pch, the symptom of 2026-11-25-1428 (docs/symptoms/README.md) *): here, after CCollisionData's and
+// unit's IL passes its offset in the .pch, docs/symptoms/2026-11-25-1428-*): here, after CCollisionData's and
 // CColModel's inlines, it is. Nothing says where the original's header had it
 inline float CBoundingBox::GetBoundRadius() const { return m_sphereBound.m_fRadius; }

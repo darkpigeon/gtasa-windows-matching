@@ -12,7 +12,7 @@
 
 #include "../RwStuff/handy.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the plate text's layout (explained at
+// The numbers left bare in this file (#4452) are Android's literals too: the plate text's layout (explained at
 // GeneratePlateText), getCharPXPY's charset cells, and platecharset.dat's palette lines (3 components clamped to 255,
 // alpha 128)
 

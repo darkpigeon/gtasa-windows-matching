@@ -2,7 +2,7 @@
 #include "FurnitureManager.h"
 #include "../Core/General.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: directions 0 to 3, percentage rolls, the
+// The numbers left bare in this file (#4452) are Android's literals too: directions 0 to 3, percentage rolls, the
 // layout in tiles from the door and the walls, and the furniture's offsets in metres
 
 void Interior_c::FurnishBedroom()
@@ -144,7 +144,7 @@ void Interior_c::FurnishBedroom()
         randChance = CGeneral::GetRandomNumberInRange(0, 20);
     else if (m_box->m_status >= 50)
         randChance = CGeneral::GetRandomNumberInRange(20, 50);
-    // Each arm states its range (sa_modern#524): the original tests again here, as the logging compiler's inline scores show.
+    // Each arm states its range (#524): the original tests again here, as the logging compiler's inline scores show.
     // This arm's call is out of line at weighted=86 against inlT=74, which needs a third level of test on its path;
     // a plain else gives the second arm's 61, and the call inlines
     else if (m_box->m_status < 50)

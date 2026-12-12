@@ -53,6 +53,10 @@ enum eWeaponState
 #define SNIPER_BULLET_SPEED 16.0f  // real name unknown
 // the camera photographs peds and objects within this of it
 #define PHOTOGRAPH_RANGE 125.0f  // real name unknown
+// the flamethrower's, spray can's and extinguisher's shortest interval between shots (CWeapon::Fire and FireAreaEffect,
+// IsAreaEffectShotDue, #4956): PC fires them once a frame, and at PC's 25 fps a frame is 40 ms. CShotInfo::Update's
+// extinguisher shot puts out a whole interval's water (#4956, ext1)
+#define AREA_WEAPON_SHOT_INTERVAL_MS 40
 // a drive-by's time between shots, in milliseconds
 #define DRIVEBY_FIRE_TIME 70  // real name unknown
 // CVehicle's fixed machine guns: the rounds in a clip, the reload and the time between shots in milliseconds, and each
@@ -78,7 +82,7 @@ public:
     // SetFirstPersonWeaponMode(false) in the body, as libGTASA's DWARF has it (inlined in this constructor on its line,
     // Weapon.h:84), where Android's text puts the member in the initialiser list: the original has
     // SetFirstPersonWeaponMode's copy (4411b0) among gamelogic.cpp's, whose SavedWeaponSlots are default-constructed,
-    // and nothing else there sets the mode (sa_modern#3751). The other two stores follow it in the body: with them in the
+    // and nothing else there sets the mode (#3751). The other two stores follow it in the body: with them in the
     // initialiser list, cl stores 0x15 and 0x18 ahead of 0x14, where the original's copy (441e00) goes in member order.
     // With the setter below, as the DWARF has it (Weapon.h:110), savegame_overlay.cpp's CPed::Load and CPlayerPed::Load
     // wait for it and come out last (2 more out of place under LINK); declared above the constructor, they don't
@@ -130,7 +134,10 @@ public:
               CVector *pAltPosn);
     eWeaponType GetWeaponType() const { return m_eWeaponType; }
     eWeaponState GetWeaponState() { return m_eState; }
-    // libGTASA's DWARF declares these (Weapon.h:95, 173); no libGTASA unit defines them: a payment (sa_modern#3499)
+    // the flamethrower's, spray can's and extinguisher's next shot (#4956): due once the clock is in another
+    // AREA_WEAPON_SHOT_INTERVAL_MS than the last one's (Weapon.cpp)
+    bool IsAreaEffectShotDue() const;
+    // libGTASA's DWARF declares these (Weapon.h:95, 173); no libGTASA unit defines them: a payment (#3499)
     void SetWeaponType(eWeaponType);
     static bool WeaponGroupDontCreatePickUpsWithoutAmmo(Int32);
     void SetWeaponAmmoInClip(int32 nAmmoInClip) { m_nAmmoInClip = nAmmoInClip; }

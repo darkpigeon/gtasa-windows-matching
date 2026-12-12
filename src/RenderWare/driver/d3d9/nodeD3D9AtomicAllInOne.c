@@ -233,7 +233,7 @@ D3D9AtomicAllInOneNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
 
                     /* The mesh header is read from the geometry again: the original loads geometry->mesh here,
                        after RwResourcesFreeResEntry (mov edx, [edi+54h]), and a compiler can't turn a reuse of
-                       the local into that load, as the call may have changed the field (sa_modern#1926) */
+                       the local into that load, as the call may have changed the field (#1926) */
                     meshHeader = geometry->mesh;
                     if (RpGeometryGetNumMorphTargets(geometry) != 1)
                     {
@@ -355,7 +355,7 @@ D3D9AtomicAllInOnePipelineInit(RxPipelineNode *node)
     return TRUE;
 }
 
-/* (asm22, 2026-11-16) MATCHES, with three FAKEMATCH forms (sa_modern#2805). A greedy search over volatile reads, compiled
+/* (asm22, 2026-11-16) MATCHES, with three FAKEMATCH forms (#2805). A greedy search over volatile reads, compiled
    against the exe, found the geometry reload for _rpD3D9AddDynamicGeometry (rwcol2's requirement: numStreams then
    takes ebx) and then the lock loop's lockedSinceLastInst, whose store the SDK object makes to lockedSinceLastInst's
    own slot: written as `lockedSinceLastInst |= ...` (no tag) that leaves two hunks, the clamp's zero order and the
@@ -368,7 +368,7 @@ D3D9AtomicAllInOnePipelineInit(RxPipelineNode *node)
    end-first order is the bytes', written as RW's chained zero, with no tag left. */
 /* (rwsdk3, 2026-11-13) rpworld.lib's object equals the exe (sdk-vs-exe 1 is a relocation operand). The managed
    buffer's creation now comes first, as in the SDK object, with the stream's kind worked out into a managed flag first
-   and the flag tested again to pick the call (sa_modern#2294's tested-twice form; a chain of else-ifs setting it is the same):
+   and the flag tested again to pick the call (#2294's tested-twice form; a chain of else-ifs setting it is the same):
    264 -> 253 lines off the SDK object, 103 -> 90 with registers masked, and its call list is the SDK object's. Every
    form that tests the condition once (either arm first, the condition inverted, a return FALSE in each arm, the
    member set first and tested) keeps the dynamic arm first. What's left is the allocator note below (numStreams'
@@ -1147,7 +1147,7 @@ _rxD3D9VertexShaderAtomicAllInOneNode(RxPipelineNode *self, const RxPipelineNode
                     RwResEntry **resEntryPointer;
 
                     /* The mesh header is read from the geometry again: the original loads geometry->mesh into edx
-                       here although ebx still holds it from the top (sa_modern#1926) */
+                       here although ebx still holds it from the top (#1926) */
                     meshHeader = geometry->mesh;
                     if (RpGeometryGetNumMorphTargets(geometry) != 1)
                     {

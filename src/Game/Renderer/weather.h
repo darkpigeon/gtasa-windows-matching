@@ -59,6 +59,9 @@ enum eWeatherRegion
 #define LIGHTNING_FLASH_CHANGE_TIME 50  // real name unknown
 #define LIGHTNING_MAX_FRAMES 20u  // real name unknown
 #define LIGHTNING_SOUND_DELAY_PER_FRAME 150  // real name unknown
+// the lightning's chances are drawn, and its burst's length counted, once for every 40 ms of the game clock (#4956):
+// PC's frame at its 25 fps, where PC draws and counts once a frame
+#define LIGHTNING_FRAME_MS 40
 // the wind's variations (Update's WindVariation and DyingDown tables). Real name unknown
 #define NUM_WIND_VARIATIONS 16  // real name unknown
 // TwisterPos: the twisters' positions (unread on PC). Real name unknown: Android has the literal
@@ -141,7 +144,7 @@ public:
     static void AddHeatHaze();
     static void RenderRainStreaks();
     static bool ForecastWeather(Int32 WeatherType, Int32 HoursAhead);
-    static bool IsRaining() { return Rain >= 0.2f; }  // gtasa-windows-matching#32: Android's threshold
+    static bool IsRaining() { return Rain >= 0.2f; }  // #4452: Android's threshold
 };
 
 inline bool IsSandStorm(Int16 WeatherType)

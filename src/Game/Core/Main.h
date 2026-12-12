@@ -5,7 +5,7 @@
 #include "dma.h"
 
 extern "C" bool8 g_bUsingAnimViewer;
-extern char version_name[64];  // gtasa-windows-matching#32: the version file's text past its prefix, as Android has it
+extern char version_name[64];  // #4452: the version file's text past its prefix, as Android has it
 
 bool DoRWStuffStartOfFrame(Int16 TopRed, Int16 TopGreen, Int16 TopBlue, Int16 BottomRed, Int16 BottomGreen,
                            Int16 BottomBlue, Int16 alpha);

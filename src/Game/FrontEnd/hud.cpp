@@ -23,13 +23,13 @@
 #include "../Control/entryexits.h"
 #include "../Control/gangwars.h"
 
-// Was FAKEMATCH sa_modern#2917; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on gtasa-windows-matching#16.
+// Was FAKEMATCH #2917; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296.
 // IsInRange10To15 is written as a free function with an invented name: nothing in the exe refers to
 // it, so its class, name and parameters are unknown. Its copy heads hud.cpp's run of inline copies (fm7), so it's most
 // likely a header inline that hud.cpp used, not a function of this file. It's defined here, ahead of user.h, as cl
 // writes a function where its body is parsed: the original's run has onsctime.h's COnscreenCounterEntry::GetColourID
 // (588820), CWeapon::GetWeaponAmmoInClip and CTaskSimpleUseGun::GetSkipAim after it (definition order fitted to the
-// original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, sa_modern#3750; sa_modern#3751 wp5)
+// original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, #3750; #3751 wp5)
 int IsInRange10To15(int n) // real name unknown: named from what it does; nothing calls it (was sub_588800)
 {
     if (n >= 10 && n < 16)
@@ -141,7 +141,7 @@ bool8 TimerOnLastFrame;
 Int16 TimerFlashTimer;
 
 // The HUD's places, sizes and timings are hud.h's HUD_* names (the player info's are Core/dma.h's HUD_PLAYERINFO_*).
-// Left bare on purpose (gtasa-windows-matching#32): CRGBA's components and 255 as full alpha; the sizes passed to CFont::SetEdge and
+// Left bare on purpose (#4452): CRGBA's components and 255 as full alpha; the sizes passed to CFont::SetEdge and
 // SetDropShadowPosition and the periods passed to FLASH_EVERY_N_FRAME, which the calls name; percentages (`* 100.0f`)
 // and conversions between seconds and milliseconds; CSprite::RenderOneXLUSprite's depth arguments; GetYPosBasedOnHealth's
 // adjusters, each caller's own; IsInRange10To15's range, which its name says; and the stat key's digit tests in
@@ -505,7 +505,7 @@ void CHud::PrintBreathForPlayer(Int32 player, Int32 x, Int32 y)
     }
 }
 
-// PC-only stubs with no name or use in any source (was FAKEMATCH sa_modern#2917; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stubs with no name or use in any source (was FAKEMATCH #2917; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_344 and nullsub_345 are written as free functions with their placeholder names: nothing in the exe refers to
 // either, so their class, names and parameters are unknown, and only their addresses put them here.
 void nullsub_344()
@@ -720,7 +720,7 @@ void drawTripSkipText()
                        TheText.Get("FEC_TSK"));
 }
 
-// (f58, 2026-11-16) Matches with three invented forms, accepted below (sa_modern#2776, gtasa-windows-matching#16): the disc's brackets (region
+// (f58, 2026-11-16) Matches with three invented forms, accepted below (#2776, #3296): the disc's brackets (region
 // cuts), the
 // roll angle split (wl13b: a float local with one use is folded into it past the vector constructor, so the matrix
 // reads are stored ahead of `??_H` and the fpatan comes after it) and the altimeter thumb's y written out twice
@@ -757,7 +757,7 @@ void CHud::DrawRadar()
         if (FindPlayerVehicle() && FindPlayerVehicle()->GetVehicleType() == VEHICLE_TYPE_PLANE &&
             FindPlayerVehicle()->GetModelIndex() != MODEL_VORTEX)
         {
-            // Accepted as the original's (PC-only, class B and P1, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2776).
+            // Accepted as the original's (PC-only, class B and P1, #3296, maintainer 2026-11-20; was FAKEMATCH #2776).
             // The original's angle is one expression; split so its only use is after the
             // constructor
             float angle = -CMaths::ATan2(-FindPlayerVehicle()->GetMatrix().GetRight().z,
@@ -802,7 +802,7 @@ void CHud::DrawRadar()
 
             RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
 
-            // Accepted as the original's (PC-only, class B and P1, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2776).
+            // Accepted as the original's (PC-only, class B and P1, #3296, maintainer 2026-11-20; was FAKEMATCH #2776).
             // The thumb's y written out twice (cl shares the one Min call), no local
             CSprite2d::DrawRect(
                 CRect(SCALE_HUD_X(RADAR_LEFT) - SCALE_HUD_X(HUD_ALTIMETER_THUMB_LEFT),
@@ -813,9 +813,9 @@ void CHud::DrawRadar()
         }
 
         // the disc round the radar, a quarter at a time
-        // Accepted as the original's (PC-only, class B and P1, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2776).
+        // Accepted as the original's (PC-only, class B and P1, #3296, maintainer 2026-11-20; was FAKEMATCH #2776).
         // The brackets round the half sizes and the first and third quarters' lefts are invented.
-        // They are sa_modern#615 nodes that cut the block's scheduler regions where the original's are: three more nodes ahead
+        // They are #615 nodes that cut the block's scheduler regions where the original's are: three more nodes ahead
         // of the second quarter's `fmul 0.5` and exactly five more in the next region (four, six or seven fail) put
         // the second and fourth quarters' CRGBA pushes where the original has them
         Sprites[HUD_RADAR_DISC].Draw(CRect((SCALE_HUD_X(RADAR_LEFT) - SCALE_HUD_X(HUD_RADAR_DISC_BORDER)),
@@ -1161,7 +1161,12 @@ void CHud::DrawMissionTimers()
 
             if (TimerFlashTimer != 0)
             {
-                if (++TimerFlashTimer > HUD_COUNTER_FLASH_FRAMES)
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A new timer flashes
+                // for HUD_COUNTER_FLASH_FRAMES frames, so for 2 s at 25 fps, 0.35 s at 140 and 0.16 s at 300, where
+                // FLASH_EVERY_N_FRAME's 160 ms blink hardly shows. Here the count goes on once a frame that starts a
+                // new FLASH_FRAME_MS of the game clock, one of PC's 25 fps frames, so at 25 fps nothing changes
+                if (CTimer::IsNewStep(FLASH_FRAME_MS) &&
+                    ++TimerFlashTimer > HUD_COUNTER_FLASH_FRAMES)
                     TimerFlashTimer = 0;
             }
 
@@ -1199,7 +1204,9 @@ void CHud::DrawMissionTimers()
 
                 if (CounterFlashTimer[i] != 0)
                 {
-                    if (++CounterFlashTimer[i] > HUD_COUNTER_FLASH_FRAMES)
+                    // as the timer's flash above (#4956)
+                    if (CTimer::IsNewStep(FLASH_FRAME_MS) &&
+                        ++CounterFlashTimer[i] > HUD_COUNTER_FLASH_FRAMES)
                         CounterFlashTimer[i] = 0;
                 }
 
@@ -1242,10 +1249,10 @@ void CHud::DrawMissionTimers()
 //   registers free and was kept off ebx by the zero's range, which had only ebx. The temporary is a byte that lives
 //   across calls, so it has only ebx free itself and, coloured first, takes it; the zero then comes out as two
 //   ranges, ebx for case ZONE_OFF and ebp from the second switch on, with `mov al, [x]; test al, al` for every flag
-//   (the symptom of 2026-11-13-0922 (docs/decompiling.md; listed in docs/symptoms/README.md)*).
+//   (docs/symptoms/2026-11-13-0922-a-named-byte-local-*).
 // - The fade is `200.0f * (m_HelpMessageTimer * 0.001f)`, as DrawFadeState writes its own: without the brackets cl
 //   folds the two constants into one 0.2f, and the original multiplies twice.
-// - Accepted as the original's (PC-only brackets, class B, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#1766):
+// - Accepted as the original's (PC-only brackets, class B, #3296, maintainer 2026-11-20; was FAKEMATCH #1766):
 //   libGTASA's DrawHelpText is only a CWidgetHelpText call, so no column can exist here. The brackets round the bar
 //   charts' `((155.0f - textBoxYOffset) * 0.6f)` leave the one more pseudo-instruction the scheduler needs in the cycle
 //   of `fmul 28.0` and `push eax`, so that the GREEN arm's `faddp` comes ahead of its `push ecx` as in the original
@@ -1361,8 +1368,10 @@ void CHud::DrawHelpText()
 
         if (statid == 0)
         {
-            if (!m_BigMessage[BIG_MESSAGE_COMPLETE][0] && !m_BigMessage[BIG_MESSAGE_5][0] &&
-                !CGarages::MessageIDString[0])
+            // Fix from SilentPatch (MIT, by Silent): a help box isn't hidden while a Mission Passed text shows. PC skipped
+            // drawing it while row BIG_MESSAGE_COMPLETE (Mission Passed/Failed) had a text, though the two don't overlap
+            // (the help box sits top left), so a help box printed with a Mission Passed ran out its time unseen
+            if (!m_BigMessage[BIG_MESSAGE_5][0] && !CGarages::MessageIDString[0])
             {
                 CFont::SetOrientation(FO_LEFT);
                 CFont::SetJustify(false);
@@ -1377,7 +1386,8 @@ void CHud::DrawHelpText()
                 CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_WHITE));
 
                 uint8 nWideScreenOffset = 0;
-                if (TheCamera.m_WideScreenOn && !FrontEndMenuManager.m_PrefsUseWideScreen)
+                // below the cutscene borders, which PC's Widescreen row left out and are always drawn now (#5554)
+                if (TheCamera.m_WideScreenOn)
                     nWideScreenOffset = HUD_HELP_WIDESCREEN_DROP;
 
                 // 150 is HUD_HELP_BOX_Y_OFFSET, written as an int: the original adds it to the byte offset before the
@@ -1538,9 +1548,10 @@ void CHud::DrawSubtitles()
 
             if (FrontEndMenuManager.m_PrefsShowSubtitles || !CCutsceneMgr::IsCutsceneRunning())
             {
-                CFont::SetCentreSize(HUD_RIGHT_X(HUD_SUBTITLE_CUTSCENE_MARGIN));
+                // the 640 x 448 screen's width less the margin
+                CFont::SetCentreSize(SCALE_HUD_X(DEFAULT_HUD_WIDTH - HUD_SUBTITLE_CUTSCENE_MARGIN));
                 // the scale spelled out as Android's hud.cpp writes every screen scale (it has no SCALE_HUD_X/SCALE_HUD_Y):
-                // the macros' outer brackets would each add a scheduler node here (sa_modern#2268)
+                // the macros' outer brackets would each add a scheduler node here (#2268)
                 CFont::SetScale(HUD_SUBTITLE_SCALE_X * HUD_MULT_X,
                                 HUD_SUBTITLE_CUTSCENE_SCALE_Y * HUD_MULT_Y);
                 CFont::PrintString(RsGlobal.screenWidth / 2, HUD_BOTTOM_Y(HUD_SUBTITLE_CUTSCENE_Y), m_Message);
@@ -1555,6 +1566,12 @@ void CHud::DrawSubtitles()
 
             CFont::SetScaleLang(SCALE_HUD_X(HUD_SUBTITLE_SCALE_X), SCALE_HUD_Y(HUD_SUBTITLE_SCALE_Y));
 
+            // the subtitles' box, between HUD_SUBTITLE_LEFT and the right margin of the 640 x 448 screen, less the
+            // padding
+            const float boxLeft = HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING);
+            const float boxWidth =
+                HUD_RIGHT_X(HUD_SUBTITLE_RIGHT_MARGIN) - SCALE_HUD_X(HUD_SUBTITLE_PADDING) - boxLeft;
+
             if (CTheScripts::bUseMessageFormatting)
             {
                 CFont::SetCentreSize(CTheScripts::MessageWidth * HUD_MULT_X);
@@ -1564,27 +1581,14 @@ void CHud::DrawSubtitles()
             else if (bDrawingVitalStats)
             {
                 CFont::SetScaleLang(SCALE_HUD_X(HUD_SUBTITLE_SCALE_X) * HUD_SUBTITLE_VITAL_STATS_SCALE, SCALE_HUD_Y(HUD_SUBTITLE_SCALE_Y));
-                CFont::SetCentreSize(
-                    (HUD_RIGHT_X(HUD_SUBTITLE_RIGHT_MARGIN) - SCALE_HUD_X(HUD_SUBTITLE_PADDING) - (SCALE_HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING))) * HUD_SUBTITLE_VITAL_STATS_SCALE);
-                // Accepted as the original's (PC-only brackets, class B, gtasa-windows-matching#16, maintainer 2026-11-20;
-                // was FAKEMATCH sa_modern#1766): libGTASA's DrawSubtitles has no vital stats branch, so no
-                // column can exist here. The brackets round the other branch's x keep its sum ahead of
-                // SCALE_HUD_X(HUD_SUBTITLE_VITAL_STATS_SHIFT), as the original adds them; without them cl adds the 40 first
-                // and shares the last fadd with the other branch
-                CFont::PrintString(
-                    ((HUD_RIGHT_X(HUD_SUBTITLE_RIGHT_MARGIN) - SCALE_HUD_X(HUD_SUBTITLE_PADDING) - (SCALE_HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING))) * 0.5f +
-                        (SCALE_HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING))) +
-                        SCALE_HUD_X(HUD_SUBTITLE_VITAL_STATS_SHIFT),
-                    HUD_BOTTOM_Y(HUD_SUBTITLE_Y) - SCALE_HUD_Y(2.0f), m_Message);
+                CFont::SetCentreSize(boxWidth * HUD_SUBTITLE_VITAL_STATS_SCALE);
+                CFont::PrintString(boxWidth * 0.5f + boxLeft + SCALE_HUD_X(HUD_SUBTITLE_VITAL_STATS_SHIFT),
+                                   HUD_BOTTOM_Y(HUD_SUBTITLE_Y) - SCALE_HUD_Y(2.0f), m_Message);
             }
             else
             {
-                CFont::SetCentreSize(HUD_RIGHT_X(HUD_SUBTITLE_RIGHT_MARGIN) - SCALE_HUD_X(HUD_SUBTITLE_PADDING) -
-                                     (SCALE_HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING)));
-                CFont::PrintString(
-                    (HUD_RIGHT_X(HUD_SUBTITLE_RIGHT_MARGIN) - SCALE_HUD_X(HUD_SUBTITLE_PADDING) - (SCALE_HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING))) * 0.5f +
-                        (SCALE_HUD_X(HUD_SUBTITLE_LEFT) + SCALE_HUD_X(HUD_SUBTITLE_PADDING)),
-                    HUD_BOTTOM_Y(HUD_SUBTITLE_Y) - SCALE_HUD_Y(2.0f), m_Message);
+                CFont::SetCentreSize(boxWidth);
+                CFont::PrintString(boxWidth * 0.5f + boxLeft, HUD_BOTTOM_Y(HUD_SUBTITLE_Y) - SCALE_HUD_Y(2.0f), m_Message);
             }
         }
 
@@ -1628,7 +1632,9 @@ void CHud::DrawSuccessFailedMessage()
             CFont::SetDropColor(CRGBA(0, 0, 0, BigMessageAlpha[BIG_MESSAGE_COMPLETE]));
             CFont::SetColor(HudColour.GetRGB(HUD_COLOUR_YELLOW, BigMessageAlpha[BIG_MESSAGE_COMPLETE]));
 
-            if (RsGlobal.screenWidth - HUD_BIG_MESSAGE_END_MARGIN > BigMessageX[BIG_MESSAGE_COMPLETE])
+            // Fix from SilentPatch (MIT, by Silent): the Mission Passed text stays on screen as long at every
+            // resolution, as the mission title does (DrawMissionTitle)
+            if (DEFAULT_HUD_WIDTH - HUD_BIG_MESSAGE_END_MARGIN > BigMessageX[BIG_MESSAGE_COMPLETE])
             {
                 BigMessageX[BIG_MESSAGE_COMPLETE] += CTimer::GetTimeElapsedInMilliseconds() * HUD_BIG_MESSAGE_SPEED;
                 BigMessageAlpha[BIG_MESSAGE_COMPLETE] += CTimer::GetTimeElapsedInMilliseconds() * HUD_COMPLETE_FADE_RATE;
@@ -1862,9 +1868,13 @@ void CHud::DrawOddJobMessage(Bool8 bBeforeFade)
             case 1:
                 if (OddJob2XOffset > 2.0f)
                 {
-                    float MoveAmount = OddJob2XOffset / 6.0f;
-                    if (MoveAmount > HUD_ODDJOB_SLIDE_IN_STEP)
-                        MoveAmount = HUD_ODDJOB_SLIDE_IN_STEP;
+                    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The message
+                    // slid in by a sixth of the way (at most 40) and out by 30 a frame, with no time step, so it slid in
+                    // in 1.2 s at 25 fps, 0.21 s at 140 and 0.1 s at 300. Here the same per time step
+                    float MoveAmount =
+                        OddJob2XOffset * (1.0f - CMaths::Pow(HUD_ODDJOB_SLIDE_IN_KEEP_PER_TIME_STEP, CTimer::GetTimeStep()));
+                    if (MoveAmount > HUD_ODDJOB_SLIDE_IN_STEP_PER_TIME_STEP * CTimer::GetTimeStep())
+                        MoveAmount = HUD_ODDJOB_SLIDE_IN_STEP_PER_TIME_STEP * CTimer::GetTimeStep();
                     OddJob2XOffset -= MoveAmount;
                 }
                 else
@@ -1881,9 +1891,11 @@ void CHud::DrawOddJobMessage(Bool8 bBeforeFade)
                 break;
             case 3:
             {
-                float MoveAmount = OddJob2XOffset / 5.0f;
-                if (MoveAmount < HUD_ODDJOB_SLIDE_OUT_STEP)
-                    MoveAmount = HUD_ODDJOB_SLIDE_OUT_STEP;
+                // as the slide in (#4956)
+                float MoveAmount =
+                    OddJob2XOffset * (1.0f - CMaths::Pow(HUD_ODDJOB_SLIDE_OUT_KEEP_PER_TIME_STEP, CTimer::GetTimeStep()));
+                if (MoveAmount < HUD_ODDJOB_SLIDE_OUT_STEP_PER_TIME_STEP * CTimer::GetTimeStep())
+                    MoveAmount = HUD_ODDJOB_SLIDE_OUT_STEP_PER_TIME_STEP * CTimer::GetTimeStep();
                 OddJob2XOffset -= MoveAmount;
 
                 if (OddJob2XOffset < -HUD_ODDJOB_SLIDE_OFFSET)
@@ -1940,7 +1952,11 @@ void CHud::DrawMissionTitle()
 
             CFont::SetScale(HUD_MULT_X, SCALE_HUD_Y(HUD_TITLE_SCALE_Y));
 
-            if (RsGlobal.screenWidth - HUD_BIG_MESSAGE_END_MARGIN > BigMessageX[BIG_MESSAGE_TITLE])
+            // Fix from SilentPatch (MIT, by Silent): the mission title stays on screen as long at every resolution.
+            // BigMessageX is what's left of a cut slide-in: the text is no longer drawn at it, but the message waits
+            // for it to cross the screen before its show time starts, and PC's screen was RsGlobal's, so the wider
+            // the screen the longer the wait (at 1920 wide, 4.3 s more than at 640). Here it crosses the 640-wide one
+            if (DEFAULT_HUD_WIDTH - HUD_BIG_MESSAGE_END_MARGIN > BigMessageX[BIG_MESSAGE_TITLE])
             {
                 BigMessageX[BIG_MESSAGE_TITLE] += HUD_BIG_MESSAGE_SPEED * CTimer::GetTimeElapsedInMilliseconds();
                 BigMessageAlpha[BIG_MESSAGE_TITLE] = 255.0f;
@@ -2089,8 +2105,12 @@ void CHud::DrawWanted()
             CFont::SetDropColor(CRGBA(0, 0, 0, alpha));
             CFont::SetScale(SCALE_HUD_X(HUD_PLAYERINFO_WANTED_SCALE_X), SCALE_HUD_Y(HUD_PLAYERINFO_WANTED_SCALE_Y));
 
+            // PC: `GetTimeInMilliseconds() > m_LastTimeWantedLevelChanged + HUD_WANTED_FLASH_TIME`, so stars that
+            // changed before the clock wrapped at 2^32 ms (49.7 days) flashed until it came back round (#4427, wrapA):
+            // the time since (only ever the clock's time, or 0) is the unsigned difference, the same below the wrap
             if (nWantedLevel > ndxStar &&
-                (CTimer::GetTimeInMilliseconds() > FindPlayerWanted()->m_LastTimeWantedLevelChanged + HUD_WANTED_FLASH_TIME ||
+                (CTimer::GetTimeInMilliseconds() - FindPlayerWanted()->m_LastTimeWantedLevelChanged >
+                     HUD_WANTED_FLASH_TIME ||
                  FLASH_EVERY_N_FRAME(4)))
             {
                 CFont::SetColor(HudColour.GetRGB(HUD_COLOUR_YELLOW, alpha));
@@ -2247,7 +2267,7 @@ float CHud::DrawFadeState(DRAW_FADE_STATE flag, RwBool change)
 //   the frame, which takes 7 references to each where one zero store gives 6. See the FAKEMATCH notes below.
 // - GetWeaponInfo's argument through GetWeaponType(), as DrawWeaponIcon has it: the getter's result is one more live
 //   range in that block, which lifts the block's weight from 10 to 12 and the model id's priority from 28 to 32, past
-//   the txd index's 28, so the model info takes eax and the index ecx (the symptom of 2026-11-13-0922 (docs/decompiling.md; listed in docs/symptoms/README.md)*).
+//   the txd index's 28, so the model info takes eax and the index ecx (docs/symptoms/2026-11-13-0922-an-inline-getters-*).
 // - The third branch's sizes need no brackets round SCALE_HUD_X/SCALE_HUD_Y.
 // rgn's finding stays: the M16 branch's block is cut into 80-instruction scheduler regions (2026-11-13-0353), and the
 // third CRect's left store only lands after the pushes with six bracket pseudo-instructions ahead of the second Draw.
@@ -2259,12 +2279,12 @@ void CHud::DrawCrossHairs()
     bool bOrig1stPersonMode = false;
     bool bExtraCrossHairMode = false;
     // Accepted as the original's: ME, mobile edited the function here
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#2197).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #2197).
     // Android declares the offsets in the sprite branch; up here (the initialisers are dead) they
     // are numbered ahead of the first two branches' locals, which is what orders the sums in the four sprite calls
     float fOffsetx = 0.0f, fOffsety = 0.0f;
 
-    // RV (gtasa-windows-matching#16): no CameraMode local (libGTASA's, Android's): PC reads the active camera's mode again at each test,
+    // RV (#3296): no CameraMode local (libGTASA's, Android's): PC reads the active camera's mode again at each test,
     // and the local gives other bytes (rvn, 2026-11-21)
     if (TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_SNIPER ||
         TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_1STPERSON ||
@@ -2316,7 +2336,11 @@ void CHud::DrawCrossHairs()
     if (bOrig1stPersonMode || bExtraCrossHairMode || CTheScripts::bDrawCrossHair != SCRIPT_CROSSHAIR_OFF)
     {
         RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
-        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+        // Fix from SilentPatch (MIT, by Silent): the crosshairs leave the depth writes as Render2dStuff set them (off).
+        // PC turned them off here and back on at the end, so the HUD drawn after a crosshair had them on, and with
+        // writes on and the test off RenderWare's D3D9 driver turns the depth buffer on (D3DRS_ZENABLE, compare
+        // ALWAYS): the weapon icon, a sprite at the depth of a point 1 unit away, is then clipped once the near clip
+        // is past 1 (the jet pack's 2, an aircraft's up to 5), so it vanished while aiming there
 
         if (bExtraCrossHairMode && (TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_AIMWEAPON ||
                                     TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_AIMWEAPON_FROMCAR ||
@@ -2331,7 +2355,7 @@ void CHud::DrawCrossHairs()
                     CRect(f3rdPersonAimX - 1.0f, f3rdPersonAimY - 1.0f, f3rdPersonAimX + 1.0f, f3rdPersonAimY + 1.0f),
                     CRGBA(255, 255, 255, 255));
 
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2197, sa_modern#1766).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2197, #1766).
             // the brackets round SCALE_HUD_X/SCALE_HUD_Y here and in the next branch only move the
             // scheduler's region breaks, and ch_pos_x/ch_pos_y subtract the size's expression where Android has
             // ch_size_x/ch_size_y (that keeps the size on the x87 stack after its store)
@@ -2396,7 +2420,7 @@ void CHud::DrawCrossHairs()
                 {
                     fSizex = SCALE_HUD_X(HUD_CAMERA_SCOPE_WIDTH);
                     fSizey = SCALE_HUD_Y(HUD_CAMERA_SCOPE_HEIGHT);
-                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2197).
+                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2197).
                     // zeroed in each arm, not once after them: cl merges the two copies, but
                     // only after the frame is packed, and the original's frame has 7 references to each offset
                     fOffsetx = fOffsety = 0.0f;
@@ -2408,8 +2432,13 @@ void CHud::DrawCrossHairs()
                     fOffsetx = fOffsety = 0.0f;
                 }
 
-                CWeaponInfo *pWeaponInfo =
-                    CWeaponInfo::GetWeaponInfo(pPlayerPed->GetWeapon()->GetWeaponType(), WEAPONSKILL_STD);
+                // Fix from SilentPatch (MIT, by Silent; by Wesser): the script's camera crosshair (a gang member's
+                // photo, SET_PHOTO_CAMERA_EFFECT) takes its scope from the camera's info. PC takes the player's weapon's,
+                // so with the sniper rifle out the camera's frame was drawn with the sniper scope's texture
+                CWeaponInfo *pWeaponInfo = CWeaponInfo::GetWeaponInfo(
+                    CTheScripts::bDrawCrossHair == SCRIPT_CROSSHAIR_CAMERA ? WEAPONTYPE_CAMERA
+                                                                           : pPlayerPed->GetWeapon()->GetWeaponType(),
+                    WEAPONSKILL_STD);
 
                 if (pWeaponInfo->m_modelId > 0)
                 {
@@ -2457,13 +2486,11 @@ void CHud::DrawCrossHairs()
                                             fSizex * 0.5f, fSizey * 0.5f, 255, 255, 255, 255, 0.01f, 255, true,
                                             true);
 
-                RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
             }
         }
 
         RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
         RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     }
 }
 
@@ -2532,7 +2559,8 @@ void CHud::DrawPlayerInfo()
              pPlayerPed->m_pMyVehicle->m_nVehicleFlags.bIsDrowning) ||
             (pPlayerPed->GetPlayerData()->m_fBreath <
                  CStats::GetFatAndMuscleModifier(STAT_MODIFIER_BREATH_UNDERWATER) &&
-             m_LastBreathTime + HUD_BREATH_LINGER_TIME > CTimer::GetTimeInMilliseconds()))
+             // PC: `m_LastBreathTime + HUD_BREATH_LINGER_TIME > GetTimeInMilliseconds()` (the stars' note, #4427)
+             CTimer::GetTimeInMilliseconds() - m_LastBreathTime < HUD_BREATH_LINGER_TIME))
         {
             bDrawBreath = true;
             m_LastBreathTime = CTimer::GetTimeInMilliseconds();
@@ -2614,20 +2642,20 @@ void CHud::DrawPlayerInfo()
 
     if (m_WeaponState != ZONE_OFF)
     {
-        DrawWeaponIcon(pPlayerPed, RsGlobal.screenWidth - (SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN) + RsGlobal.screenWidth * HUD_WEAPON_ICON_SCREEN_PART),
+        DrawWeaponIcon(pPlayerPed, RsGlobal.screenWidth - (SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN) + SCALE_HUD_X(DEFAULT_HUD_WIDTH * HUD_WEAPON_ICON_SCREEN_PART)),
                        SCALE_HUD_Y(HUD_PLAYERINFO_WEAPON_Y), alpha);
         if (CWorld::Players[1].pPed)
             DrawWeaponIcon(CWorld::Players[1].pPed, RsGlobal.screenWidth - (SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN) + HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET),
                            GetYPosBasedOnHealth(CWorld::PlayerInFocus, SCALE_HUD_Y(HUD_PLAYERINFO_PLAYER2_WEAPON_Y), 12), alpha);
 
-        // Accepted as the original's (PC-only brackets, class B, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#1622).
+        // Accepted as the original's (PC-only brackets, class B, #3296, maintainer 2026-11-20; was FAKEMATCH #1622).
         // Only the doubled parentheses give the original's order of the sum
         DrawWeaponAmmo(pPlayerPed,
-                       RsGlobal.screenWidth - (((RsGlobal.screenWidth * HUD_WEAPON_ICON_SCREEN_PART)) + SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN)) + (SCALE_HUD_X(HUD_PLAYERINFO_WEAPON_ICON_WIDTH) * 0.5f),
+                       RsGlobal.screenWidth - (SCALE_HUD_X(DEFAULT_HUD_WIDTH * HUD_WEAPON_ICON_SCREEN_PART) + SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN)) + (SCALE_HUD_X(HUD_PLAYERINFO_WEAPON_ICON_WIDTH) * 0.5f),
                        SCALE_HUD_Y(HUD_PLAYERINFO_WEAPON_Y) + SCALE_HUD_Y(HUD_PLAYERINFO_AMMO_Y_OFFSET), alpha);
         if (CWorld::Players[1].pPed)
             DrawWeaponAmmo(CWorld::Players[1].pPed,
-                           RsGlobal.screenWidth - (((RsGlobal.screenWidth * HUD_WEAPON_ICON_SCREEN_PART)) + SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN)) + (SCALE_HUD_X(HUD_PLAYERINFO_WEAPON_ICON_WIDTH) * 0.5f),
+                           RsGlobal.screenWidth - (SCALE_HUD_X(DEFAULT_HUD_WIDTH * HUD_WEAPON_ICON_SCREEN_PART) + SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN)) + (SCALE_HUD_X(HUD_PLAYERINFO_WEAPON_ICON_WIDTH) * 0.5f),
                            GetYPosBasedOnHealth(CWorld::PlayerInFocus, SCALE_HUD_Y(HUD_PLAYERINFO_PLAYER2_WEAPON_Y) + SCALE_HUD_Y(HUD_PLAYERINFO_AMMO_Y_OFFSET), 12), alpha);
     }
 }

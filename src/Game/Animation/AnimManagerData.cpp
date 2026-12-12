@@ -3140,7 +3140,7 @@ int32 ConvertPedNode2BoneTag(int32 nPedNode)
     int32 nBoneTag = -1;
 
     // the ped's frames, HierarchyIds.h's PED_TORSO (1) to PED_JAW (18), as numbers: this file doesn't include it
-    // (gtasa-windows-matching#32)
+    // (#4452)
     switch (nPedNode)
     {
     case 1:

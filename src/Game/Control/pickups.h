@@ -14,8 +14,8 @@ class CVehicle;
 #define NUMPICKUPS 620
 #define NUMPICKUPMESSAGES 16
 #define NUMCOLLECTEDPICKUPS 20
-// what DoPickUpEffects adds to the address it takes for a pickup's night corona's id. Real name unknown: Android has
-// the literal
+// what DoPickUpEffects adds to the pickup's address for its night corona's id. Real name unknown: Android has the
+// literal
 #define PICKUP_CORONA_ID_OFFSET 29  // real name unknown
 
 // Pickup types (CPickup::Type) and states (CPickup::State), the DWARF's names (Android has them inside CPickup)
@@ -74,7 +74,7 @@ public:
     UInt8 bNoAmmo : 1;
     UInt8 bHelpMessageDisplayed : 1;
     UInt8 bIsPickupNearby : 1;
-    UInt8 TextIndex : 3;  // a bit-field's width (gtasa-windows-matching#32), as Android's pickups.h has it
+    UInt8 TextIndex : 3;  // a bit-field's width (#4452), as Android's pickups.h has it
 
     bool Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 PlayerNum);
     void Remove();

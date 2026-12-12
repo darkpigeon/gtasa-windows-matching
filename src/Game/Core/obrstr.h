@@ -3,7 +3,7 @@
 #include "dma.h"
 
 // defined in obrstr.cpp; which header declares them isn't in the DWARF (this one, unconfirmed)
-extern char obrstr[128];  // gtasa-windows-matching#32: two 128-byte strings, as obrstr.cpp's note says
+extern char obrstr[128];  // #4452: two 128-byte strings, as obrstr.cpp's note says
 extern char obrstr2[128];
 void IntToStr(Int32 InNum, char *pString);
 void ObrInt(Int32 Num);

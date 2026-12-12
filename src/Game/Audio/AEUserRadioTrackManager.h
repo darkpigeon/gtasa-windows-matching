@@ -51,7 +51,7 @@ public:
     Int32 m_nScanState;  // 0x18: 1 while the scan runs, 2 when it worked and 3 when it failed
 
     // the copy at 4d83b0 (AEAudioHardwarePC.cpp's), the scan's result, cleared once it's read as finished; PC only, and
-    // nothing names it, so the name follows sa_modern#3299's rule and needs no tag (CONTRIBUTING.md; sa_modern#2977)
+    // nothing names it, so the name follows #3299's rule and needs no tag (CONTRIBUTING.md; #2977)
     // real name unknown: named from what it does: the media scan's result, cleared once read as finished (was sub_4D83B0)
     Int32 GetScanResult()
     {
@@ -61,7 +61,7 @@ public:
         return Result;
     }
     // the copies at 4e7f60 and 4e7f70 (AERadioTrackManager.cpp's), the track count and whether there are any; PC only,
-    // and nothing names them, so the names follow sa_modern#3299's rule and need no tag (sa_modern#2977). The second calling the first is
+    // and nothing names them, so the names follow #3299's rule and need no tag (#2977). The second calling the first is
     // what emits both
     // real name unknown: named from what it does (CUserTracksStuff is PC only) (was sub_4E7F60)
     Int32 GetNumTracks() { return m_nNumTracks; }

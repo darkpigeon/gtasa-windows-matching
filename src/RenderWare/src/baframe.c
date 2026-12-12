@@ -1,13 +1,13 @@
 #include "baframe.h"
 
-/* The numbers left in this file: the free list's block size and the static plugins' size rounded up to 4 bytes (gtasa-windows-matching#32) */
+/* The numbers left in this file: the free list's block size and the static plugins' size rounded up to 4 bytes (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baframe.c#1 $";
 
 /* The SDK's own baframe.obj (rwcore.lib) has the game's bytes for every function here. config/functions.csv lists
- * RwFrameSetFreeListCreateParams to _rwFrameInit (7efed0-7f040f) under baim3d.cpp (sa_modern#360), but they're this file's, in
- * this order, in the SDK's object as in Android. The rest of the file is sa_modern#361's */
+ * RwFrameSetFreeListCreateParams to _rwFrameInit (7efed0-7f040f) under baim3d.cpp (#360), but they're this file's, in
+ * this order, in the SDK's object as in Android. The rest of the file is #361's */
 
 #define RWFRAMEGLOBAL(var) (RWPLUGINOFFSET(rwFrameGlobals, RwEngineInstance, frameModule.globalsOffset)->var)
 

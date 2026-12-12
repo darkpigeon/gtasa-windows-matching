@@ -126,6 +126,8 @@ public:
 #define GANG_FOLLOWER_MIN_MEMBERS_TO_LEAVE 3  // real name unknown
 #define GANG_FOLLOWER_LEAVE_ROLLS 2000  // real name unknown
 #define GANG_FOLLOWER_LEAVE_ROLL 500  // real name unknown
+// the step a gang leader's scan rolls and a follower's leave roll are drawn in (#4956): PC's 25 fps frame, 40 ms
+#define GANG_ROLL_FRAME_MS 40
 #define GANG_PASS_OBJECT_SAY_DELAY 1500  // real name unknown
 
 class CTaskComplexGangFollower : public CTaskComplex

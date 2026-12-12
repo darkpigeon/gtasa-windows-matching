@@ -6,7 +6,7 @@
 #include "platform.h"
 #include "../RwStuff/MemoryMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the path and name buffers (1024, 16, 64) and
+// The numbers left bare in this file (#4452) are Android's literals too: the path and name buffers (1024, 16, 64) and
 // the camera angles' radians to degrees (180.0f / rwPI) and elevation from the vertical (90.0f)
 
 // PC's tables are bytes (the code indexes them a byte at a time), each key code cut to its low byte
@@ -98,7 +98,7 @@ RsGlobalType RsGlobal;
 // Scene (c17038) is ahead of RsGlobal (c17040) in the file's .bss, as the original has it
 GlobalScene Scene;
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2923; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2923; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_415 is written as a free function with its placeholder name: nothing in
 // the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
 void nullsub_415()

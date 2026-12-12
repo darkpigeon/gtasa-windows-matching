@@ -1,0 +1,1223 @@
+// win/osw.cpp for the PSP: the game's platform layer (skeleton/platform.h's ps* functions, osw.h's and win.h's), its
+// main loop, on the PSP's window layer (platform/window_psp.cpp: the screen, the pad). Made from sa_modern's
+// port/linux/platform/osw_linux.cpp (GPL-3): what follows osw.cpp's own logic is kept, the desktop's parts (the
+// selection window, the movies, crash and hang reports, the mouse's hold) are the PSP's or none. The entry point is
+// platform/main_psp.cpp's, which calls PortMain here once the PSP is set up.
+//
+// It follows osw.cpp's logic where that is the game's: WinMain's state machine (start-up splashes, the two movies,
+// the front end, the game), psSelectDevice's choice of a video mode, MainWndProc's handling of focus, keys and the
+// mouse, gtaTranslateShiftKey, InitUserDirectories' folders and CGamma. What is Windows' only has no counterpart: the
+// single-instance event, sticky keys, the multi-monitor dialog, the CPU, OS, DirectX and memory checks, the code
+// checksum and the DVD drive search. The movies are osw.cpp's own code (CreateVideoPlayer and the rest, the movie
+// states, their pause on focus) on movie/dshow_ffmpeg.cpp's DirectShow (FFmpeg). DirectInput's mouse and pads are
+// osw.cpp's own code, on platform/dinput_port.cpp's DirectInput (the window layer's mouse and pads).
+#include "platform.h"
+
+#include <windows.h>
+#include <d3d9.h>
+#include <prerelease/dinput.h>
+#include <prerelease/dshow.h>
+
+#include <rwcore.h>
+#include <rwplcore.h>
+
+#include <pspkernel.h>
+#include <psputility.h>
+
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "Core/Camera.h"
+#include "win/GameState.h"
+#include "win/osw.h"
+#include "win/win.h"
+#include "skeleton/skeleton.h"
+#include "skeleton/platform.h"
+#include "Core/controllerconfig.h"
+#include "Core/Pad.h"
+#include "Core/Main.h"
+#include "FrontEnd/Frontend.h"
+#include "FrontEnd/loadingscreen.h"
+#include "RwStuff/MemoryMgr.h"
+#include "RwStuff/setup.h"
+#include "SaveLoad/pcsave.h"
+#include "Text/text.h"
+#include "Core/FileMgr.h"
+#include "Core/Game.h"
+#include "Core/Timer.h"
+#include "Core/Clock.h"
+#include "Core/player.h"
+#include "Core/Stats.h"
+#include "Control/script.h"
+#include "Control/cheat.h"
+#include "Control/replay.h"
+#include "Audio/AudioEngine.h"
+#include "Renderer/PostEffects.h"
+#include "psptune.h"
+
+// ---- osw.cpp's globals that other units read (osw.h, win.h) ----
+
+extern "C" {
+char **arrayOfVideomode;
+D3DGAMMARAMP gammaTable;
+D3DGAMMARAMP savedGamma;
+}
+RwBool dontCreateVideoPlayer;
+IUnknown *videoFilter;
+IVideoWindow *videoWindow;
+IMediaEventEx *mediaEvent;
+IUnknown *graphBuilder;
+bool8 bGammaSaved;
+int32 PC_Scratch[4096];
+uint32 gGameState;
+psGlobalType PsGlobal;
+RwUInt32 dwTotalVideoMemory = 256u << 20;  // what GetVideoModeStringArray_ weighs a mode against
+RwBool bWindowActive;
+RwBool bRWInitialised;
+RwBool videoModeNotSelected = TRUE;
+RwBool ForegroundApp = TRUE;
+static RwBool windowMinimised;
+static RwInt32 GcurSelVM = -1;
+static RwInt32 nVideoModeListSubSystem = -1;
+RwMemoryFunctions memFuncs = {CMemoryMgr::Malloc, CMemoryMgr::Free, CMemoryMgr::Realloc, CMemoryMgr::Calloc};
+CGamma gamma;
+CJoySticks AllValidWinJoys;
+float padY1;
+float padX1;
+float padY2;
+float padX2;
+
+#define PSDINPUT ((LPDIRECTINPUT8A)PSGLOBAL(m_field18))
+#define PSMOUSE ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field1c))
+
+CGamma::CGamma() {}
+CGamma::~CGamma() {}
+
+// osw.cpp's, on the renderer's D3D9 device (stubs/render_null.cpp): the GL ES 2 renderer's takes a gamma ramp, which
+// its swap applies (docs/linux-port.md#gamma); the null renderer has no device, as an adapter with no gamma caps
+void CGamma::init()
+{
+    m_field0 = 1;
+    m_field4 = 0.5f;
+    m_field8 = -1000.0f;
+    m_fieldc = 1000.0f;
+
+    // PC D3D9: GetDeviceCaps' D3DCAPS2_FULLSCREENGAMMA and D3DCAPS2_CANCALIBRATEGAMMA, and RwD3D9GetCaps' DeclTypes
+    // without D3DDTCAPS_DEC3N: RWMBR has no packed normals to drop
+    int count = RwD3D9GetCurrentD3DDevice() != NULL ? 1 : 0;
+
+    if (!count)
+    {
+        m_field0 = count;
+    }
+}
+
+void CGamma::setGamma(float fGamma, bool bApply)
+{
+    fGamma *= 0.7f;
+
+    if (m_field0)
+    {
+        m_fieldc = fGamma;
+
+        if (fGamma != m_field8)
+        {
+            m_field8 = fGamma;
+        }
+        else if (!bApply)
+        {
+            return;
+        }
+
+        IDirect3DDevice9 *device = (IDirect3DDevice9 *)RwD3D9GetCurrentD3DDevice();
+
+        if (device)
+        {
+            float exponent = 1.0f - fGamma + 0.2f;
+
+            if (!bGammaSaved)
+            {
+                bGammaSaved = true;
+                ((IDirect3DDevice9 *)RwD3D9GetCurrentD3DDevice())->GetGammaRamp(0, &savedGamma);
+            }
+
+            for (int i = 0; i < 256; i++)
+            {
+                WORD value = (WORD)(pow((i + 1) * (1.0f / 256.0f), exponent) * 65535.0);
+
+                gammaTable.blue[i] = value;
+                gammaTable.green[i] = value;
+                gammaTable.red[i] = value;
+            }
+
+            device->SetGammaRamp(0, D3DSGR_CALIBRATE, &gammaTable);
+        }
+    }
+}
+
+void CJoySticks::ClearJoyInfo(int JoyNumber)
+{
+    JoyStickNum[JoyNumber].wDeviceID = 0;
+    JoyStickNum[JoyNumber].bJoyAttachedToPort = false;
+    JoyStickNum[JoyNumber].bZAxisPresent = false;
+    JoyStickNum[JoyNumber].bZRotPresent = false;
+}
+
+CJoySticks::CJoySticks()
+{
+    for (int JoyNumber = 0; JoyNumber < 2; JoyNumber++)
+        ClearJoyInfo(JoyNumber);
+}
+
+// ---- the user's folders: "GTA San Andreas User Files" is the port's user folder (paths.cpp) ----
+
+char *InitUserDirectories()
+{
+    static char gUserFilesDir[256];
+    static char gGalleryDir[256];
+    static char gUserTracksDir[256];
+    snprintf(gUserFilesDir, sizeof(gUserFilesDir), "%s", PortGameUserDirectory());
+    snprintf(gGalleryDir, sizeof(gGalleryDir), "%s/Gallery", gUserFilesDir);
+    snprintf(gUserTracksDir, sizeof(gUserTracksDir), "%s/User Tracks", gUserFilesDir);
+    mkdir(gGalleryDir, 0755);
+    mkdir(gUserTracksDir, 0755);
+    return gUserFilesDir;
+}
+
+// osw.cpp's registry helpers, on settings.ini's [GTA:San Andreas] (the frame limit's FrameLimit under GTA_FIXES, #4932)
+LONG ReadRegistryValue(const char *name, void *data, DWORD *type, DWORD size)
+{
+    if (!PortSettingsGetString("GTA:San Andreas", name, (char *)data, size))
+        return -1;
+    if (type)
+        *type = 1;  // REG_SZ
+    return 0;
+}
+
+// osw.cpp's ReadRegistryNumber: settings.ini's values are all text
+bool ReadRegistryNumber(const char *name, int32 *value)
+{
+    char data[16] = "";
+
+    *value = 0;
+    if (ReadRegistryValue(name, data, NULL, sizeof(data) - 1) != 0)
+        return false;
+    *value = atoi(data);
+    return true;
+}
+
+LONG WriteRegistryString(const char *name, const char *value)
+{
+    PortSettingsSetString("GTA:San Andreas", name, value);
+    return 0;
+}
+
+LONG WriteRegistryDword(const char *name, DWORD value)
+{
+    PortSettingsSetInt("GTA:San Andreas", name, (int)value);
+    return 0;
+}
+
+// ---- skeleton/platform.h ----
+
+void psWindowSetText(const RwChar *text) { PortWindowSetTitle(text); }
+void psErrorMessage(const RwChar *message) { PortWindowMessageBox(true, RsGlobal.appName, message); }
+void psWarningMessage(const RwChar *message) { PortWindowMessageBox(false, RsGlobal.appName, message); }
+
+RwBool psCameraBeginUpdate(RwCamera *pCamera)
+{
+    if (!RwCameraBeginUpdate(Scene.camera)) {
+        RsEventHandler(rsACTIVATE, (void *)FALSE);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+
+// The PSP shows a frame at the vertical blank (renderer/rwpsp_device.cpp's flip). The game's frame limit is the
+// tune's fpsTarget (30, or 20): the flip waits for the second (third) blank since the last frame's. The loading
+// screens flip at the next blank, as PC's wait for the refresh
+void psCameraShowRaster(RwCamera *camera)
+{
+    static unsigned int lastShown;
+    unsigned int now = pspTimeUs();
+    if (lastShown)
+        pspAutoQualityFrame(now - lastShown);
+    lastShown = now;
+    RwCameraShowRaster(camera, PSGLOBAL(m_field0), pspTune.vsync ? rwRASTERFLIPWAITVSYNC : 0);
+}
+
+RwUInt32 psTimer() { return GetTickCount(); }
+// PC's (osw.cpp) reads the D3D9 front buffer into a 32-bit image. Here it's the camera raster's, through RenderWare
+// (the driver's camera lock reads the back buffer, as D3D9's X8R8G8B8, #4579); the null renderer has none (NULL, as
+// before: the gallery's JPegCompressScreen and RwGrabScreen need an image)
+RwImage *psGrabScreen(RwCamera *camera)
+{
+    RwRaster *raster = camera ? RwCameraGetRaster(camera) : NULL;
+    RwImage *image;
+
+    if (raster == NULL || RwRasterGetWidth(raster) <= 0 || RwRasterGetHeight(raster) <= 0)
+        return NULL;
+    image = RwImageCreate(RwRasterGetWidth(raster), RwRasterGetHeight(raster), 32);
+    if (image == NULL)
+        return NULL;
+    RwImageAllocatePixels(image);
+    if (!RwImageSetFromRaster(image, raster)) {
+        RwImageDestroy(image);
+        return NULL;
+    }
+    return image;
+}
+
+void psMouseSetVisibility(RwBool visible) { PortWindowShowCursor(visible != FALSE); }
+
+void psMouseSetPos(RwV2d *pos)
+{
+    PortWindowWarpMouse((int)pos->x, (int)pos->y);
+    PSGLOBAL(lastMousePos).x = (RwReal)(LONG)pos->x;
+    PSGLOBAL(lastMousePos).y = (RwReal)(LONG)pos->y;
+}
+
+RwChar *psPathnameCreate(const RwChar *srcBuffer)
+{
+    // the game's paths keep Windows' separator: the file calls resolve it (win32.cpp)
+    RwChar *dstBuffer = (RwChar *)CMemoryMgr::Malloc(rwstrlen(srcBuffer) + 1, 0);
+    if (dstBuffer) {
+        RwChar *charToConvert;
+        rwstrcpy(dstBuffer, srcBuffer);
+        while ((charToConvert = rwstrchr(dstBuffer, '/')))
+            *charToConvert = '\\';
+    }
+    return dstBuffer;
+}
+
+void psPathnameDestroy(RwChar *buffer)
+{
+    if (buffer)
+        RwFree(buffer);
+}
+
+RwChar psPathGetSeparator() { return '\\'; }
+RwMemoryFunctions *psGetMemoryFunctions() { return &memFuncs; }
+RwBool psInstallFileSystem() { return TRUE; }
+RwBool psNativeTextureSupport() { return TRUE; }
+void psTerminate() {}
+RwBool psAlwaysOnTop(RwBool) { return TRUE; }
+
+// InitialiseLanguage: the PSP's system language (its settings' Language), where Windows' gives the user's; the
+// game's own languages are English, French, German, Italian and Spanish (text\*.gxt), the rest take English
+static void InitialiseLanguage()
+{
+    int language = PSP_SYSTEMPARAM_LANGUAGE_ENGLISH;
+    sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &language);
+    LANGUAGE keyboard = LANGUAGE_ENGLISH;
+    switch (language) {
+    case PSP_SYSTEMPARAM_LANGUAGE_FRENCH:
+        keyboard = LANGUAGE_FRENCH;
+        break;
+    case PSP_SYSTEMPARAM_LANGUAGE_GERMAN:
+        keyboard = LANGUAGE_GERMAN;
+        break;
+    case PSP_SYSTEMPARAM_LANGUAGE_ITALIAN:
+        keyboard = LANGUAGE_ITALIAN;
+        break;
+    case PSP_SYSTEMPARAM_LANGUAGE_SPANISH:
+        keyboard = LANGUAGE_SPANISH;
+        break;
+    }
+    FrontEndMenuManager.OS_Language = keyboard == LANGUAGE_FRENCH ? 0x0c : keyboard == LANGUAGE_GERMAN ? 0x07 : 0x09;
+    FrontEndMenuManager.m_PrefsKeyboardLanguage = keyboard;
+    InitialiseLanguages(keyboard);
+    TheText.Unload(false);
+    TheText.Load(false);
+}
+
+
+RwBool psInitialize()
+{
+    PsGlobal.lastMousePos.y = 0.0f;
+    PsGlobal.lastMousePos.x = 0.0f;
+    PsGlobal.fullScreen = FALSE;
+    PsGlobal.m_field18 = NULL;
+    PsGlobal.m_field1c = NULL;
+    PsGlobal.m_field20 = NULL;
+    PsGlobal.m_field24 = NULL;
+    RsGlobal.ps = &PsGlobal;
+
+    CFileMgr::Initialise();
+    C_PcSave::SetSaveDirectory(InitUserDirectories());
+    InitialiseLanguage();
+
+    gGameState = GS_START_UP;
+
+    FrontEndMenuManager.LoadSettings();
+    TheText.Unload(false);
+    return TRUE;
+}
+
+// ---- video modes ----
+
+RwInt32 j__RwEngineGetNumVideoModes() { return RwEngineGetNumVideoModes(); }
+
+static RwBool FreeVideoModeList()
+{
+    RwInt32 numModes = RwEngineGetNumVideoModes();
+    if (arrayOfVideomode) {
+        for (RwInt32 i = 0; i < numModes; i++)
+            RwFree(arrayOfVideomode[i]);
+        RwFree(arrayOfVideomode);
+        arrayOfVideomode = NULL;
+    }
+    return TRUE;
+}
+
+extern "C" char **GetVideoModeStringArray_()
+{
+    RwVideoMode vm;
+    if (arrayOfVideomode) {
+        if (nVideoModeListSubSystem == RwEngineGetCurrentSubSystem())
+            return arrayOfVideomode;
+        FreeVideoModeList();
+    }
+    nVideoModeListSubSystem = RwEngineGetCurrentSubSystem();
+    RwInt32 numModes = RwEngineGetNumVideoModes();
+    arrayOfVideomode = (char **)CMemoryMgr::Calloc(numModes, sizeof(char *), 0);
+    for (RwInt32 i = 0; i < numModes; i++) {
+        RwEngineGetVideoModeInfo(&vm, i);
+        // the PSP has the one: its screen's 480x272
+        if (vm.flags & rwVIDEOMODEEXCLUSIVE) {
+            char *text = (char *)CMemoryMgr::Calloc(100, 1, 0);
+            arrayOfVideomode[i] = text;
+            rwsprintf(text, "%lu X %lu X %lu", (unsigned long)vm.width, (unsigned long)vm.height,
+                      (unsigned long)vm.depth);
+        } else
+            arrayOfVideomode[i] = NULL;
+    }
+    return arrayOfVideomode;
+}
+
+// PC's RwD3D9ChangeVideoMode resizes the window with SetWindowPos, whose WM_SIZE (sent at once) resizes the camera
+// (rsCAMERASIZE) to the mode's size before SetupBackBufferVertex sizes the post effects' front buffer from it. SDL's
+// resize comes at the next message loop, and never while full screen, so the camera's resize is done here, as the
+// WM_SIZE would; a windowed resize event of the same size then changes nothing. Without it the front buffer kept the
+// old mode's size under a larger camera (#4637)
+static void SaveVideoModeSize(RwInt32) {}
+
+extern "C" void CSettings__SetCurrentVideoMode(RwInt32 Mode)
+{
+    RwD3D9ChangeVideoMode(Mode);
+    SaveVideoModeSize(Mode);
+    RwVideoMode vm;
+    if (bRWInitialised && RwEngineGetVideoModeInfo(&vm, RwEngineGetCurrentVideoMode())) {
+        RwRect rect = {0, 0, vm.width, vm.height};
+        RsEventHandler(rsCAMERASIZE, &rect);
+    }
+    // Fix from SilentPatch (MIT, by Silent): the heat haze is set up again for the new resolution. PC sets up the post
+    // effects before the screen's new size is in RsGlobal, and HeatHazeFXInit, which sizes the haze's scan and render
+    // squares by the HUD scale, does nothing while the haze's type is the one it last set up, so after a change of
+    // resolution the haze kept the old one's sizes. Here the size comes first and the type is forgotten
+    RsGlobal.screenWidth = RwRasterGetWidth(RwCameraGetRaster(Scene.camera));
+    RsGlobal.screenHeight = RwRasterGetHeight(RwCameraGetRaster(Scene.camera));
+    CPostEffects::m_HeatHazeFXTypeLast = -1;
+    CPostEffects::SetupBackBufferVertex();
+}
+
+RwUInt8 isCurrentModeFullscreen()
+{
+    RwVideoMode vm;
+    RwEngineGetVideoModeInfo(&vm, GcurSelVM);
+    return (vm.flags & rwVIDEOMODEEXCLUSIVE) != 0;
+}
+
+// osw.cpp's single-monitor path: the front end's resolution if it's a mode, else the first 800x600x32 one
+// ---- the device: the PSP's one mode ----
+
+RwBool psSelectDevice()
+{
+    RwVideoMode vm;
+    if (!RwEngineGetNumSubSystems() || !RwEngineSetSubSystem(RwEngineGetCurrentSubSystem()))
+        return FALSE;
+    GetVideoModeStringArray_();
+    GcurSelVM = 0;
+    FrontEndMenuManager.m_PrefsResolution = FrontEndMenuManager.m_PrefsResolutionDisp = 0;
+    RwEngineGetVideoModeInfo(&vm, GcurSelVM);
+    FrontEndMenuManager.CurrentOption = 0;
+    if (!RwEngineSetVideoMode(GcurSelVM))
+        return FALSE;
+    RsGlobal.screenWidth = vm.width;
+    RsGlobal.screenHeight = vm.height;
+    PSGLOBAL(fullScreen) = TRUE;
+    RwD3D9EngineSetMultiSamplingLevels(1);
+    return TRUE;
+}
+
+// ---- the movies: none on the PSP (PC's are MPEG-1 for DirectShow); GS_LOGO_MPEG and GS_INTRO_MPEG go on at once ----
+
+RwCamera *PortMainCamera() { return Scene.camera; }
+void videoPlayerWaitState(OAFilterState) {}
+HRESULT videoPlayerEvent() { return S_OK; }
+HRESULT videoPlayerShow() { return S_OK; }
+void ReleaseVideoPlayer() {}
+void StopVideoPlayer() {}
+void CreateVideoPlayer(int, const char *) {}
+static bool IntroMovieExists(const char *) { return false; }
+IMediaControl *mediaControl;
+
+// user32's window calls the player makes: the window layer's window is the screen, and has the focus while it plays
+extern "C" BOOL WINAPI UpdateWindow(HWND) { return TRUE; }
+
+extern "C" BOOL WINAPI GetClientRect(HWND, LPRECT rect)
+{
+    rect->left = 0;
+    rect->top = 0;
+    PortWindowGetDrawableSize((int *)&rect->right, (int *)&rect->bottom);
+    return TRUE;
+}
+
+extern "C" HWND WINAPI SetFocus(HWND window) { return window; }
+
+// MainWndProc's WM_ACTIVATEAPP, its movie part: a movie pauses while the window is away and plays on when it's back;
+// going away while full screen at start-up means no movies
+
+// ---- focus, input ----
+
+bool IsForeground() { return ForegroundApp != FALSE; }
+bool isForegroundWindow() { return ForegroundApp != FALSE; }
+
+// ---- DirectInput: osw.cpp's, as it is, on platform/dinput_port.cpp ----
+
+HRESULT unused_DiCreate8()
+{
+    HRESULT hr;
+
+    if (!PSGLOBAL(m_field18))
+    {
+        hr = DirectInput8Create(NULL, DIRECTINPUT_VERSION, IID_IDirectInput8A, &PSGLOBAL(m_field18), NULL);
+
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+    }
+
+    return S_OK;
+}
+
+long DInput_InitMouseDevice(bool exclusive)
+{
+    HRESULT hr;
+    DWORD flags;
+
+    if (exclusive)
+    {
+        flags = DISCL_FOREGROUND | DISCL_EXCLUSIVE;
+    }
+    else
+    {
+        flags = DISCL_FOREGROUND | DISCL_NONEXCLUSIVE;
+    }
+
+    hr = PSDINPUT->CreateDevice(GUID_SysMouse, (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field1c), NULL);
+
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    hr = PSMOUSE->SetDataFormat(&c_dfDIMouse2);
+
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    hr = PSMOUSE->SetCooperativeLevel((HWND)PSGLOBAL(m_field0), flags);
+
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    PSMOUSE->Acquire();
+
+    return S_OK;
+}
+
+int CapturePad(unsigned int padID)
+{
+    DIJOYSTATE2 state;
+    LPDIRECTINPUTDEVICE8A *pad = NULL;
+    HRESULT hr;
+
+    if (padID == 0)
+    {
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field20);
+    }
+    else if (padID == 1)
+    {
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field24);
+    }
+
+    if (!*pad)
+    {
+        return 0;
+    }
+
+    hr = (*pad)->Poll();
+
+    if (FAILED(hr))
+    {
+        hr = (*pad)->Acquire();
+
+        while (hr == DIERR_INPUTLOST)
+        {
+            hr = (*pad)->Acquire();
+        }
+
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+
+        hr = (*pad)->Poll();
+
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+    }
+
+    hr = (*pad)->GetDeviceState(sizeof(DIJOYSTATE2), &state);
+
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    if (ControlsManager.m_bJoyJustInitialised == true)
+    {
+        ControlsManager.m_OldJoyState = state;
+        ControlsManager.m_NewJoyState = state;
+        ControlsManager.m_bJoyJustInitialised = false;
+    }
+    else
+    {
+        ControlsManager.m_OldJoyState = ControlsManager.m_NewJoyState;
+        ControlsManager.m_NewJoyState = state;
+    }
+
+    RsPadEventHandler(rsPADBUTTONUP, &padID);
+
+    if (*pad)
+    {
+        padX1 = state.lX * 0.0005f;
+        padY1 = state.lY * 0.0005f;
+
+        DWORD pov = state.rgdwPOV[0];
+
+        if (LOWORD(pov) != 0xffff)
+        {
+            float degrees = pov * 0.01f;
+            float angle = degrees * 0.017453292f;
+
+            padX1 = sinf(angle);
+            padY1 = cosf(angle) * -1.0f;
+        }
+
+        if (AllValidWinJoys.JoyStickNum[padID].bZRotPresent && AllValidWinJoys.JoyStickNum[padID].bZAxisPresent)
+        {
+            padX2 = state.lZ * 0.0005f;
+            padY2 = state.lRz * 0.0005f;
+        }
+    }
+
+    padID = CPad::GetMapPadOneToPadTwo() != 0;
+
+    RsPadEventHandler(rsPADBUTTONUP, &padID);
+    RsPadEventHandler(rsPADBUTTONDOWN, &padID);
+
+    padID = CPad::GetMapPadOneToPadTwo() != 0;
+
+    CPad *pPad = CPad::GetPad(padID);
+
+    if (fabs(padX1) > 0.3f)
+    {
+        if (FrontEndMenuManager.m_PrefsJoyLeftXInvert)
+        {
+            padX1 = -padX1;
+        }
+
+        if (!FrontEndMenuManager.m_PrefsJoyLeftAxisInvert)
+        {
+            pPad->PCTempJoyState.LeftStickX = padX1 * PAD_STICK_RANGE;
+        }
+        else
+        {
+            pPad->PCTempJoyState.LeftStickY = padX1 * PAD_STICK_RANGE;
+        }
+    }
+
+    if (fabs(padY1) > 0.3f)
+    {
+        if (FrontEndMenuManager.m_PrefsJoyLeftYInvert)
+        {
+            padY1 = -padY1;
+        }
+
+        if (!FrontEndMenuManager.m_PrefsJoyLeftAxisInvert)
+        {
+            pPad->PCTempJoyState.LeftStickY = padY1 * PAD_STICK_RANGE;
+        }
+        else
+        {
+            pPad->PCTempJoyState.LeftStickX = padY1 * PAD_STICK_RANGE;
+        }
+    }
+
+    if (fabs(padX2) > 0.3f)
+    {
+        if (FrontEndMenuManager.m_PrefsJoyRightXInvert)
+        {
+            padX2 = -padX2;
+        }
+
+        if (!FrontEndMenuManager.m_PrefsJoyRightAxisInvert)
+        {
+            pPad->PCTempJoyState.RightStickX = padX2 * PAD_STICK_RANGE;
+        }
+        else
+        {
+            pPad->PCTempJoyState.RightStickY = padX2 * PAD_STICK_RANGE;
+        }
+    }
+
+    if (fabs(padY2) > 0.3f)
+    {
+        if (FrontEndMenuManager.m_PrefsJoyRightYInvert)
+        {
+            padY2 = -padY2;
+        }
+
+        if (!FrontEndMenuManager.m_PrefsJoyRightAxisInvert)
+        {
+            pPad->PCTempJoyState.RightStickY = padY2 * PAD_STICK_RANGE;
+        }
+        else
+        {
+            pPad->PCTempJoyState.RightStickX = padY2 * PAD_STICK_RANGE;
+        }
+    }
+
+    return 0;
+}
+
+HRESULT diPadSetRanges(LPDIRECTINPUTDEVICE8A pad, DWORD padNum)
+{
+    DIPROPRANGE range;
+    DIDEVICEOBJECTINSTANCEA instance;
+
+    instance.dwSize = sizeof(instance);
+    range.diph.dwSize = sizeof(DIPROPRANGE);
+    range.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+    range.diph.dwHow = DIPH_BYOFFSET;
+    range.diph.dwObj = DIJOFS_X;
+    range.lMin = -2000;
+    range.lMax = 2000;
+
+    if (pad && SUCCEEDED(pad->GetObjectInfo(&instance, DIJOFS_X, DIPH_BYOFFSET)))
+    {
+        if (FAILED(pad->SetProperty(DIPROP_RANGE, &range.diph)))
+        {
+            return 1;
+        }
+    }
+
+    range.diph.dwObj = DIJOFS_Y;
+
+    if (pad && SUCCEEDED(pad->GetObjectInfo(&instance, DIJOFS_Y, DIPH_BYOFFSET)))
+    {
+        if (FAILED(pad->SetProperty(DIPROP_RANGE, &range.diph)))
+        {
+            return 1;
+        }
+    }
+
+    range.diph.dwObj = DIJOFS_Z;
+
+    if (pad && SUCCEEDED(pad->GetObjectInfo(&instance, DIJOFS_Z, DIPH_BYOFFSET)))
+    {
+        if (FAILED(pad->SetProperty(DIPROP_RANGE, &range.diph)))
+        {
+            return 1;
+        }
+
+        AllValidWinJoys.JoyStickNum[padNum].bZAxisPresent = true;
+    }
+
+    range.diph.dwObj = DIJOFS_RZ;
+
+    if (pad && SUCCEEDED(pad->GetObjectInfo(&instance, DIJOFS_RZ, DIPH_BYOFFSET)))
+    {
+        if (FAILED(pad->SetProperty(DIPROP_RANGE, &range.diph)))
+        {
+            return 1;
+        }
+
+        AllValidWinJoys.JoyStickNum[padNum].bZRotPresent = true;
+    }
+
+    return 0;
+}
+
+long DInput8_GetMouseState(DIMOUSESTATE2 *state)
+{
+    HRESULT hr;
+
+    if (!PSMOUSE)
+    {
+        return 1;
+    }
+
+    ZeroMemory(state, 20);
+
+    hr = PSMOUSE->GetDeviceState(20, state);
+
+    if (FAILED(hr))
+    {
+        hr = PSMOUSE->Acquire();
+
+        while (hr == DIERR_INPUTLOST)
+        {
+            hr = PSMOUSE->Acquire();
+        }
+
+        ZeroMemory(state, 20);
+
+        return PSMOUSE->GetDeviceState(20, state);
+    }
+
+    return S_OK;
+}
+
+void DIReleaseMouse()
+{
+    if (PSMOUSE)
+    {
+        PSMOUSE->Unacquire();
+        PSMOUSE->Release();
+        PSGLOBAL(m_field1c) = NULL;
+    }
+}
+
+// osw.cpp had it as diPadEnum's static; it's global, so that a hot-plug's enumeration (win/PadDevices.cpp's
+// ReenumeratePads) starts again from pad 0
+RwInt32 nPadsEnumerated; // real name unknown: named from its use in diPadEnum (was unk_c92468)
+
+BOOL CALLBACK diPadEnum(LPCDIDEVICEINSTANCEA instance, LPVOID context)
+{
+    LPDIRECTINPUTDEVICE8A *pad = NULL;
+
+    if (nPadsEnumerated == 0)
+    {
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field20);
+    }
+    else if (nPadsEnumerated == 1)
+    {
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field24);
+    }
+
+    if (!PSDINPUT->CreateDevice(instance->guidInstance, pad, NULL))
+    {
+        if ((*pad)->SetDataFormat(&c_dfDIJoystick2))
+        {
+            (*pad)->Release();
+            return DIENUM_CONTINUE;
+        }
+
+        nPadsEnumerated++;
+
+        if ((*pad)->SetCooperativeLevel((HWND)PSGLOBAL(m_field0), DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))
+        {
+            (*pad)->Release();
+            return DIENUM_CONTINUE;
+        }
+
+        return nPadsEnumerated != 2;
+    }
+
+    return DIENUM_CONTINUE;
+}
+
+HRESULT initPads()
+{
+    HRESULT hr;
+
+    hr = PSDINPUT->EnumDevices(DI8DEVCLASS_GAMECTRL, diPadEnum, NULL, DIEDFL_ATTACHEDONLY);
+
+    if (hr)
+    {
+        return hr;
+    }
+
+    if (PSGLOBAL(m_field20))
+    {
+        hr = diPadSetRanges((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20), 0);
+
+        if (PSGLOBAL(m_field24))
+        {
+            hr = diPadSetRanges((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field24), 1);
+        }
+
+        return 0;
+    }
+
+    return 1;
+}
+
+void diPadInit()
+{
+    DIPROPDWORD property;
+    DIDEVCAPS caps;
+
+    int i = 0;
+    while (i < 2)
+    {
+        AllValidWinJoys.ClearJoyInfo(i);
+        i++;
+    }
+
+    initPads();
+
+    if (PSGLOBAL(m_field20))
+    {
+        AllValidWinJoys.JoyStickNum[0].bJoyAttachedToPort = true;
+
+        caps.dwSize = sizeof(caps);
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->GetCapabilities(&caps);
+
+        property.diph.dwSize = sizeof(DIPROPDWORD);
+        property.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+        property.diph.dwObj = 0;
+        property.diph.dwHow = 0;
+
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->GetProperty(DIPROP_VIDPID, &property.diph);
+
+        AllValidWinJoys.JoyStickNum[0].wVendorID = LOWORD(property.dwData);
+        AllValidWinJoys.JoyStickNum[0].wProductID = HIWORD(property.dwData);
+
+        ControlsManager.InitDefaultControlConfigJoyPad(32);
+    }
+
+    if (PSGLOBAL(m_field24))
+    {
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field24))->GetProperty(DIPROP_VIDPID, &property.diph);
+
+        AllValidWinJoys.JoyStickNum[1].wVendorID = LOWORD(property.dwData);
+        AllValidWinJoys.JoyStickNum[1].wProductID = HIWORD(property.dwData);
+        AllValidWinJoys.JoyStickNum[1].bJoyAttachedToPort = true;
+    }
+}
+
+// ---- hot-plug: ReenumeratePads (win/PadDevices.cpp, shared with the Windows exes) ----
+
+char *getDvdGamePath() { return NULL; }
+
+extern "C" void gtaTranslateShiftKey(RsKeyCodes *ck, int down)
+{
+    (void)down;
+    *ck = PortWindowIsShiftDown(false) ? rsLSHIFT : rsNULL;
+    if (*ck != rsNULL)
+        RsKeyboardEventHandler(rsKEYDOWN, ck);
+    *ck = PortWindowIsShiftDown(true) ? rsRSHIFT : rsNULL;
+    if (*ck != rsNULL)
+        RsKeyboardEventHandler(rsKEYDOWN, ck);
+    *ck = !PortWindowIsShiftDown(false) ? rsLSHIFT : rsNULL;
+    if (*ck != rsNULL)
+        RsKeyboardEventHandler(rsKEYUP, ck);
+    *ck = !PortWindowIsShiftDown(true) ? rsRSHIFT : rsNULL;
+    if (*ck != rsNULL)
+        RsKeyboardEventHandler(rsKEYUP, ck);
+}
+
+// MainWndProc's cases, for the window layer's events: the PSP's are the HOME menu's quit, and the suspend (the power
+// switch, the HOME menu's overlay), which is a focus loss and gain
+static void HandleEvent(const PortEvent &event)
+{
+    switch (event.type) {
+    case PORT_EVENT_QUIT:
+        RsGlobal.quit = TRUE;
+        break;
+    case PORT_EVENT_FOCUS:
+        if (!event.down) {
+            AudioEngine.PauseAllSounds();
+            CTimer::StartWindowAway();
+            ForegroundApp = FALSE;
+            RsEventHandler(rsACTIVATE, (void *)FALSE);
+        } else {
+            AudioEngine.ResumeAllSounds();
+            CTimer::EndWindowAway();
+            RsEventHandler(rsACTIVATE, (void *)TRUE);
+            CGame::InitAfterLostFocus();
+            ForegroundApp = TRUE;
+        }
+        CPad::GetPad(0)->Clear(false, true);
+        CPad::GetPad(1)->Clear(false, true);
+        break;
+    default:
+        break;
+    }
+}
+
+void MessageLoop()
+{
+    PortEvent event;
+    while (PortWindowPollEvent(&event))
+        HandleEvent(event);
+}
+
+extern "C" BOOL WINAPI ClientToScreen(HWND, LPPOINT) { return TRUE; }
+extern "C" BOOL WINAPI SetCursorPos(int, int) { return TRUE; }
+extern "C" int WINAPI ShowCursor(BOOL show) { return show ? 0 : -1; }
+
+// window_psp.cpp's pad mapping: 0 the menus and loads (the pad as it is), 1 on foot, 2 in a vehicle
+int PspPadContext()
+{
+    if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c || !FindPlayerPed())
+        return 0;
+    return FindPlayerVehicle() ? 2 : 1;
+}
+
+unsigned long long PortNanoseconds() { return (unsigned long long)sceKernelGetSystemTimeWide() * 1000ull; }
+
+
+// osw.cpp's WinMain, from platform/main_psp.cpp once the PSP is set up
+int PortMain(int argc, char **argv)
+{
+    bool8 firstRun = true;
+    RwV2d pos;
+    uint32 lastState = ~0u;
+    int cmdShow = 1;  // WinMain's (SW_SHOWNORMAL): CreateVideoPlayer takes it and doesn't use it
+
+    if (!PortSelectDataDirectory(&argc, argv))
+        return 1;
+
+    if (!PortWindowInitialise())
+        return 1;
+
+    if (RsEventHandler(rsINITIALIZE, NULL) == rsEVENTERROR)
+        return 1;
+
+    for (int i = 1; i < argc; i++)
+        RsEventHandler(rsPREINITCOMMANDLINE, argv[i]);
+
+    PSGLOBAL(m_field0) = PortWindowCreate(RsGlobal.appName, RsGlobal.screenWidth, RsGlobal.screenHeight, false);
+    if (!PSGLOBAL(m_field0)) {
+        PortWindowMessageBox(true, "GTA: San Andreas", "The screen could not be set up");
+        RsEventHandler(rsTERMINATE, NULL);
+        return 1;
+    }
+    ControlsManager.MakeControllerActionsBlank();
+    ControlsManager.InitDefaultControlConfiguration();
+    if (SUCCEEDED(unused_DiCreate8())) {
+        DInput_InitMouseDevice(false);
+        diPadInit();
+    }
+    ControlsManager.InitDefaultControlConfigMouse(MousePointerStateHelper.GetMouseSetUp(),
+                                                  FrontEndMenuManager.m_ControlMethod == 0);
+
+    if (!RsEventHandler(rsRWINITIALIZE, PSGLOBAL(m_field0))) {
+        PortWindowDestroy();
+        PortWindowMessageBox(true, "GTA: San Andreas", PortRenderFailure());
+        RsEventHandler(rsTERMINATE, NULL);
+        return 1;
+    }
+    pspMemMark("RenderWare started");
+
+    for (int i = 1; i < argc; i++)
+        RsEventHandler(rsCOMMANDLINE, argv[i]);
+
+    {
+        RwRect rect = {0, 0, RsGlobal.screenWidth, RsGlobal.screenHeight};
+        RsEventHandler(rsCAMERASIZE, &rect);
+    }
+
+    PortWindowShow();
+
+    CFileMgr::SetDirMyDocuments();
+    s_native file = CFileMgr::OpenFile("gta_sa.set", "rb");
+    if (file) {
+        if (!ControlsManager.LoadSettings(file))
+            ControlsManager.ReinitControls();
+        CFileMgr::CloseFile(file);
+    }
+    CFileMgr::SetDir("");
+
+    while (true) {
+        pos.x = RsGlobal.screenWidth * 0.5f;
+        pos.y = RsGlobal.screenHeight * 0.5f;
+        bRWInitialised = TRUE;
+        RsMouseSetPos(&pos);
+        gamma.init();
+
+        while (!RsGlobal.quit && !FrontEndMenuManager.m_WantsToRestartGame) {
+            MessageLoop();
+            if (RsGlobal.quit)
+                break;
+            if (!ForegroundApp) {
+                bWindowActive = FALSE;
+                Sleep(100);
+                continue;
+            }
+            if (gGameState != lastState)
+                pspLog("game state %u\n", (unsigned)(lastState = gGameState));
+            switch (gGameState) {
+            case GS_START_UP:
+                // no movies on the PSP: the first load at once
+                dontCreateVideoPlayer = TRUE;
+                gGameState = GS_INIT_ONCE;
+                break;
+            case GS_INIT_LOGO_MPEG:
+                if (!dontCreateVideoPlayer)
+                {
+                    CreateVideoPlayer(cmdShow, "movies\\Logo.mpg");
+                }
+
+                gGameState = GS_LOGO_MPEG;
+                break;
+
+            case GS_LOGO_MPEG:
+            case GS_INTRO_MPEG:
+                CPad::UpdatePads();
+
+                if (dontCreateVideoPlayer || !mediaControl || CPad::StartUpSkipJustDown())
+                {
+                    gGameState++;
+                }
+
+                break;
+
+            case GS_INIT_INTRO_MPEG:
+                if (mediaControl)
+                {
+                    mediaControl->Stop();
+                }
+
+                ReleaseVideoPlayer();
+
+                // PC plays GTAtitlesGER.mpg on a French or German system whether it's there or not (osw.cpp): the
+                // US release has GTAtitles.mpg only. The titles the files have then
+                if ((FrontEndMenuManager.OS_Language == 0x0c || FrontEndMenuManager.OS_Language == 0x07) &&
+                    IntroMovieExists("movies\\GTAtitlesGER.mpg"))
+                {
+                    CreateVideoPlayer(cmdShow, "movies\\GTAtitlesGER.mpg");
+                }
+                else
+                {
+                    CreateVideoPlayer(cmdShow, "movies\\GTAtitles.mpg");
+                }
+
+                gGameState = GS_INTRO_MPEG;
+                break;
+
+            case GS_INIT_ONCE:
+                if (mediaControl)
+                {
+                    mediaControl->Stop();
+                }
+
+                ReleaseVideoPlayer();
+
+                CLoadingScreen::Init(true);
+                CLoadingScreen::DoPCTitleFadeIn();
+                if (!CGame::InitialiseEssentialsAfterRW())
+                    RsGlobal.quit = TRUE;
+                CGame::InitialiseCoreDataAfterRW();
+                gGameState = GS_INIT_FRONTEND;
+                break;
+            case GS_INIT_FRONTEND:
+                FrontEndMenuManager.m_field33 = true;
+                FrontEndMenuManager.m_MainMenu = true;
+                if (videoModeNotSelected) {
+                    FrontEndMenuManager.m_PrefsResolution = GcurSelVM;
+                    FrontEndMenuManager.m_PrefsResolutionDisp = GcurSelVM;
+                    videoModeNotSelected = FALSE;
+                }
+                gGameState = GS_FRONTEND;
+                CLoadingScreen::DoPCTitleFadeOut();
+                break;
+            case GS_FRONTEND:
+                if (!windowMinimised)
+                    RsEventHandler(rsFRONTENDIDLE, NULL);
+                if (FrontEndMenuManager.m_field5c && !FrontEndMenuManager.WantsToLoad)
+                    break;
+                gGameState = GS_INIT_PLAYING_GAME;
+                if (!FrontEndMenuManager.WantsToLoad)
+                    break;
+                // fall through, as osw.cpp's does
+            case GS_INIT_PLAYING_GAME:
+                AudioEngine.StartLoadingTune();
+                InitialiseGame();
+                gGameState = GS_PLAYING_GAME;
+                FrontEndMenuManager.m_MainMenu = false;
+                AudioEngine.InitialisePostLoading();
+                pspApplyTune();
+                pspMemMark("in play");
+                break;
+            case GS_PLAYING_GAME: {
+                if (bRWInitialised)
+                    RsEventHandler(rsIDLE, (void *)TRUE);
+                break;
+            }
+            }
+            bWindowActive = TRUE;
+        }
+
+        bRWInitialised = FALSE;
+        FrontEndMenuManager.UnloadTextures();
+        if (!FrontEndMenuManager.m_WantsToRestartGame)
+            break;
+
+        CCheat::ResetCheats();
+        CPad::StopPadsShaking();
+        CTimer::Stop();
+        if (FrontEndMenuManager.WantsToLoad) {
+            CGame::ShutDownForRestart();
+            CGame::InitialiseWhenRestarting();
+            FrontEndMenuManager.WantsToLoad = false;
+        } else if (firstRun) {
+            CTimer::Stop();
+            gGameState = FrontEndMenuManager.m_field5e == 1 ? GS_INIT_FRONTEND : GS_INIT_PLAYING_GAME;
+        } else {
+            CCheat::ResetCheats();
+            CGame::ShutDownForRestart();
+            CTimer::Stop();
+            CGame::InitialiseWhenRestarting();
+        }
+        firstRun = false;
+        FrontEndMenuManager.m_field5e = false;
+        FrontEndMenuManager.m_WantsToRestartGame = false;
+    }
+
+    if (gGameState == GS_PLAYING_GAME)
+        CGame::Shutdown();
+    // osw.cpp shuts the audio engine down whatever the state, but it is only initialised in GS_INIT_ONCE
+    // (CGame::InitialiseCoreDataAfterRW). Quitting during the start-up movies would reach Shutdown's
+    // ReportFrontendAudioEvent, which reads CAEAudioEntity::m_pAudioEventVolumes while it is still NULL: a crash
+    // in the original too (AddAudioEvent at 0x4dd5a3). The port skips it until the engine has been set up (#4563).
+    if (gGameState > GS_INIT_ONCE)
+        AudioEngine.Shutdown();
+    FreeVideoModeList();
+    RsEventHandler(rsRWTERMINATE, NULL);
+    PortWindowDestroy();
+    RsEventHandler(rsTERMINATE, NULL);
+    PortWindowShutdown();
+    CMemoryMgr::Shutdown();
+    return 0;
+}
+

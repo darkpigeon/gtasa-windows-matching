@@ -30,7 +30,7 @@ bool CWanted::bUseNewsHeliInAdditionToPolice;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Wanted.cpp has 16 of their 16 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 void CWanted::InitialiseStaticVariables()
 {
@@ -66,7 +66,10 @@ void CWanted::Update()
         }
     }
 
-    if (CTimer::GetTimeInMilliseconds() > m_TimeOfParole + 20000)
+    // PC: `GetTimeInMilliseconds() > m_TimeOfParole + 20000`, which goes wrong around the clock's wrap at 2^32 ms
+    // (49.7 days, #4427, wrapA): the time since the parole (only ever the clock's time) is the unsigned difference,
+    // the same below the wrap
+    if (CTimer::GetTimeInMilliseconds() - m_TimeOfParole > 20000)
     {
         m_nWantedLevelBeforeParole = 0;
         m_WantedLevelBeforeParole = WANTED_CLEAN;
@@ -133,7 +136,7 @@ void CWanted::Update()
         if (bHoleInList)
         {
             printf("CopPursuit pointer list messed up: re-sorting\n");
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
             // bNothingMoved isn't in libGTASA's DWARF (Android reuses bHoleInList, 476 bytes off;
             // see above)
             bool bNothingMoved = true;
@@ -425,7 +428,9 @@ void CWanted::UpdateCrimesQ()
     {
         if (CrimesBeingQd[C].CrimeType != CRIME_NONE)
         {
-            if (CTimer::GetTimeInMilliseconds() > CrimesBeingQd[C].TimeOfQing + 500)
+            // PC: `GetTimeInMilliseconds() > TimeOfQing + 500` (and + 10000), wrong near the clock's wrap at 2^32 ms
+            // (#4427, wrapA): the time since it was queued is the unsigned difference, the same below the wrap
+            if (CTimer::GetTimeInMilliseconds() - CrimesBeingQd[C].TimeOfQing > 500)
             {
                 if (!CrimesBeingQd[C].bAlreadyReported)
                 {
@@ -435,7 +440,7 @@ void CWanted::UpdateCrimesQ()
                 }
             }
 
-            if (CTimer::GetTimeInMilliseconds() > CrimesBeingQd[C].TimeOfQing + 10000)
+            if (CTimer::GetTimeInMilliseconds() - CrimesBeingQd[C].TimeOfQing > 10000)
             {
                 CrimesBeingQd[C].CrimeType = CRIME_NONE;
             }

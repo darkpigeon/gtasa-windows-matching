@@ -3,7 +3,7 @@
 #include "PedGroup.h"
 #include "PedIntelligence.h"
 #include "../Task/TaskBasic.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (8515c0-851660, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (8515c0-851660, #383)
 #include "../Vehicles/handlingMgr.h"
 
 CPedScriptedTaskRecordData::CPedScriptedTaskRecordData()
@@ -89,6 +89,13 @@ void CPedScriptedTaskRecordData::AssociateWithTask(CTask *p)
     m_iStage = ACTIVE_TASK_STAGE;
 }
 
+// -1 when all 128 records are taken. A fix of PC's own out-of-bounds write (#4427, the wiki's Fixes page): none of PC's
+// six callers (GivePedScriptedTask's three, CREATE_SWAT_ROPE, CREATE_CHAR_AT_ATTRACTOR and ScriptTaskPickUpObject)
+// tested for it, as Android's don't, and a full table had them Set
+// ms_scriptedTasks[-1]: in PC's .bss the record before the array is this unit's start-up constants (c0b1d4-c0b1e7,
+// after MIN_HORIZONTAL_ACCEL), so Flush cleaned up a reference through a float's bits as a ped pointer and the ped
+// was registered to write NULL there when it went. The callers skip the record on -1 now: the task is given as before,
+// and GET_SCRIPT_TASK_STATUS doesn't see it, as when the record is flushed
 int CPedScriptedTaskRecord::GetVacantSlot()
 {
     int iVacantSlot = -1;

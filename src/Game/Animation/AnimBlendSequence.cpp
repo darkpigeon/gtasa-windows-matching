@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#35): Route.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): Route.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Control/Route.h"
 #include "AnimBlendSequence.h"
 #include "../Core/KeyGen.h"
@@ -16,7 +16,7 @@ CAnimBlendSequence::CAnimBlendSequence()
 
 CAnimBlendSequence::~CAnimBlendSequence()
 {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3258).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3258).
     // a bitfield libGTASA's class doesn't have (its m_bitsFlag is a plain uint16, and this destructor
     // inlines no IsFlagSet: rows 25:6 and 25:5 only); Android writes IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM). The bytes
     // need a bitfield's read (AnimBlendSequence.h)

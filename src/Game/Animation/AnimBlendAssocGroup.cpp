@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#37): Pad.h, TaskCollisionResponse.h and World.h are read here only for their IL: they put
+// FAKEMATCH (#4966): Pad.h, TaskCollisionResponse.h and World.h are read here only for their IL: they put
 // CAnimBlendStaticAssociation's copies (4cddf0-4cde40) between the precompiled CAnimBlendHierarchy::GetHashKey and
-// CAnimManager::GetAnimation, as the original's are under the one precompiled header (gtasa-windows-matching#34)
+// CAnimManager::GetAnimation, as the original's are under the one precompiled header (#4885)
 #include "../Core/Pad.h"
 #include "../Task/TaskCollisionResponse.h"
 #include "../Core/World.h"

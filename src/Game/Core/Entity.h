@@ -117,7 +117,7 @@ protected:
 public:
     struct CEntityInfo
     {
-        // gtasa-windows-matching#32: the bit-field widths are the layout's
+        // #4452: the bit-field widths are the layout's
         uint8 nType : 3;
         uint8 nStatus : 5;
     };
@@ -294,4 +294,4 @@ inline float CEntity::GetBoundRadius() const
 // Entity.cpp's: whether an entity pointer points at a live object in one of the pools, and the wind sway table the
 // plant manager reads too
 bool IsEntityPointerValid(CEntity *pEntity);
-extern float WindTabel[16];  // gtasa-windows-matching#32: the wind's 16 steps, as Android has them
+extern float WindTabel[16];  // #4452: the wind's 16 steps, as Android has them

@@ -73,7 +73,7 @@ static UInt32 OldTime[2][5];
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's player.cpp has 61 of their 64 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CPlayerInfo::CPlayerInfo()
 {
@@ -432,8 +432,11 @@ const CVector &FindPlayerCentreOfWorld(Int32 Player)
         return TheCamera.GetPosition();
     if (CWorld::Players[Player].pRemoteVehicle)
         return CWorld::Players[Player].pRemoteVehicle->GetPosition();
-    if (FindPlayerVehicle())
-        return FindPlayerVehicle()->GetPosition();
+    // Fix from SilentPatch (MIT, by Silent): PC asks for the player in focus's vehicle here, not Player's, so in two
+    // player mode the second player in a car was centred on the first player's car (the radar's arrows below,
+    // CRadar::DrawBlips)
+    if (FindPlayerVehicle(Player))
+        return FindPlayerVehicle(Player)->GetPosition();
     return CWorld::Players[Player].pPed->GetPosition();
 }
 
@@ -756,7 +759,7 @@ void CPlayerCrossHair::Update(Int32 PlayerIndex, CPad *pPad)
         CVector TargetCoors;
         TargetCoors = TheCamera.m_cameraMatrix.GetForward() -
                       TheCamera.m_cameraMatrix.GetRight() * TargetX *
-                          CMaths::Tan(TheCamera.FindCamFOV() * (PI / 360.0f)) -
+                          CMaths::Tan(TheCamera.FindCamFOV() * (PI / 360.0f)) * CDraw::GetWideScreenScale() -
                       TheCamera.m_cameraMatrix.GetUp() *
                           (TargetY * CMaths::Tan(TheCamera.FindCamFOV() * (PI / 360.0f)) / CDraw::GetAspectRatio());
         TargetCoors *= 200.0f;
@@ -809,8 +812,9 @@ void CPlayerCrossHair::Render(Int32 PlayerIndex)
         {
             OldTargetX[PlayerIndex][C] = OldTargetX[PlayerIndex][C - 1];
             OldTargetY[PlayerIndex][C] = OldTargetY[PlayerIndex][C - 1];
-            // original bug: reads row 2, past the end of OldTime (into the next static), not PlayerIndex's
-            OldTime[PlayerIndex][C] = OldTime[2][C - 1];
+            // A fix of PC's own bug (#4427): PC read row 2, past the end of OldTime (into OldTargetY, the next static),
+            // not PlayerIndex's. Only OldTime[..][0] is read, so nothing shows the difference
+            OldTime[PlayerIndex][C] = OldTime[PlayerIndex][C - 1];
         }
         OldTargetX[PlayerIndex][0] = TargetX;
         OldTargetY[PlayerIndex][0] = TargetY;
@@ -1173,7 +1177,12 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
     WorkOutEnergyFromHunger();
 
     // the displayed score catches up with the real one
-    if (DisplayScore != Score)
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The HUD's money counter rolls
+    // towards the real money by a fixed step (12345, 1234, 123, 42 or 1, by the gap) once a frame, so +$1,000 took
+    // 2.28 s to count up at 25 fps, 0.41 s at 140 and 0.19 s at 300. Here a step is taken once a frame that starts a
+    // new DISPLAY_SCORE_STEP_MS of the game clock, one of PC's 25 fps frames, so at 25 fps nothing changes
+    if (DisplayScore != Score &&
+        CTimer::IsNewStep(DISPLAY_SCORE_STEP_MS))
     {
         Int32 Diff, AbsDiff, Change;
         Diff = Score - DisplayScore;
@@ -1218,7 +1227,7 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
     RoadDensityAroundPlayer = MAX(0.5f, RoadDensityAroundPlayer);
     RoadDensityAroundPlayer = MIN(1.45f, RoadDensityAroundPlayer);
 
-    // ME (gtasa-windows-matching#16): libGTASA's CoopPassenger is mobile's co-op test here (`!TheCamera.IsTargetingActive(pPed) ||
+    // ME (#3296): libGTASA's CoopPassenger is mobile's co-op test here (`!TheCamera.IsTargetingActive(pPed) ||
     // CoopPassenger`, Android's text); PC tests the pad's target button (rvn2, 2026-11-21)
     if (!pPad->GetTarget() && pPed->m_nPedFlags.bCanExitCar && !pPed->m_nPedFlags.bUsingMobilePhone &&
         (pPad->ExitVehicleJustDown() ||
@@ -1315,7 +1324,7 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
                         pTargetVehicle->m_pTowingVehicle)
                         pTargetVehicle = pTargetVehicle->m_pTowingVehicle;
 
-                    // ME (gtasa-windows-matching#16): libGTASA's pWidgetButtonEnterCar and vecVehicle are mobile's enter-car widget for the
+                    // ME (#3296): libGTASA's pWidgetButtonEnterCar and vecVehicle are mobile's enter-car widget for the
                     // jet pack here (Android's text); PC drops it once a drivable car is found (rvn2, 2026-11-21)
                     if (pTargetVehicle && pTargetVehicle->CanBeDriven())
                     {
@@ -1342,7 +1351,7 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
                                 }
                             }
 
-                            // ME (gtasa-windows-matching#16): libGTASA's bFlameThrowerActive, bMinigunActive and bJetPackActive belong to
+                            // ME (#3296): libGTASA's bFlameThrowerActive, bMinigunActive and bJetPackActive belong to
                             // mobile's extra guards on this test (widescreen, cutscene, firing, task types; Android's
                             // text); PC asks only whether the active task aborts (rvn2, 2026-11-21)
                             if (!pTaskActive ||
@@ -1461,7 +1470,10 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
     }
 
     // cars stuck upside down catch fire
-    if (EVERY_N_FRAMES(32))
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The check is made every 32
+    // frames, and four checks in a row set the car on fire, so a car left on its roof caught fire after 5.1 s at 25 fps,
+    // 1.1 s at 140 and 0.09 s uncapped. Here it's made every 32 of PC's 25 fps frames, 1280 ms of the game clock
+    if (CTimer::IsNewStep(PLAYER_UPSIDE_DOWN_CHECK_MS))
     {
         if (FindPlayerVehicle() && pPed->m_nPedFlags.bInVehicle &&
             FindPlayerVehicle()->GetMatrix().GetUp().z < 0.0f &&
@@ -1561,7 +1573,7 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
         static bool bPlayerIsNearCarNodes = true;
         static CVector OldCoors;
 
-        if (CTimer::GetTimeInMilliseconds() / 20000 != CTimer::GetPreviousTimeInMilliseconds() / 20000)
+        if (CTimer::IsNewStep(20000))
         {
             if ((OldCoors - FindPlayerCoors()).Magnitude() < 10.0f)
                 bPlayerHasMoved = false;

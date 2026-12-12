@@ -1,12 +1,12 @@
 #include "effectPipes.h"
 #include "d3d9/effectPipesD3D9.h"
 
-/* The numbers left in this file: the free list's block size and the 32-bit images the mask is blended in (gtasa-windows-matching#32) */
+/* The numbers left in this file: the free list's block size and the 32-bit images the mask is blended in (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/matfx/rpmatfx.c#1 $";
 
-/* The rest of rpmatfx.c is still in asm (sa_modern#382) */
+/* The rest of rpmatfx.c is still in asm (#382) */
 
 static RwInt32 _rpMatFXMaterialDataFreeListBlockSize = 128; /* a free list's default block size */
 static RwInt32 _rpMatFXMaterialDataFreeListPreallocBlocks = 1;
@@ -241,7 +241,7 @@ RwTexture *_rpMatFXTextureMaskCreate(const RwTexture *baseTexture, const RwTextu
     return result;
 }
 
-/* From here on: sa_modern#382 */
+/* From here on: #382 */
 
 #include <string.h>
 
@@ -725,7 +725,7 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
     return stream;
 }
 
-/* Accepted as the original's: classes U and T, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2316). libGTASA's rows
+/* Accepted as the original's: classes U and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2316). libGTASA's rows
    can't tell `if (texture)` from `texture != NULL` (rwnull, below), and VC6 rejects Android's bare form; any 3 to 8
    explicit comparisons give the same bytes (idavc6, below), so which tests are spelled out is open.
    The five texture tests are written `!= NULL` (Android: `if (texture)`) for VC6's inline budget.
@@ -740,7 +740,7 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
    under VC6. The texture tests' rows load the texture at the condition's first column (1097:21, 1117:26, 1164:21,
    1199:21), which rules out `NULL != texture` (r15c gives that load the right operand's column) but can't tell
    `if (texture)` from `texture != NULL`. RWRETURN's bracketed, cast returns add nothing to the size (510).
-   (idavc6) The exact replay of VC6's inliner (the symptom of 2026-11-14-1107 (docs/symptoms/README.md) *) gives the same window, 515 to 527. A bare
+   (idavc6) The exact replay of VC6's inliner (docs/symptoms/2026-11-14-1107-*) gives the same window, 515 to 527. A bare
    test has no node and `!= NULL` adds the comparison and the constant, 2 each, so the five tests take 510 to 520; but
    `== NULL` on the six RwStreamRead* results instead gives 522, and any 3 to 8 explicit comparisons fit. The budget
    proves 5 to 17 nodes more than Android's text with braces, not which spelling: Android's `if (texture)` is a

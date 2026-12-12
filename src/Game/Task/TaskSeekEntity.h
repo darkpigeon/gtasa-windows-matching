@@ -49,7 +49,7 @@ enum
 // unknown: Android has the literal
 #define FOLLOW_FOOTSTEPS_SAME_DIR_DOT 0.95f  // real name unknown
 
-// The numbers left bare in this header's template bodies (gtasa-windows-matching#32) are Android's literals too: the stand stills' 8.0f
+// The numbers left bare in this header's template bodies (#4452) are Android's literals too: the stand stills' 8.0f
 // blend deltas and their times (the stand still subtask's 2000 ms, the sequence's 100 ms at its end), the tired task's
 // 1000 ms and the timed drive's 2000, the boat step back's 0.25f and attach's 0.2f, the follow chat's frame mask
 // (once every 16384 frames, staggered by RandomSeed) and the drive's 30.0f cruise speed
@@ -133,7 +133,7 @@ public:
     }
     // Android and libGTASA's DWARF (TaskSeekEntity.h:122) also declare a constructor from an int32 that no unit
     // defines and PC has no copy of: left out, which pays 2 of what the members below cost EventHandler.cpp's
-    // count-fragile 4c2610 (sa_modern#3750)
+    // count-fragile 4c2610 (#3750)
     ~CEntitySeekPosCalculatorVehicleId() {}
     virtual void ComputeEntitySeekPos(const CPed &ped, const CEntity &entity, CVector &vSeekPos) const;  // vtable 0
     static int GetSeekType() { return eCEntitySeekPosCalculatorVehicleId; }
@@ -176,7 +176,7 @@ public:
 // Android has the constructor in the class too). Every unit that instantiates one compiles its own copies, as the
 // original did, and LINK keeps the first unit's in link order (see the constants below): what the units' own
 // functions wait for depends on it (TaskSeekEntity.cpp's and TaskAttack.cpp's come out in the original's order with
-// them, sa_modern#3750)
+// them, #3750)
 template <typename T>
 class CTaskComplexSeekEntity : public CTaskComplex
 {
@@ -196,7 +196,7 @@ public:
     virtual CTask *ControlSubTask(CPed *pPed);
     // The accessors in libGTASA's DWARF order (TaskSeekEntity.h:208-238). cl 13 writes a class template's members out
     // in declaration order, and TaskGangs.cpp's copies (661d70-661db0) run GetEntitySeekPosCalculator,
-    // SetTrackingEntity, SetMaximumMoveState, SetGoToPointDistance (sa_modern#3750)
+    // SetTrackingEntity, SetMaximumMoveState, SetGoToPointDistance (#3750)
     CEntity *GetSeekEntity() const { return m_pEntity; }
     void SetEntitySeekPosCalculator(const T &seekPosCalculator) { m_entitySeekPosCalculator = seekPosCalculator; }
     T *GetEntitySeekPosCalculator() { return &m_entitySeekPosCalculator; }
@@ -233,6 +233,15 @@ protected:
     CTask *CreateSubTask(const int iSubTaskType, CPed *pPed) const;
     CVector ComputeSeekPos(const CPed *pPed) const;
 };
+
+#if defined(PLATFORM_PSP)
+// The PSP port's gcc parses a template's body where it's written (cl 13 and the other ports' clang, with
+// -fdelayed-template-parsing, at its instantiation): the members below name these classes, so they're declared first
+#include "TaskBasic.h"
+#include "../Vehicles/Vehicle.h"
+#include "../ModelInfo/VehicleModelInfo.h"
+#include "../Peds/PedGroup.h"
+#endif
 
 // libGTASA has a definition of these for each instance in every unit that uses it (script8/9/10, EventHandler,
 // PedGroup, TaskAttack, TaskGangs, TaskGoTo, TaskPartner, TaskPolice, TaskSeekEntity, train), so they're the

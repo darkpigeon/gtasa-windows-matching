@@ -1,14 +1,41 @@
 #include "AESmoothFadeThread.h"
 #include "AEAudioUtility.h"
 #include "../Maths/Maths.h"
-#include <prerelease/dsound.h>
+#include <dsound.h>
 
 #include "AEAudioChannel.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), PC's own (Android's fades are OpenAL's): DirectSound's volumes in
+// The numbers left bare in this file (#4452), PC's own (Android's fades are OpenAL's): DirectSound's volumes in
 // hundredths of a dB (* 0.01f, * 100.0f), the 0.01 dB that counts as there, and the decibel conversions (10 to the dB
 // / 20, 20 log10)
 
+#if defined(__GNUC__)
+// the ports (#4427, armA): the game's thread (RequestFade) and the fade thread (SmoothFadeProc's Service) share
+// m_fadeRequests with no lock. A request's fields are stored, then its state; the other thread tests the state, then
+// reads the fields. x86 makes stores visible to another core in program order and doesn't reorder loads with loads,
+// so PC's thread never sees a state before the fields it guards. arm64 (Apple Silicon: the macOS port, the aarch64
+// Linux port) does both unless told not to, so a new ACTIVE could be read with the slot's last request's duration,
+// time and finishing volume (and finish at once, stopping the new source if that one stopped its own), and the slot's
+// NULL source, stored before its IDLE, could land after the next request's source (the slot then never ends, and its
+// AddRef and channel count leak). These fences give the stores and loads PC's order. The game's other threads hand
+// over under locks (the stream thread's critical section, the CD stream's mutex)
+#define AE_FADE_RELEASE() __atomic_thread_fence(__ATOMIC_RELEASE)
+#define AE_FADE_ACQUIRE() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#endif
+
+// A fix of PC's own race (#4427, tsanA). PC's fade thread ends and steps requests while the game's thread and the
+// stream thread make, change and cancel them (RequestFade, SetBufferVolume, CancelFade), with no lock between any of
+// the three:
+// - a request moved on to a stop (RequestFade on a slot already fading that buffer) while the fade thread was ending it
+//   lost the stop, as the thread had read the old shouldStop; if its ACTIVE landed after the thread's IDLE, the slot
+//   stayed ACTIVE with a NULL source for good;
+// - a cancel landing while the thread ended a stopping request let that Stop come after the caller's own Stop and Play
+//   (CAEStreamingChannel::Play restarting a stopping stream), stopping the new track;
+// - a step's SetVolume could land after SetBufferVolume's;
+// - two threads' requests could take the same free slot, one overwriting the other (its AddRef leaked).
+// The fade thread's pass and every look at the requests now hold this lock, taken for microseconds. It's set up with
+// the object, as SetBufferVolume is called before Initialise
+static CRITICAL_SECTION FadeRequestsLock;
 
 CAESmoothFadeThread::CAESmoothFadeThread()
     : m_Thread(INVALID_HANDLE_VALUE),
@@ -20,6 +47,7 @@ CAESmoothFadeThread::CAESmoothFadeThread()
 {
     m_currentTime = 0;
     m_nSmoothFades = 0;
+    InitializeCriticalSection(&FadeRequestsLock);
 }
 
 CAESmoothFadeThread::~CAESmoothFadeThread()
@@ -56,11 +84,13 @@ void CAESmoothFadeThread::CancelFade(IDirectSoundBuffer *oalSource)
     if (m_bSmoothFadesDisabled)
         return;
 
+    EnterCriticalSection(&FadeRequestsLock);
     for (int i = 0; i < MAX_SMOOTH_FADE_REQUESTS; i++)
     {
         if (m_fadeRequests[i].state == AE_FADE_STATE_ACTIVE && m_fadeRequests[i].oalSource == oalSource)
             m_fadeRequests[i].state = AE_FADE_STATE_CANCELLED;
     }
+    LeaveCriticalSection(&FadeRequestsLock);
 }
 
 // volDiff's difference is bracketed: without the brackets cl stores it right after the switch's first compare, where
@@ -93,6 +123,7 @@ bool CAESmoothFadeThread::RequestFade(IDirectSoundBuffer *oalSource, float finis
         return true;
     }
 
+    EnterCriticalSection(&FadeRequestsLock);
     for (int i = 0; i < m_nSmoothFades; i++)
     {
         if (m_fadeRequests[i].state == AE_FADE_STATE_IDLE)
@@ -117,10 +148,16 @@ bool CAESmoothFadeThread::RequestFade(IDirectSoundBuffer *oalSource, float finis
 
     if (foundSlot)
     {
+#if defined(__GNUC__)
+        AE_FADE_ACQUIRE();  // the slot's IDLE read above, before its source is stored
+#endif
         if (m_fadeRequests[slot].state == AE_FADE_STATE_ACTIVE)
         {
             if (m_fadeRequests[slot].shouldStop)
+            {
+                LeaveCriticalSection(&FadeRequestsLock);
                 return true;
+            }
         }
         else
         {
@@ -153,25 +190,31 @@ bool CAESmoothFadeThread::RequestFade(IDirectSoundBuffer *oalSource, float finis
 
         m_fadeRequests[slot].duration = duration;
         m_fadeRequests[slot].timeRequested = m_currentTime;
+#if defined(__GNUC__)
+        AE_FADE_RELEASE();  // the request's fields before its ACTIVE
+#endif
         m_fadeRequests[slot].state = AE_FADE_STATE_ACTIVE;
     }
 
+    LeaveCriticalSection(&FadeRequestsLock);
     return foundSlot;
 }
 
 void CAESmoothFadeThread::SetBufferVolume(IDirectSoundBuffer *oalSource, float volume)
 {
+    EnterCriticalSection(&FadeRequestsLock);
     if (!m_bSmoothFadesDisabled)
     {
         for (int i = 0; i < MAX_SMOOTH_FADE_REQUESTS; i++)
         {
             if (m_fadeRequests[i].state == AE_FADE_STATE_ACTIVE && m_fadeRequests[i].oalSource == oalSource)
             {
-                if (m_fadeRequests[i].shouldStop)
+                if (m_fadeRequests[i].shouldStop || volume == m_fadeRequests[i].finishVol ||
+                    CMaths::Eq(m_fadeRequests[i].finishVol, volume, 0.01f))
+                {
+                    LeaveCriticalSection(&FadeRequestsLock);
                     return;
-
-                if (volume == m_fadeRequests[i].finishVol || CMaths::Eq(m_fadeRequests[i].finishVol, volume, 0.01f))
-                    return;
+                }
 
                 m_fadeRequests[i].state = AE_FADE_STATE_CANCELLED;
                 break;
@@ -180,6 +223,7 @@ void CAESmoothFadeThread::SetBufferVolume(IDirectSoundBuffer *oalSource, float v
     }
 
     oalSource->SetVolume((LONG)(volume * 100.0f));
+    LeaveCriticalSection(&FadeRequestsLock);
 }
 
 void CAESmoothFadeThread::Service()
@@ -187,12 +231,16 @@ void CAESmoothFadeThread::Service()
     float currentVol;
     LONG volume = 0;
 
+    EnterCriticalSection(&FadeRequestsLock);
     m_currentTime = (UInt32)CAEAudioUtility::GetCurrentTimeInMilliseconds();
 
     for (int i = 0; i < MAX_SMOOTH_FADE_REQUESTS; i++)
     {
         if (m_fadeRequests[i].state == AE_FADE_STATE_ACTIVE && m_fadeRequests[i].oalSource)
         {
+#if defined(__GNUC__)
+            AE_FADE_ACQUIRE();  // the ACTIVE read, before the request's fields
+#endif
             if (m_currentTime >= m_fadeRequests[i].timeRequested)
             {
                 if (m_currentTime - m_fadeRequests[i].timeRequested >= m_fadeRequests[i].duration)
@@ -215,6 +263,9 @@ void CAESmoothFadeThread::Service()
                         m_fadeRequests[i].oalSource->Release();
 
                     m_fadeRequests[i].oalSource = NULL;
+#if defined(__GNUC__)
+                    AE_FADE_RELEASE();  // the NULL source before the IDLE
+#endif
                     m_fadeRequests[i].state = AE_FADE_STATE_IDLE;
                 }
                 else
@@ -231,15 +282,22 @@ void CAESmoothFadeThread::Service()
         }
         else if (m_fadeRequests[i].state == AE_FADE_STATE_CANCELLED)
         {
+#if defined(__GNUC__)
+            AE_FADE_ACQUIRE();  // the CANCELLED read (stored after the request's ACTIVE), before its source
+#endif
             g_numSoundChannelsUsed--;
 
             if (m_fadeRequests[i].oalSource)
                 m_fadeRequests[i].oalSource->Release();
 
             m_fadeRequests[i].oalSource = NULL;
+#if defined(__GNUC__)
+            AE_FADE_RELEASE();  // the NULL source before the IDLE
+#endif
             m_fadeRequests[i].state = AE_FADE_STATE_IDLE;
         }
     }
+    LeaveCriticalSection(&FadeRequestsLock);
 }
 
 DWORD CAESmoothFadeThread::SmoothFadeProc(LPVOID param)

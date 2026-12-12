@@ -5,7 +5,7 @@
 #include <rtslerp.h>
 #include <math.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the angle conversions (180 / PI), the
+// The numbers left bare in this file (#4452) are Android's literals too: the angle conversions (180 / PI), the
 // 45 degrees over which Limit's range narrows, the 3 by 3 rotation matrix and the bones' limits in ms_boneInfos
 
 BoneNode_c::BoneNode_c()
@@ -259,7 +259,7 @@ void BoneNode_c::QuatToEuler(RtQuat *quat, RwV3d *euler)
     float matrix[3][3];
     float cx, sx;
     float sy, cy, yr;
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
     // xr and zr aren't in libGTASA's DWARF; Android scales atan2 in place (70 bytes differ: their
     // float stores)
     float xr, zr;
@@ -272,6 +272,12 @@ void BoneNode_c::QuatToEuler(RtQuat *quat, RwV3d *euler)
     matrix[2][2] = 1.0f - (2.0f * quat->imag.x * quat->imag.x) - (2.0f * quat->imag.y * quat->imag.y);
 
     sy = -matrix[2][0];
+    // A fix of PC's own bug (#4843): a quaternion a few float steps longer than 1 (EulerToQuat's and RtQuatRotate's
+    // roundings) near 90 degrees of y (the clavicles' pose is at 80.6) gives a sy of 1.0000002 or so, the square root of
+    // 1 - sy * sy is a NaN, and so are all three angles: Limit then makes the bone node's quaternion NaN, which stays
+    // while the chain lives, as in IKChain_c::MoveBonesToTarget. sy is held to [-1, 1], so that case takes the
+    // gimbal lock's arm below
+    sy = CLAMP(sy, -1.0f, 1.0f);
     cy = sqrt(1 - (sy * sy));
     yr = atan2(sy, cy);
     euler->y = (yr * 180.0f) / PI;

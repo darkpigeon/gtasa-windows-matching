@@ -46,7 +46,7 @@ struct CustomEnvMapPipeMaterialData
     void SetfEnvTransSclX(float tx) { cfEnvTransSclX = CompressTranslationFloat8(tx); }
     void SetfEnvTransSclY(float ty) { cfEnvTransSclY = CompressTranslationFloat8(ty); }
 
-    // gtasa-windows-matching#32: the shininess byte's 255 (not ENVMAP_SHININESS_SCALE's 254, which the env map pipe writes with)
+    // #4452: the shininess byte's 255 (not ENVMAP_SHININESS_SCALE's 254, which the env map pipe writes with)
     float GetfShininess() { return (cfShininess * (1.0f / 255.0f)); }
     void SetfShininess(float s) { cfShininess = s * 255.0f; }
 };
@@ -61,7 +61,7 @@ struct CustomEnvMapPipeAtomicData
 struct CustomSpecMapPipeMaterialDiskData
 {
     float fSpecularity;
-    char cName[24];  // gtasa-windows-matching#32: the spec map texture's name, as Android has it
+    char cName[24];  // #4452: the spec map texture's name, as Android has it
 };
 
 struct CustomSpecMapPipeMaterialData
@@ -149,7 +149,7 @@ public:
     // are SetEnvMapLightingMult (5d5aa0) then GetEnvMapLightingMult (5d5ab0). libGTASA declares the getter first
     // (CustomCarEnvMapPipeline.h:173, the setter :174) but defines both after the class, the setter (:238) ahead of the
     // getter (:242). Defined after the class here, they change PedGroup's count-fragile 5f8180 (9 bytes), so the two
-    // swap places in the class instead (sa_modern#3750, phi)
+    // swap places in the class instead (#3750, phi)
     static void SetEnvMapLightingMult(float m) { m_EnvMapLightingMult = m; }
     static float GetEnvMapLightingMult() { return m_EnvMapLightingMult; }
     static CustomEnvMapPipeMaterialData *DuplicateCustomEnvMapPipeMaterialData(CustomEnvMapPipeMaterialData **ppData);
@@ -165,7 +165,7 @@ public:
 #define ENVMAPPIPEDATAPTRPTR(_material) \
     ((CustomEnvMapPipeMaterialData **)((uint8 *)(_material) + CCustomCarEnvMapPipeline::ms_envMapPluginOffset))
 // the material's data itself. libGTASA's rows put all of a `*ENVMAPPIPEDATAPTRPTR(m)` read (the slot's address and its
-// load) at one column, the dereference's, where the two written out have a column each: a macro (sa_modern#2777). real name
+// load) at one column, the dereference's, where the two written out have a column each: a macro (#2777). real name
 // unknown: named after the slot's macro
 #define ENVMAPPIPEDATAPTR(_material) (*ENVMAPPIPEDATAPTRPTR(_material))
 

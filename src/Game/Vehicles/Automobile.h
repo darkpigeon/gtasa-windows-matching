@@ -43,6 +43,9 @@ static const float BILLS_EXTENSION_LIMIT = 1.0f;
 // what the taxi and cabbie add to their address for the roof light's corona id (Vehicle.h has the other vehicle ids).
 // Real name unknown: Android has the literal
 #define AUTOMOBILE_TAXI_LIGHT_CORONA_ID_OFFSET 17  // real name unknown
+// how often a burning plane or helicopter that isn't the player's may throw out an explosion
+// (ProcessCarOnFireAndExplode, #4956): PC's frame at its 25 fps
+#define BURNING_AIRCRAFT_EXPLOSION_FRAME_MS 40
 // ProcessControl's nCarFlags, which ProcessAI and DoSoftGroundResistance add to (their nProcContFlags): extra grip and
 // drive force (the car cheats, AI cars chasing a wanted player, the rc bandit), more of both (a chaser far behind),
 // bogged down in soft ground (no bump shakes), and the taxi boost (nitro, a boost jump on the horn). Real names
@@ -155,7 +158,10 @@ public:
     CEntity *pEntityThatSetUsOnFire;  // 0x928
     float m_fTransformPosition;  // 0x92c
     int16 m_nTransformState;  // 0x930
-    float m_fBasePositions[4];  // 0x934: Android's size; nothing in this tree reads it yet (gtasa-windows-matching#32)
+    // the moving part's (m_nSuspensionHydraulics') fraction of a count carried to the next frame, in 65536ths (GTA_FIXES:
+    // CAutomobile::MovingPartStep), in the padding before 0x934
+    uint16 m_nMovingPartFraction;
+    float m_fBasePositions[4];  // 0x934: Android's size; nothing in this tree reads it yet (#4452)
     float LeftDoorOpenForDriveBys;  // 0x944
     float RightDoorOpenForDriveBys;  // 0x948
     float GunOrientation;  // 0x94c
@@ -404,6 +410,8 @@ public:
     void DoNitroEffect(float keyframeTime);
     void TowTruckControl();
     CPhysical *SpawnFlyingComponent(int32 index, uint32 type);
+    void HideDestroyedWheels(bool bSpawnFlyingComponents);
+    int16 MovingPartStep(float fMovePerTimeStep);
     CPhysical *RemoveBonnetInPedCollision();
     void PopDoor(int32 index, eDoors iDoor, bool bSpawnStuff);
     void PopPanel(int32 index, ePanels iPanel, bool bSpawnStuff);

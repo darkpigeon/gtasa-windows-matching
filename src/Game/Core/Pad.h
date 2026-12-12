@@ -36,6 +36,11 @@ enum
 // CPad's SteeringLeftRightBuffer (the drunk driving delay's frames) and its horn history (field_111)
 #define PAD_DRUNK_BUFFER_SIZE 10  // real name unknown
 #define PAD_HORN_HISTORY_SIZE 5  // real name unknown
+// a slot of the horn history (CPad::Update, CVehicle::ProcessSirenAndHorn, #4956): PC's frame at its 25 fps
+#define PAD_HORN_HISTORY_SLOT_MS 40
+// a slot of the drunk driving delay's steering history (CPad::Update, SetDrunkInputDelay, #4956): PC's frame at its
+// 25 fps
+#define PAD_DRUNK_BUFFER_SLOT_MS 40
 // the shakes' range from the camera, and the train's shake: its duration and the frequency it adds at the range's edge
 #define PAD_SHAKE_MAX_DIST 70.0f  // real name unknown
 #define PAD_TRAIN_SHAKE_DURATION 100  // real name unknown
@@ -93,11 +98,11 @@ public:
     bool m_bLeftAndRightInverted;
     bool m_bUpAndDownInverted;
     uint8 _pad2[2];  // 0x2: UpdateMouse reads all four bytes
-    // Android's in-class constructor (Frontend.cpp emits its copy, 574330). The Init call is gtasa-windows-matching#20's: the original's
+    // Android's in-class constructor (Frontend.cpp emits its copy, 574330). The Init call is #4262's: the original's
     // copy comes out among Frontend.obj's held functions, ahead of GETTIMEINMILLISECONDS's (574340), and an empty
     // body is held only by a call to a body defined after it, as Init is here (cl 13, scratch fea/t/u4.cpp). Neither
-    // Android's text nor libGTASA's DWARF has the call; it was in SetDefaultPreferences before (sa_modern#3751 fea)
-    CMousePointerStateHelper() { Init(); } // FAKEMATCH (gtasa-windows-matching#20)
+    // Android's text nor libGTASA's DWARF has the call; it was in SetDefaultPreferences before (#3751 fea)
+    CMousePointerStateHelper() { Init(); } // FAKEMATCH (#4262)
     // empty: Frontend.obj's `ret` at 572d90, between text.h's copies and SetUpAndDownInverted's, is its copy. libGTASA's
     // DWARF declares it here (Pad.h:72) and has no code for it; no source says where it was called
     void Init() {}
@@ -259,6 +264,8 @@ public:
     bool GetTabJustDown() { return NewKeyState.kTAB && !OldKeyState.kTAB; }
     // Android's reads its touch library: PC's reads the keyboard state (CPad__isStandardKeyJustPressed, 0x4d59b0)
     bool GetKeyJustDown(char key) { return NewKeyState.kAscii[(uint8)key] && !OldKeyState.kAscii[(uint8)key]; }
+    // #5539: the start-up screens' skip, read after an UpdatePads (Pad.cpp)
+    static bool StartUpSkipJustDown();
     CPad();
     // inline here: its copy (53ed60) comes right after CMousePointerStateHelper's getters', ahead of SetMapPadOneToPadTwo's
     ~CPad() {}
@@ -281,12 +288,12 @@ public:
     // LeftShoulder1Down's. GetAccelerateJustDown's call to it is a real jump, which cl leaves uninlined
     bool RightStickJustMoved() { return NewState.RightStickY && !OldState.RightStickY; }
     static bool GetMapPadOneToPadTwo() { return m_bMapPadOneToPadTwo; }
-    // The thirteen body-less declarations below from sa_modern#3499 (GetLeftArrowJustUp, GetRightArrowJustUp,
+    // The thirteen body-less declarations below from #3499 (GetLeftArrowJustUp, GetRightArrowJustUp,
     // ShockButtonL/RJustUp, ChatIndicatedJustUp/Down, PedWalkJustDown, GetRadioTrackSkip, RadioTrackSkipJustDown,
     // VehicleMouseLookJustDown, GetButtonJustDown/Up, GetFirstXButtonMouseButtonOn) are in libGTASA's DWARF
     // (Pad.h:276-277, 550-566, 588-599) and Android's Pad.h, and no unit of libGTASA defines them: they pay for the
-    // count-fragile units' header moves. sa_modern#3499's GetDebugCamPCOn, RightShoulder1JustUp and ButtonCircleJustUp
-    // (Pad.h:451, 516, 547) are given back for the bodies of LeftShoulder1Down to ButtonSquareJustDown below (sa_modern#3750)
+    // count-fragile units' header moves. #3499's GetDebugCamPCOn, RightShoulder1JustUp and ButtonCircleJustUp
+    // (Pad.h:451, 516, 547) are given back for the bodies of LeftShoulder1Down to ButtonSquareJustDown below (#3750)
     void StopShaking(Int16 PadNum);
     // real name unknown: named from what it does: Phase has reached PAD_PHASE_END; nothing calls it (was sub_53FB60)
     bool IsPhaseEnded();
@@ -294,7 +301,7 @@ public:
     void StartShake(Int16 Duration, UInt8 Frequency, UInt32 DelayAfterThisOne);
     void StartShake_Distance(Int16 Duration, UInt8 Frequency, float X, float Y, float Z);
     // Android's Pad.h:276 and libGTASA's DWARF, after StartShake_Distance: a payment for
-    // UserTrackSkipButtonJustPressed's inline body (sa_modern#3751). Pad.cpp's nullsub_330 (53fb40) is its body, still under
+    // UserTrackSkipButtonJustPressed's inline body (#3751). Pad.cpp's nullsub_330 (53fb40) is its body, still under
     // its placeholder name
     void ProcessPCSpecificStuff();
     int16 GetLeftStickX() { return NewState.LeftStickX; }
@@ -322,7 +329,7 @@ public:
     // ButtonSquareJustDown, and nothing in the exe calls them, yet the original's copies of them are Pad.cpp's,
     // interleaved with this class's other copies in this order (53edb0-53ef60): bodies here that Pad.cpp's functions
     // call and inline. Their bodies cost 19 symbols ahead of the count-fragile units' keys (il-dump of Camera, Stats,
-    // ControllerConfig and train), paid by giving back 16 of sa_modern#3499's body-less declarations here (StartButtonJustDown/
+    // ControllerConfig and train), paid by giving back 16 of #3499's body-less declarations here (StartButtonJustDown/
     // Up, Left/RightStickX/YJustActivated, RightShoulder1Down, DPadLeft/RightJustUp, DPadUp/DownDown, StartJustDown/Up,
     // SelectJustUp, ButtonSquareJustUp and ButtonTriangleJustUp; libGTASA's Pad.h:500-506, 509, 525-543) and three
     // above
@@ -402,7 +409,7 @@ public:
     // PC's takes an argument (Android's takes none); what it does isn't known yet
     Int8 MeleeAttackJustDown(bool bAllAttacks = false);
     // libGTASA's DWARF declares it with LaneCorrection and GetWheelie (Pad.h:739-741); no libGTASA unit defines them,
-    // and PC has none of the three. sa_modern#3499 declared all three as a payment; the other two are given back for Init's body
+    // and PC has none of the three. #3499 declared all three as a payment; the other two are given back for Init's body
     Bool8 GetStoppie();
     static bool8 bInvertLook4Pad;
     CControllerState ReconcileTwoControllersInput(const CControllerState &From1rstController,
@@ -440,7 +447,7 @@ public:
     // libGTASA DWARF: Pad.cpp:3191 (was ChangeStationDownJustUp, the label's name)
     bool LastStationJustUp();
     // PC only (4e7f20), not in Android: the name is the asm label's. Inline: the original has its copy among
-    // AERadioTrackManager.cpp's, its one caller's (sa_modern#3751)
+    // AERadioTrackManager.cpp's, its one caller's (#3751)
     bool UserTrackSkipButtonJustPressed() { return NewState.m_bRadioTrackSkip && !OldState.m_bRadioTrackSkip; }
     bool CycleWeaponLeftJustDown();
     bool CycleWeaponRightJustDown();
@@ -505,7 +512,7 @@ public:
     // replay.cpp's copies of these two (45af80, 45af90) sit before its functions, after GetLeftMouseButtonOn's (45af70)
     bool8 GetRightMouseButtonOn() { return NewMouseControllerState.m_bRightButton; }
     bool8 GetFirstXButtonMouseButtonOn();
-    // libGTASA's DWARF declares this (Pad.h:603); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Pad.h:603); no libGTASA unit defines it: a payment (#3499)
     bool8 GetSecondXButtonMouseButtonOn();
     // Android declares these with no body, and libGTASA has none; PC's out-of-line copies are Frontend.cpp's (572e50,
     // 572e60)
@@ -558,7 +565,7 @@ public:
     // libGTASA inlines EnableControlsCamera from Pad.h:807, among the in-class one-liners of 805-823 (CamControl's calls)
     void DisableControlsCamera() { DisablePlayerControls |= DISABLE_CONTROLS_CAMERA; }
     void EnableControlsCamera() { DisablePlayerControls &= ~DISABLE_CONTROLS_CAMERA; }
-    // libGTASA's DWARF declares these (Pad.h:808-809); no libGTASA unit defines them: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares these (Pad.h:808-809); no libGTASA unit defines them: a payment (#3499)
     void DisableControlsCranes();
     void EnableControlsCranes();
     void DisableControlsGarages() { DisablePlayerControls |= DISABLE_CONTROLS_GARAGES; }
@@ -566,7 +573,7 @@ public:
     void DisableControlsPedCode() { DisablePlayerControls |= DISABLE_CONTROLS_PED_CODE; }
     void EnableControlsPedCode() { DisablePlayerControls &= ~DISABLE_CONTROLS_PED_CODE; }
     // Android's Pad.h:501-502 and libGTASA's DWARF, which no libGTASA unit defines: a payment for
-    // UserTrackSkipButtonJustPressed's inline body (sa_modern#3751)
+    // UserTrackSkipButtonJustPressed's inline body (#3751)
     void DisableControlsFadeOut();
     void EnableControlsFadeOut();
     void DisableControlsCutscenes() { DisablePlayerControls |= DISABLE_CONTROLS_CUTSCENES; }

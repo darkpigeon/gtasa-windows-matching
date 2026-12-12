@@ -52,7 +52,11 @@ enum
 #define EXTRA_OBJECTS_DIR_SIZE 550  // real name unknown
 #define STREAMING_DEFAULT_MEMORY (50 * 1024 * 1024)  // real name unknown
 #define STREAMING_DEFAULT_VEHICLES_LOADED 22  // real name unknown
-#define NUM_RW_OBJECT_INSTANCES 1000  // real name unknown
+// Fix from SilentPatch (MIT, by Silent): 1000 is too few. Looking down from high up with a high draw distance, more
+// than 1000 buildings and objects can be in view, and when the list is full CStreaming::AddEntity deletes the RW object
+// of one not being rendered at that moment to make room, so the world flickered as objects in view lost theirs and got
+// them back
+#define NUM_RW_OBJECT_INSTANCES 1250
 
 // CStreamingInfo::m_status: the DWARF's anonymous enum of Streaming.h
 enum
@@ -91,7 +95,7 @@ public:
     CStreamingInfo *GetNext();
     CStreamingInfo *GetPrev();
     // Android's and libGTASA's SetNext and SetPrev declarations are left out: PC has neither (streaming.cpp's note), a
-    // count payment for Timer.h's GetDebugTimer (sa_modern#3751, pch7)
+    // count payment for Timer.h's GetDebugTimer (#3751, pch7)
     bool InList();
     uint32 GetCdPosn();
     uint32 GetCdSize();
@@ -105,7 +109,7 @@ public:
 
 struct CStreamingFile
 {
-    char m_name[40];  // gtasa-windows-matching#32: a streaming file's name, as Android has it
+    char m_name[40];  // #4452: a streaming file's name, as Android has it
     bool m_bRegister;
     int32 m_lsn;
 };
@@ -228,7 +232,7 @@ public:
     // RequestCollisionModels (:372), just where the groups' resource-id order (COL, IPL, DAT, IFP, SCM below) puts
     // the txds' group, which mobile, streaming no txds, has no use for. PC has both copies (407100, 40c180), each
     // ahead of its IFP sibling's (407120, 40c1a0). RequestTxd's body is streaming.cpp's: cl inlines a precompiled body
-    // into RequestModel, which calls the copy, and streaming.cpp's .bss needs Streaming.h precompiled (pch2, sa_modern#3258)
+    // into RequestModel, which calls the copy, and streaming.cpp's .bss needs Streaming.h precompiled (pch2, #3258)
     static void RequestTxd(int32 index, int32 flags); // real name unknown: named as the groups below (was 407100)
     static void RemoveTxd(int32 index) { RemoveModel(index + RESOURCE_ID_TXD); } // real name unknown: as RequestTxd
     static void RequestCollisionModels(int32 index, int32 flags) { RequestModel(index + RESOURCE_ID_COL, flags); }
@@ -238,12 +242,12 @@ public:
     static void RemoveIpl(int32 index) { RemoveModel(index + RESOURCE_ID_IPL); }
     static uint32 GetIplFlags(int32 index) { return GetModelFlags(index + RESOURCE_ID_IPL); }
     static void RequestPathRegion(int32 index, int32 flags) { RequestModel(index + RESOURCE_ID_DAT, flags); }
-    // FAKEMATCH (gtasa-windows-matching#25): the `0 ?` arm is an invented reference that only holds the wrapper in cl's emission order (the
+    // FAKEMATCH (#4382): the `0 ?` arm is an invented reference that only holds the wrapper in cl's emission order (the
     // bytes are the same without it, and it adds no symbol). The original's pathfind.obj writes this copy a round late
     // (44e4c0, after CVector2D::Normalise), and CPathFind::Shutdown, which inlines it, in that round (450950). cl holds a
     // precompiled wrapper only by its own IL, and libGTASA's and Android's body is the plain RemoveModel call.
     // RemoveScript is a later body whose copy streaming.obj keeps (40c1c0), and pathfind is the wrapper's only user. It
-    // replaces gtasa-windows-matching#18's dead block in Shutdown
+    // replaces #4216's dead block in Shutdown
     static void RemovePathRegion(int32 index) { 0 ? RemoveScript(index) : RemoveModel(index + RESOURCE_ID_DAT); }
     static void RequestAnimations(int32 index, int32 flags) { RequestModel(index + RESOURCE_ID_IFP, flags); }
     static void RemoveAnimations(int32 index) { RemoveModel(index + RESOURCE_ID_IFP); }
@@ -343,7 +347,7 @@ private:
     static bool m_bBoatsNeeded;
 public:
     static int32 ms_numPedsLoaded;
-    static Int32 ms_NextPedToLoadFromGroup[18];  // one per POPCYCLE_TYPEGROUPS (PopCycle.h isn't included here, gtasa-windows-matching#32)
+    static Int32 ms_NextPedToLoadFromGroup[18];  // one per POPCYCLE_TYPEGROUPS (PopCycle.h isn't included here, #4452)
     static Int32 ms_pedsLoaded[MAX_PEDS_LOADED];
     static bool m_bStreamHarvesterModelsThisFrame;
     static CLoadedCarGroup ms_vehiclesLoaded;

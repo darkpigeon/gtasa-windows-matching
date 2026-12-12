@@ -73,7 +73,7 @@ bool CWindModifiers::FindWindModifier(CVector Coors, float *pX, float *pY)
 
     if (bSomeThingThere)
     {
-        // gtasa-windows-matching#32: a random wobble of up to 0.8% either way, as Android has it
+        // #4452: a random wobble of up to 0.8% either way, as Android has it
         Mult = ((CGeneral::GetRandomNumber() & 31) - 16) * 0.0005f + 1.0f;
         dX *= Mult;
         dY *= Mult;

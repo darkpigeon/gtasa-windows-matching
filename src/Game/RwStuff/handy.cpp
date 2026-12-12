@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#36): handy.h is read after RpClumpGetBoundingSphere, not first as Android has it, so that its inline
+// FAKEMATCH (#4955): handy.h is read after RpClumpGetBoundingSphere, not first as Android has it, so that its inline
 // bodies are the unit's own IL there and GETANIMHIERARCHYFROMATOMIC's copy comes ahead of GetSkinHierarchy (734a10),
-// as the original's does under the one precompiled header (gtasa-windows-matching#34). Its own includes come first in its place.
+// as the original's does under the one precompiled header (#4885). Its own includes come first in its place.
 #include <rwcore.h>
 #include <rpworld.h>
 #include <rphanim.h>
@@ -14,10 +14,10 @@
 #include "../Core/TimeCycle.h"
 #include "../Maths/Vector.h"
 
-// FAKEMATCH (gtasa-windows-matching#36): declared here for Get2DEffectAtomicCallback, which comes ahead of 2DEffect.h
+// FAKEMATCH (#4955): declared here for Get2DEffectAtomicCallback, which comes ahead of 2DEffect.h
 extern RwInt32 g2dEffectPluginOffset;
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the render states' colours as RWRGBALONG literals (opaque black, the sky's
+// The numbers left bare in this file (#4452): the render states' colours as RWRGBALONG literals (opaque black, the sky's
 // bottom colour at full alpha) and the alpha test's reference 2, as Android has them
 
 void CreateDebugFont()
@@ -96,7 +96,7 @@ RpAtomic *GetFirstAtomic(RpClump *pClump)
 
 RpAtomic *Get2DEffectAtomicCallback(RpAtomic *pAtomic, void *pData)
 {
-    // FAKEMATCH (gtasa-windows-matching#36): RpGeometryGetNum2dEffects (2DEffect.h) written out: 2DEffect.h is read later in the unit, and
+    // FAKEMATCH (#4955): RpGeometryGetNum2dEffects (2DEffect.h) written out: 2DEffect.h is read later in the unit, and
     // an inline whose body comes after its caller holds the caller to the end of the unit
     RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
     if ((*RWPLUGINOFFSET(uint32 *, pGeom, g2dEffectPluginOffset)
@@ -162,7 +162,7 @@ RwTexture *GetFirstTexture(RwTexDictionary *pTxd)
 
 static bool b_cbsUseLTM = true;
 
-// FAKEMATCH (gtasa-windows-matching#36): autopilot.h is read here only for its IL: it puts cbsCalcMeanBSphereCenterCB past the precompiled
+// FAKEMATCH (#4955): autopilot.h is read here only for its IL: it puts cbsCalcMeanBSphereCenterCB past the precompiled
 // CVector::operator+= it inlines (in place, 734970) and keeps cbsCalcMeanBSphereRadiusCB and RpClumpGetBoundingSphere
 // before MagnitudeSqr and operator/= (held to the end, 734ed0 and 734fc0), as the original has them
 #include "../Control/autopilot.h"
@@ -258,7 +258,7 @@ RpClump *RpClumpGetBoundingSphere(RpClump *pClump, RwSphere *pSphere, bool bUseL
     return pClump;
 }
 
-// FAKEMATCH (gtasa-windows-matching#36): handy.h (and 2DEffect.h, which includes it) read here, see the top of the file
+// FAKEMATCH (#4955): handy.h (and 2DEffect.h, which includes it) read here, see the top of the file
 #include "handy.h"
 #include "../Renderer/2DEffect.h"
 

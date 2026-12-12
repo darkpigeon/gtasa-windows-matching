@@ -90,5 +90,5 @@ inline void CLoadMonitor::SetTimeForThisFrame(ELoadType t, uint32 v)
 }
 
 // Defined in LoadMonitor.cpp in Android. It has a constructor (run by sub_84e010, which also registers its atexit),
-// which the tools can't link yet (PR sa_modern#548), so it stays in asm (bss) for now.
+// which the tools can't link yet (PR #548), so it stays in asm (bss) for now.
 extern CLoadMonitor g_LoadMonitor;

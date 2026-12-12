@@ -1,7 +1,7 @@
 #include <string.h>
 
 /* Direct3D 9 first, so that rwcore.h gives the driver's macros */
-#include "../../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include <rwcore.h>
 #include <rpworld.h>
 #include <rpskin.h>
@@ -18,7 +18,7 @@
    Its bare numbers are D3D9's: a stride grows by the chosen type's size (8 bytes for USHORT4N and SHORT4N, 4 for
    UBYTE4N, D3DCOLOR and DEC3N), three weights fit DEC3N's three fields, a triangle list has 3 indices a triangle, the
    declarations have room for 18 elements and indexRemap one byte-sized entry for each of the 255 bone indices a byte
-   holds (gtasa-windows-matching#32) */
+   holds (#4452) */
 
 /* d3d9raster.c's (the game's copy) and D3D9pipe.c's */
 #include "../../../driver/d3d9/d3d9raster.h"
@@ -41,7 +41,7 @@ static const D3DPRIMITIVETYPE _RwD3D9PrimConvTable[] = {
    the address of the header's indexBuffer it worked out when clearing it, kept in a slot of its own through the mesh
    loop; reading it through a copy of the header from before the reassignments is one form that gives that, and reading
    it through resEntry + 1 is 4 bytes of frame and 2 instructions off, and through resEntryHeader 50. (fmb,
-   2026-11-20) Was FAKEMATCH sa_modern#1973, accepted by the maintainer as one of equal forms (class T on gtasa-windows-matching#16): `void **ib =
+   2026-11-20) Was FAKEMATCH #1973, accepted by the maintainer as one of equal forms (class T on #3296): `void **ib =
    &resEntryHeader->indexBuffer` gives the same bytes and the same $L lists (rwl), and no witness can choose */
 RwResEntry *
 _rxD3D9SkinInstance(RpAtomic *atomic, void *owner, RwResEntry **resEntryPoint, RpMeshHeader *meshHeader)
@@ -308,7 +308,7 @@ _rxD3D9SkinInstance(RpAtomic *atomic, void *owner, RwResEntry **resEntryPoint, R
    (n, whose address GetDeclaration is given, is never stored there; with n the loop also indexed texCoords where the
    SDK walks a pointer, and the frame came out 4 bytes off), lockedVertexBuffer is cleared with a memset (a zero of
    its own, eax, apart from n's), and the remap clamp reads matrixRemapIndices through skin again after its store.
-   Then 369 -> 0 lines off; the prelight's setup is tagged (sa_modern#2854), and the remap pointer's order is the one of its
+   Then 369 -> 0 lines off; the prelight's setup is tagged (#2854), and the remap pointer's order is the one of its
    two that gives the SDK object's code (fm8) */
 void
 _rpD3D9SkinGeometryReinstance(RpAtomic *atomic, RxD3D9ResEntryHeader *resEntryHeader, RpHAnimHierarchy *hierarchy,
@@ -540,7 +540,7 @@ _rpD3D9SkinGeometryReinstance(RpAtomic *atomic, RxD3D9ResEntryHeader *resEntryHe
 
         D3D9FINDELEMENT(declarationIndex, D3DDECLUSAGE_COLOR, 0);
 
-        /* Accepted as the original's (class O, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2854). */
+        /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was FAKEMATCH #2854). */
         /* This order of the five assignments, and the colour pointer as a local, are only what VC6
            needs (the SDK object works the colour argument out ahead of the vertex count) */
         offset = declaration[declarationIndex].Offset;
@@ -587,9 +587,9 @@ _rpD3D9SkinGeometryReinstance(RpAtomic *atomic, RxD3D9ResEntryHeader *resEntryHe
      the prelight block writes it, declarationIndex's 2 holds esi across them, and esi was the last free register;
      with the increment after them the add goes through esi (`mov esi, eax; add esi, eax; mov [ebp+8], esi`).
      Every CPU-skinned block has that order: the positions too fill declaration[declarationIndex] from 0 and
-     increment it ahead of their two stream stores (sa_modern#2971);
+     increment it ahead of their two stream stores (#2971);
    - (fm8) the CPU normals pick stream 0 and work through vertexStream[stream], as every other declaration block
-     here picks its stream first (sa_modern#2971). */
+     here picks its stream first (#2971). */
 RwBool
 _rpD3D9SkinAtomicCreateVertexBuffer(RpAtomic *atomic, RxD3D9ResEntryHeader *resEntryHeader, RwBool hasHierarchy)
 {
@@ -919,7 +919,7 @@ _rpD3D9SkinAtomicCreateVertexBuffer(RpAtomic *atomic, RxD3D9ResEntryHeader *resE
                `stream = (usageFlags & rpD3D9GEOMETRYUSAGE_DYNAMICNORMALS) ? 0 : numStreams - 1;`, its bones under
                a fixed `stream = numStreams - 1;`, and this branch's prelight and texture coordinates. CPU-skinned
                normals always go in the dynamic stream, so here the pick is 0. Through [0] or ->, VC6 folds the
-               positions' stored 12 into the stride (59 masked off, sa_modern#2941/#2964); through [stream] it gives the SDK
+               positions' stored 12 into the stride (59 masked off, #2941/#2964); through [stream] it gives the SDK
                object's `mov si, ax` and `or word ptr [ebp+0ch], cx`. */
             stream = 0;
 

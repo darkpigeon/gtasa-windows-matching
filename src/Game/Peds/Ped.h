@@ -18,7 +18,7 @@ class CAnimBlendAssociation;
 // after PedIK.h: Ped.obj has CAEPedAudioEntity's copies (5de8d0-5de980) after CPedIK's (5de840-5de8c0).
 // AEPedWeaponAudioEntity.h's (5de990, 5de9e0) come there too, but with it here as well, TaskGangs.obj's callers of
 // CPlaceable's inlines wait on the precompiled GetTranslate (12 own functions out of place,
-// the symptom of 2026-11-24-0211 (docs/symptoms/README.md) *), so it stays at the top
+// docs/symptoms/2026-11-24-0211-*), so it stays at the top
 #include "../Audio/AEPedAudioEntity.h"
 #include "PedType.h"
 
@@ -113,6 +113,10 @@ enum ePedState
 #define PED_FADE_OUT_STEP 8  // real name unknown
 #define PED_FADE_IN_STEP 16  // real name unknown
 #define PED_BLEED_DRAW_DIST_SQR 2500.0f  // real name unknown
+// a bleeding ped's countdown (BleedingFrames) steps once every PED_BLEED_FRAME_MS of the game clock, and a pool is
+// dropped once every PED_BLEED_POOL_MS (#4956): PC's frame at its 25 fps, and its four frames
+#define PED_BLEED_FRAME_MS 40
+#define PED_BLEED_POOL_MS 160
 #define PED_DRUGGED_CHAT_PERIOD 16384  // real name unknown
 #define PED_CAR_BOX_CLEARANCE 0.355f  // real name unknown
 // CPed::PositionAttachedPed: a ped attached to a FIRELA with its offset's z more than this far down rides the ladder's
@@ -286,6 +290,9 @@ enum
 #define PED_BLOODY_FOOTPRINT_HALF_WIDTH 0.14f  // real name unknown
 #define PED_BLOODY_FOOTPRINT_LIFETIME 3000  // real name unknown
 #define PED_BLOODY_FOOTPRINT_STEP 20  // real name unknown
+// the count's extra step a frame (CPed::PlayFootSteps) comes once every this many ms of the game clock (#4956): PC's frame
+// at its 25 fps
+#define PED_BLOODY_FOOTPRINT_FRAME_MS 40
 
 // 0x79c bytes: CCopPed's own members start at 0x79c (CCopPed's constructor)
 class CPedIntelligence;
@@ -313,7 +320,7 @@ protected:
     CPlayerPedData *m_pPlayerData;  // 0x480
     UInt8 CharCreatedBy;  // 0x484
 public:
-    AnimBlendFrameData *m_aPedFrames[19];  // 0x488: HierarchyIds.h's MAX_PED_NODES, not included here (gtasa-windows-matching#32)
+    AnimBlendFrameData *m_aPedFrames[19];  // 0x488: HierarchyIds.h's MAX_PED_NODES, not included here (#4452)
     AssocGroupId m_motionAnimGroup;  // 0x4d4
     CVector2D m_extractedVelocity;  // 0x4d8
     CAcquaintance m_acquaintances;  // 0x4e0
@@ -476,7 +483,7 @@ public:
             REGREF(m_pEntLockOnTarget, &m_pEntLockOnTarget);
     }
     CEntity *GetWeaponLockOnTarget() const { return m_pEntLockOnTarget; }
-    // whether there's a lock-on target; PC only, and nothing names it, so the name follows sa_modern#3299's rule (sa_modern#2977). Its
+    // whether there's a lock-on target; PC only, and nothing names it, so the name follows #3299's rule (#2977). Its
     // out-of-line copy is 5098e0, and Camera.cpp's Process_Rocket inlines it (511b86)
     // real name unknown: named from what it does, after Android's GetWeaponLockOnTarget (was sub_5098E0)
     bool HasWeaponLockOnTarget() { return m_pEntLockOnTarget != NULL; }
@@ -610,6 +617,7 @@ public:
     bool DoesRenderAndPreRenderThroughVehicle() { return GetPedState() == PED_DRIVING; }
 };
 
+#include "../Core/Arch64Serialize.h"
 
 // 0x18c bytes (CPed::Save writes it with that size): Android's without the heading and the ped flags, laid out in
 // another order. Here, after CPed, where libGTASA's DWARF declares it (Ped.h:549) and Android's Ped.h has it
@@ -619,7 +627,8 @@ public:
     CVector m_Position;  // 0x00
     float m_nHealth;  // 0x0c
     float m_nArmour;  // 0x10
-    CWeapon m_WeaponSlots[NUM_WEAPON_SLOTS];  // 0x14
+    // the ports save PC's 32-bit CWeapon (Arch64Serialize.h, #4421)
+    CWeaponSaveStructure m_WeaponSlots[NUM_WEAPON_SLOTS];
     UInt8 m_CharCreatedBy;  // 0x180
     int8 m_nCurrentWeapon;  // 0x181
     uint8 m_nAreaCode;  // 0x182

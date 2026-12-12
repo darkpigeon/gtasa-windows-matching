@@ -217,7 +217,7 @@ public:
     void ReportAllTasksFinished();
     void ReportAllBarScriptTasksFinished();
     // libGTASA's DWARF declares these two (PedGroup.h:303, 304) and no unit of libGTASA defines them; they pay for the
-    // count-fragile units' header moves (sa_modern#3499)
+    // count-fragile units' header moves (#3499)
     int CountTasks(SArray<CTask *> &) const;
     int CountEvents() const;
     void SetGroupDecisionMakerType(const int iDecisionMaker);
@@ -387,7 +387,7 @@ public:
     static CPedGroup *GetPedsGroup(const CPed *pPed);
     static bool IsInPlayersGroup(const CPed *pPed);
     static void Process();
-    // libGTASA's DWARF declares these (PedGroup.h:491-492); no libGTASA unit defines them: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares these (PedGroup.h:491-492); no libGTASA unit defines them: a payment (#3499)
     static int CountTasks(SArray<CTask *> &);
     static int CountEvents();
 };

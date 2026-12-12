@@ -27,7 +27,7 @@ float FogSizes[8] = {1.3f, 2.0f, 1.7f, 2.0f, 1.4f, 2.1f, 1.5f, 2.3f};
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PointLights.cpp has 27 of their 27 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 void CPointLights::Init()
 {
@@ -119,12 +119,12 @@ float CPointLights::GenerateLightsAffectingObject(const CVector *pCoors, float *
                             if (aLights[Light].Type == PLTYPE_ANTILIGHT)
                             {
                                 // The division is in both arms, where Android works DistScaled out once ahead of the
-                                // test (sa_modern#2164): the original's line table (libGTASA.so) has its one vdiv at line 0,
+                                // test (#2164): the original's line table (libGTASA.so) has its one vdiv at line 0,
                                 // between the distance test (PointLights.cpp:179) and the type test (181), which r15c
                                 // clang gives two divisions hoisted out of the arms and not one of its own statement.
                                 // Here the frame wants the extra reference to Range and Distance (Range below
                                 // Multiplier, Distance below the deltas), and cl merges the two into the one ahead of the
-                                // jump (the symptom of 2026-11-13-0710 (docs/decompiling.md; listed in docs/symptoms/README.md)*)
+                                // jump (docs/symptoms/2026-11-13-0710-code-cl-merges-*)
                                 LightMult = CMaths::MultNorm(LightMult, Distance / Range);
                             }
                             else
@@ -250,7 +250,7 @@ void CPointLights::RemoveLightsAffectingObject()
 // The locals are libGTASA's DWARF's, at its scopes: EndPoint and ScreenCoors (line 367) and decreaseFogTexBanding (377,
 // const 0 throughout, so any use it had folded away; declared and never read here). EndPoint assigned rather than built
 // in its block costs cl one front-end temporary, which the unused local and the DWARF's lack of a float copy of
-// LoopX/LoopY balance (crG, the symptom of 2026-11-20-0248 (docs/decompiling.md; listed in docs/symptoms/README.md)*)
+// LoopX/LoopY balance (crG, docs/symptoms/2026-11-20-0248-address-taken-*)
 void CPointLights::RenderFogEffect()
 {
     CVector EndPoint, ScreenCoors;

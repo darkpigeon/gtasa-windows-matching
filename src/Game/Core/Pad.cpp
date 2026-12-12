@@ -16,6 +16,9 @@
 #include "../win/win.h"
 #include "Camera.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 // Android's (Pad.cpp:55)
 #define MAX_PADS 2
 
@@ -25,8 +28,8 @@
 // b73403), then the mouse states, whose constructor only stores zeros, in definition order (b73404-b73440), then the
 // header constants and Pads. Android defines three of the bools with no initialiser (its Pad.cpp:72-74) and only
 // declares the keyboard states (its Pad.h:173-175); bInvertLook4Pad, which neither Android nor libGTASA has, keeps the
-// asm import's name (Pad.h, sa_modern#911). The zero initialisers are accepted as the original's: class K, maintainer
-// 2026-11-20 on gtasa-windows-matching#16, a zero initialiser the original's .bss layout requires
+// asm import's name (Pad.h, #911). The zero initialisers are accepted as the original's: class K, maintainer
+// 2026-11-20 on #3296, a zero initialiser the original's .bss layout requires
 CKeyboardState CPad::NewKeyState;
 CKeyboardState CPad::OldKeyState;
 CKeyboardState CPad::TempKeyState;
@@ -48,8 +51,9 @@ CPad Pads[MAX_PADS];
 // PsGlobal is in win.h: CPad::UpdateMouse reads its mouse device (c8cfa4) directly, not through RsGlobal.ps (was the
 // invented extern pMouseDevice)
 #include "../win/osw.h"
+#include "../Renderer/PadGlyphs.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the `case`s of the switches on Mode are the pad's four control
+// The numbers left bare in this file (#4452): the `case`s of the switches on Mode are the pad's four control
 // configurations, 0 to 3 (no names known: Android has the literals); the sticks' 50 and 100 are dead zones taken off
 // the stick (by half again for the mouse camera), and the DirectInput mouse's buttons are rgbButtons' subscripts.
 
@@ -234,6 +238,110 @@ CMouseControllerState CMousePointerStateHelper::GetMouseSetUp()
     return MouseSetUp;
 }
 
+bool ReadRegistryNumber(const char *name, int32 *value);  // osw.cpp's (osw_linux.cpp's): a REG_SZ or a REG_DWORD
+LONG WriteRegistryString(const char *name, const char *value);  // osw.cpp's (osw_linux.cpp's)
+
+// The mouse's smoothing (#5525), the fix's own; PC has none. The camera turns a fixed angle for each count the mouse
+// reports (0.31 degrees at the default Mouse Sensitivity, 15 pixels on a 4K screen), so at a high frame rate a smooth
+// hand movement shows as a step on the frames a count comes in and none on the others. With the registry's (the ports'
+// settings.ini) MouseSmoothing at 1 to 50 ms, each read's movement is let out evenly over that long from the read
+// before (or over the time since it, if longer): a frame gets a share of a count, and the movement comes in that much
+// later. Every count still comes through, in the same total. 0 or none, PC's: each read's movement at once; a user
+// folder without it gets MouseSmoothing=0 written. Read once, as settings.ini is read at start
+namespace {
+const int32 MAX_MOUSE_SPREADS = 128;
+struct MouseSpread
+{
+    double Start;  // seconds, on QueryPerformanceCounter
+    double Length;
+    float X, Y;  // the read's movement
+    float DoneX, DoneY;  // what of it has been let out
+};
+MouseSpread aMouseSpreads[MAX_MOUSE_SPREADS];
+int32 nMouseSpreads;
+double fMouseLastRead = -1.0;
+}
+
+// the fix's own: MouseSmoothing in seconds, 0 none
+static double MouseSmoothingSetting()
+{
+    static double Window = -1.0;
+    if (Window < 0.0)
+    {
+        int32 ms;
+        if (!ReadRegistryNumber("MouseSmoothing", &ms))
+            WriteRegistryString("MouseSmoothing", "0");
+        Window = (ms < 0 ? 0 : ms > 50 ? 50 : ms) / 1000.0;
+    }
+    return Window;
+}
+
+// the fix's own: this read's movement (X, Y) in, what's let out this frame back; bAtOnce lets everything out at once
+// (the menus, whose pointer the movement moves)
+static void SmoothMouseMovement(float &X, float &Y, bool bAtOnce)
+{
+    LARGE_INTEGER Counter, Frequency;
+    QueryPerformanceCounter(&Counter);
+    QueryPerformanceFrequency(&Frequency);
+    double Now = (double)Counter.QuadPart / (double)Frequency.QuadPart;
+    double Previous = fMouseLastRead < 0.0 ? Now : fMouseLastRead;
+    fMouseLastRead = Now;
+
+    double Window = MouseSmoothingSetting();
+    if (Window <= 0.0 || bAtOnce)
+    {
+        for (int32 i = 0; i < nMouseSpreads; i++)
+        {
+            X += aMouseSpreads[i].X - aMouseSpreads[i].DoneX;
+            Y += aMouseSpreads[i].Y - aMouseSpreads[i].DoneY;
+        }
+        nMouseSpreads = 0;
+        return;
+    }
+
+    if (X != 0.0f || Y != 0.0f)
+    {
+        if (nMouseSpreads == MAX_MOUSE_SPREADS)  // full (thousands of frames a second): the oldest goes out whole
+        {
+            X += aMouseSpreads[0].X - aMouseSpreads[0].DoneX;
+            Y += aMouseSpreads[0].Y - aMouseSpreads[0].DoneY;
+            memmove(&aMouseSpreads[0], &aMouseSpreads[1], sizeof(aMouseSpreads[0]) * (MAX_MOUSE_SPREADS - 1));
+            nMouseSpreads--;
+        }
+        MouseSpread &Spread = aMouseSpreads[nMouseSpreads++];
+        Spread.Start = Previous;
+        Spread.Length = Window > Now - Previous ? Window : Now - Previous;
+        Spread.X = X;
+        Spread.Y = Y;
+        Spread.DoneX = Spread.DoneY = 0.0f;
+    }
+
+    float OutX = 0.0f;
+    float OutY = 0.0f;
+    int32 nKept = 0;
+    for (int32 i = 0; i < nMouseSpreads; i++)
+    {
+        MouseSpread &Spread = aMouseSpreads[i];
+        double Part = (Now - Spread.Start) / Spread.Length;
+        if (Part >= 1.0)  // the rest of it, so the total is the read's exactly
+        {
+            OutX += Spread.X - Spread.DoneX;
+            OutY += Spread.Y - Spread.DoneY;
+            continue;
+        }
+        float ToX = Spread.X * (float)Part;
+        float ToY = Spread.Y * (float)Part;
+        OutX += ToX - Spread.DoneX;
+        OutY += ToY - Spread.DoneY;
+        Spread.DoneX = ToX;
+        Spread.DoneY = ToY;
+        aMouseSpreads[nKept++] = Spread;
+    }
+    nMouseSpreads = nKept;
+    X = OutX;
+    Y = OutY;
+}
+
 void CPad::UpdateMouse()
 {
     if (!IsForeground())
@@ -265,6 +373,8 @@ void CPad::UpdateMouse()
 
     PCTempMouseControllerState.m_AmountMoved.x = state.lX * xSign;
     PCTempMouseControllerState.m_AmountMoved.y = state.lY * ySign;
+    SmoothMouseMovement(PCTempMouseControllerState.m_AmountMoved.x, PCTempMouseControllerState.m_AmountMoved.y,
+                        FrontEndMenuManager.m_field5c);
     PCTempMouseControllerState.m_fWheelMoved = state.lZ;
     PCTempMouseControllerState.m_bLeftButton = state.rgbButtons[0] & PAD_DI_BUTTON_DOWN;
     PCTempMouseControllerState.m_bRightButton = state.rgbButtons[1] & PAD_DI_BUTTON_DOWN;
@@ -402,7 +512,10 @@ void CPad::StartShake(Int16 Duration, UInt8 Frequency, UInt32 DelayAfterThisOne)
         return;
     }
 
-    if (CTimer::GetTimeInMilliseconds() < NoShakeBeforeThis && Frequency <= NoShakeFreq)
+    // PC: `GetTimeInMilliseconds() < NoShakeBeforeThis`, so after the clock wrapped at 2^32 ms (49.7 days, which a save
+    // carries on) the pad dropped every shake no stronger than the last one before it until the clock came back round
+    // (#4427, wrapA): the signed difference
+    if (CTimer::IsAhead(NoShakeBeforeThis) && Frequency <= NoShakeFreq)
         return;
 
     if (Duration > ShakeDur)
@@ -442,7 +555,7 @@ void CPad::StartShake_Distance(Int16 Duration, UInt8 Frequency, float X, float Y
 
 // PC only, so there's no Android text or DWARF for it. The shake's range as a named constant (one symbol more, as
 // 1 to 7 unused locals gave) keeps the squared distance's x term loading its factors in the original's order (fmb,
-// 2026-11-24; was FAKEMATCH sa_modern#2518's unused valued local)
+// 2026-11-24; was FAKEMATCH #2518's unused valued local)
 void CPad::StartShake_Train(float X, float Y)
 {
     if (!FrontEndMenuManager.m_PrefsUseVibration)
@@ -463,9 +576,9 @@ void CPad::StartShake_Train(float X, float Y)
     }
 }
 
-// Was FAKEMATCH sa_modern#2913; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on gtasa-windows-matching#16. fm2
+// Was FAKEMATCH #2913; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296. fm2
 // named both from libGTASA's Pad.o (53fb40 = CPad::ProcessPCSpecificStuff, 541a60 = static
-// CPad::UpdatePadsTillStable). Pad.h declares ProcessPCSpecificStuff since sa_modern#3795 (a payment); taking the names as CPad
+// CPad::UpdatePadsTillStable). Pad.h declares ProcessPCSpecificStuff since #3795 (a payment); taking the names as CPad
 // members still needs UpdatePadsTillStable's static declaration there (+1 in every unit: crX's cwpredict on main
 // 7d6acca58 has Camera.cpp's 51a740 differ, room -11..+0, and no backed Camera payment fits, blk2) and their
 // config/matched rows renamed, as the decorated names change.
@@ -480,7 +593,7 @@ void CPad::StopShaking(Int16 PadNum)
 {
 }
 
-// PC-only accessors with no name or use in any source (was FAKEMATCH sa_modern#2977; unimprovable, maintainer 2026-11-19)
+// PC-only accessors with no name or use in any source (was FAKEMATCH #2977; unimprovable, maintainer 2026-11-19)
 // IsPhaseEnded and GetAverageWeapon are CPad's (they read its Phase and AverageWeapon / AverageEntries), but
 // nothing in the exe calls them and libGTASA has neither, so their names are invented. The first sits between
 // StopShaking and GetPad and says whether the pad's set-up has reached its last step; the second, after
@@ -880,12 +993,12 @@ Int32 CPad::GetWeapon(CPlayerPed *pPed)
     if (bDisablePlayerFireWeapon)
         return 0;
 
-    // Accepted as the original's: class P1, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2194). This computation is
+    // Accepted as the original's: class P1, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2194). This computation is
     // PC-only: Android's and libGTASA's GetWeapon(CPed *, bool bShoulderPossible) is the touch revision, which takes
     // the flag from its caller, and its DWARF has no local or inlined test for it (solo18). The if chain is plain C;
     // WeaponJustDown's single test gives this function's bytes too, but ResetAverageWeapon inlines GetWeapon(NULL) only
     // with the chain: each `||` of a test on the constant argument costs the inliner 4 (early 79 with the single test,
-    // 71 so, against inlT 74), and every other form measured (sa_modern#2194) stays at 75 or more or changes GetWeapon
+    // 71 so, against inlT 74), and every other form measured (#2194) stays at 75 or more or changes GetWeapon
     bool bShoulderPossible = false;
     if (pPed)
     {
@@ -1033,7 +1146,7 @@ bool CPad::GetAccelerateJustDown()
 
 // this, CycleCameraModeDownJustDown and the conversation and group-control JustDowns call Pad.h's DPad*JustDown, not
 // their bodies written out: the original's copies of DPadUp/Down/LeftJustDown are in Pad.cpp's run (53ee60-53eee0),
-// and no object before it has them (sa_modern#3751)
+// and no object before it has them (#3751)
 bool CPad::CycleCameraModeUpJustDown()
 {
     switch (Mode)
@@ -1760,7 +1873,7 @@ RwInt32 *CPad::EditCodesForControls(RwInt32 *pRwKeyCode, Int32 MaxCodeLength)
     for (FunctionKeyCheck = 0; FunctionKeyCheck < PAD_NUM_FUNCTION_KEYS; FunctionKeyCheck++)
     {
         // the test written out as the ascii keys' is above, where Android's calls GetPad(0)->GetFunctionKeyJustDown:
-        // the original has no copy of that inline (sa_modern#3901)
+        // the original has no copy of that inline (#3901)
         if (NewKeyState.kFunc[FunctionKeyCheck] && !OldKeyState.kFunc[FunctionKeyCheck])
             *pRwKeyCode = rsF1 + FunctionKeyCheck;
     }
@@ -1933,14 +2046,30 @@ void CPad::Update(Int16 PadNum)
     if (NewState.CheckForInput())
         LastTimeTouched = CTimer::GetTimeInMilliseconds();
 
-    field_116++;
-    if (field_116 >= PAD_HORN_HISTORY_SIZE)
-        field_116 = 0;
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The horn history is a frame a
+    // slot, and CVehicle::ProcessSirenAndHorn switches a siren on a tap of 1 to 3 slots, so at PC's 25-30 fps a tap of
+    // up to 100 ms or so switched it, at 140 fps only one of 20 ms, and uncapped none (every tap gave the fast siren
+    // instead). Here a slot is PC's 25 fps frame, 40 ms of the game clock, held if the horn was on in any frame of it
+    if (CTimer::IsNewStep(PAD_HORN_HISTORY_SLOT_MS))
+    {
+        field_116++;
+        if (field_116 >= PAD_HORN_HISTORY_SIZE)
+            field_116 = 0;
 
-    field_111[field_116] = GetHorn();
+        field_111[field_116] = GetHorn();
+    }
+    else if (GetHorn())
+        field_111[field_116] = true;
 
-    for (Int32 C = PAD_DRUNK_BUFFER_SIZE - 1; C > 0; C--)
-        SteeringLeftRightBuffer[C] = SteeringLeftRightBuffer[C - 1];
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The steering history moves on
+    // a slot a frame, and SET_DRUNK_INPUT_DELAY's delay is a count of its slots, so the stoned driving in TRUTH2 (a
+    // delay of up to 4) lagged the steering 160 ms at 25 fps, 29 ms at 140 and 13 ms at 300. Here a slot is PC's
+    // 25 fps frame, 40 ms of the game clock, as the horn history's above, so the lag is 25 fps's at every rate
+    if (CTimer::IsNewStep(PAD_DRUNK_BUFFER_SLOT_MS))
+    {
+        for (Int32 C = PAD_DRUNK_BUFFER_SIZE - 1; C > 0; C--)
+            SteeringLeftRightBuffer[C] = SteeringLeftRightBuffer[C - 1];
+    }
 
     if (JustOutOfFrontEnd)
         JustOutOfFrontEnd--;
@@ -1970,11 +2099,18 @@ void CPad::Initialise()
 
 void CPad::UpdatePads()
 {
-    // ME (gtasa-windows-matching#16): libGTASA's bLoriderGame, bSteeringSelection and static bLastLock belong to mobile's touch-widget and
+    // ME (#3296): libGTASA's bLoriderGame, bSteeringSelection and static bLastLock belong to mobile's touch-widget and
     // pointer-lock code ahead of the pad updates (Android's text), which PC doesn't have (rvn, 2026-11-21)
     Pads[0].UpdateMouse();
     CapturePad(0);
+    // the shake on the pads' motors (win/PadDevices.cpp, #4427 pad1): PC set it and never played it
+    ProcessPadShake();
 
+    // Fix from SilentPatch (MIT, by Silent): the keyboard's new state is taken before the pads read it. PC took it
+    // after them (#else below), so AffectPadFromKeyBoard saw the keys of the frame before and every key press reached
+    // the game one frame late
+    OldKeyState = NewKeyState;
+    NewKeyState = TempKeyState;
 
     ControlsManager.ClearSimButtonPressCheckers();
     ControlsManager.AffectPadFromKeyBoard();
@@ -1983,8 +2119,39 @@ void CPad::UpdatePads()
     Pads[0].Update(0);
     Pads[1].Update(1);
 
-    OldKeyState = NewKeyState;
-    NewKeyState = TempKeyState;
+    // the prompts' button names follow the device last used: the pad's glyphs or the keys' names (#5634)
+    CPadGlyphs::UpdatePromptDevice();
+
+}
+
+// #5539: what skips a start-up screen (the Logo and GTAtitles movies, the title after the first load), read after an
+// UpdatePads. PC's movies skipped on its WinMain test, the first line here: a pad button, any pad input (a key or a
+// mouse button bound to a control included), a left click, Return, space, Alt or Tab; its title had no skip. Here
+// every start-up screen skips on that or on any other key or mouse button
+bool CPad::StartUpSkipJustDown()
+{
+    CPad *pad = GetPad(0);
+
+    if (ControlsManager.GetJoyButtonJustDown() || pad->NewState.CheckForInput() || pad->GetLeftMouseButtonJustDown() ||
+        pad->GetReturnJustDown() || pad->GetKeyJustDown(' ') || pad->GetAltJustDown() || pad->GetTabJustDown())
+        return true;
+
+    // any key: CKeyboardState is int16s only, one per key
+    const int16 *newKeys = (const int16 *)&NewKeyState;
+    const int16 *oldKeys = (const int16 *)&OldKeyState;
+    for (size_t i = 0; i < sizeof(CKeyboardState) / sizeof(int16); i++)
+    {
+        if (newKeys[i] && !oldKeys[i])
+            return true;
+    }
+
+    // any mouse button (the wheel and moves don't count)
+    const CMouseControllerState &newMouse = NewMouseControllerState;
+    const CMouseControllerState &oldMouse = OldMouseControllerState;
+    return (newMouse.m_bRightButton && !oldMouse.m_bRightButton) ||
+           (newMouse.m_bMiddleButton && !oldMouse.m_bMiddleButton) ||
+           (newMouse.m_bMsFirstXButton && !oldMouse.m_bMsFirstXButton) ||
+           (newMouse.m_bMsSecondXButton && !oldMouse.m_bMsSecondXButton);
 }
 
 void CPad::FixPadsAfterSave()

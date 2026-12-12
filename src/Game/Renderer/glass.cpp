@@ -47,7 +47,7 @@ Int32 TempBufferVerticesStoredReflection;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's glass.cpp has 38 of their 38 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: the shatter patterns' triangles as 6 floats each (CoorsWithTriangle[n * 6 + k]:
 // three x, y pairs) and their centres as 2, the render buffers' 6 indices and 3 vertices a quad half (the "- 7" and
 // "- 4" keep room for one more), alphas (64, 140) and the 500 ms fade in
@@ -85,7 +85,10 @@ void CFallingGlassPane::Update()
     const float SLOMO = 1.0f;
     const float WINDSCREENSLOMO = 0.35f;
 
-    if (CTimer::GetTimeInMilliseconds() >= TimeOfActivation)
+    // A fix of PC's own (#4427, wrapA): PC tests `GetTimeInMilliseconds() >= TimeOfActivation`, so a pane waiting to
+    // fall when the clock wrapped at 2^32 ms (49.7 days, which a save carries on) hung in the air until it came back
+    // round. Now the signed difference
+    if (CTimer::HasReached(TimeOfActivation))
     {
         if (bWindScreen)
         {
@@ -102,15 +105,23 @@ void CFallingGlassPane::Update()
             MoveSpeed.z -= GLASS_PANE_GRAVITY * CTimer::GetTimeStep();
         }
 
-        CVector vec = CrossProduct(Spin, Matrix.GetRight());
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC turns the pane's axes
+        // by Spin once a frame, so the faster the frame rate, the faster a falling pane spun: 3.3 radians a second at
+        // 25 fps, 19.5 at 140 and 44 at 300. And as the step adds a little to each axis's length every time, the more
+        // frames a fall took, the more the pane grew and skewed: a 10 m fall ended 1.1x its size at 25 fps, 1.8x at
+        // 140, 3.9x at 300 and thousands of times uncapped. Here Spin is PC's turn a 25 fps frame, a frame of 2.0 of
+        // time step, so the turn this frame is GLASS_PANE_SPIN_PER_TIME_STEP (0.5) of it a time step. At 25 fps
+        // nothing changes, and at higher rates the smaller steps grow the pane less than 25 fps's, never more
+        const CVector Turn = Spin * (GLASS_PANE_SPIN_PER_TIME_STEP * CTimer::GetTimeStep());
+        CVector vec = CrossProduct(Turn, Matrix.GetRight());
         Matrix.xx += vec.x;
         Matrix.yx += vec.y;
         Matrix.zx += vec.z;
-        vec = CrossProduct(Spin, Matrix.GetForward());
+        vec = CrossProduct(Turn, Matrix.GetForward());
         Matrix.xy += vec.x;
         Matrix.yy += vec.y;
         Matrix.zy += vec.z;
-        vec = CrossProduct(Spin, Matrix.GetUp());
+        vec = CrossProduct(Turn, Matrix.GetUp());
         Matrix.xz += vec.x;
         Matrix.yz += vec.y;
         Matrix.zz += vec.z;
@@ -125,7 +136,7 @@ void CFallingGlassPane::Update()
             if (!bWindScreen)
             {
                 // Accepted as the original's: RV, PC's own code excludes mobile's form
-                // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3489).
+                // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
                 // libGTASA's DWARF declares colGlass as a CRGBA (232; Android's CRGBA(255, 255, 255,
                 // 32)): this binary stores the four bytes here, and its CRGBA constructor is out of line (color.cpp,
                 // 7170c0); with `CRGBA colGlass(...)` cl differs (157 bytes)
@@ -303,7 +314,7 @@ void CGlass::Update()
         }
     }
 
-    // FAKEMATCH (gtasa-windows-matching#18): a guessed dead block that only holds the function in cl's emission order, as CheckGrid's does
+    // FAKEMATCH (#4216): a guessed dead block that only holds the function in cl's emission order, as CheckGrid's does
     // (the bytes are the same without it). libGTASA has no rows between the update's call (148) and the closing brace
     // (164), and its DWARF keeps no local but C. The original's copy (71b0d0) comes out in cl's second pass, after
     // FindWindowSectorList, so this used a header inline the unit's late batch holds: CPlaceable::GetPosition does
@@ -875,8 +886,10 @@ void CGlass::BreakGlassPhysically(CVector Coors, float Radius)
     CColSphere Sphere;
     CVector RelCoors;
 
-    if (CTimer::GetTimeInMilliseconds() < LastTimeGlassBroken + GLASS_BREAK_PHYSICALLY_INTERVAL &&
-        CTimer::GetTimeInMilliseconds() >= LastTimeGlassBroken)
+    // PC: `GetTimeInMilliseconds() < LastTimeGlassBroken + GLASS_BREAK_PHYSICALLY_INTERVAL && GetTimeInMilliseconds()
+    // >= LastTimeGlassBroken`, the same as the unsigned time since it below the clock's wrap at 2^32 ms, and right
+    // across it (#4427, wrapA)
+    if (CTimer::GetTimeInMilliseconds() - LastTimeGlassBroken < GLASS_BREAK_PHYSICALLY_INTERVAL)
     {
         return;
     }

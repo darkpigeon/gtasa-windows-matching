@@ -19,7 +19,7 @@
 #include "../Weapons/WeaponInfo.h"
 
 #include <rphanim.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (8556e0-855780, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (8556e0-855780, #383)
 #include "../Vehicles/handlingMgr.h"
 #include "../Core/Renderer.h"
 
@@ -43,7 +43,7 @@ struct AtomicVisibilityPlugin
 
 struct FrameVisibilityPlugin
 {
-    s_native m_hierarchyId;  // a CClumpModelInfo * (sa_modern#4421)
+    s_native m_hierarchyId;  // a CClumpModelInfo * (#4421)
 };
 
 struct ClumpVisibilityPlugin
@@ -88,7 +88,7 @@ static float gAngleWithHorizontal;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's VisibilityPlugins.cpp has 33 of their 33 values as literals too, and
-// no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// no name is known for them, so they stay numbers (#4452).
 
 inline void CVisibilityPlugins::RenderVehicleCB_ControlRenderMultiPassLOD(RpAtomic *pAtomic,
                                                                           float vehicleDistanceFromCamera)
@@ -202,16 +202,74 @@ void CVisibilityPlugins::Shutdown()
     ms_weaponPedsForPC.Shutdown();
 }
 
+// Fix from SilentPatch (MIT, by Silent): weapons are visible through a vehicle window, and holding a weapon no longer
+// lights other objects wrongly. The original draws every ped's weapon here, after the whole scene: a vehicle's windows,
+// drawn with the vehicle (RenderOneNonRoad's RenderAlphaAtomics), had written their depth by then, so a weapon behind
+// one was hidden. It also called each ped's SetupLighting without its RemoveLighting, so the last ped's lights stayed
+// on for whatever was drawn next. Now CPed::Render draws the weapon with the ped, under the ped's own lighting, and
+// this pass draws only the muzzle flashes, each ped's lighting set up and removed around its flash.
+static void RenderOneWeapon(CPed *pPed, RwFrame *pWeaponFrame, bool bWeapon, bool bMuzzleFlash, bool bLHand)
+{
+    RwFrameUpdateObjects(pWeaponFrame);
+
+    if (bWeapon)
+    {
+        // the flash atomic is only drawn by the flash pass
+        pPed->ResetGunFlashAlpha();
+        RpClumpRender(pPed->m_pWeaponClump);
+    }
+
+    if (bMuzzleFlash && pPed->m_pWeaponFlashFrame)
+    {
+        pPed->SetGunFlashAlpha(bLHand);
+
+        RpAtomic *pFlashAtomic = (RpAtomic *)GetFirstObject(pPed->m_pWeaponFlashFrame);
+        if (pFlashAtomic && (RpAtomicGetFlags(pFlashAtomic) & rpATOMICRENDER))
+            RpAtomicRender(pFlashAtomic);
+    }
+}
+
+void CVisibilityPlugins::RenderWeaponForPed(CPed *pPed, bool bWeapon, bool bMuzzleFlash)
+{
+    if (!pPed->m_pWeaponClump)
+        return;
+
+    int32 boneTag = pPed->GetWeapon()->GetWeaponType() == WEAPONTYPE_PARACHUTE ? BONETAG_SPINE1 : BONETAG_R_HAND;
+    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPed->m_pRwObject);
+    RwFrame *pWeaponFrame = RpClumpGetFrame(pPed->m_pWeaponClump);
+    RwMatrix *pWeaponMatrix = RwFrameGetMatrix(pWeaponFrame);
+
+    *pWeaponMatrix = RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, boneTag)];
+
+    if (pPed->GetWeapon()->GetWeaponType() == WEAPONTYPE_PARACHUTE)
+    {
+        RwV3d parachuteOffset = {0.1f, -0.15f, 0.0f};
+        RwMatrixTranslate(pWeaponMatrix, &parachuteOffset, rwCOMBINEPRECONCAT);
+        RwMatrixRotate(pWeaponMatrix, &CPedIK::YaxisIK, 90.0f, rwCOMBINEPRECONCAT);
+    }
+
+    RenderOneWeapon(pPed, pWeaponFrame, bWeapon, bMuzzleFlash, false);
+
+    if (CWeaponInfo::GetWeaponInfo(pPed->GetWeapon()->GetWeaponType(), pPed->GetWeaponSkill())
+            ->IsWeaponFlagSet(WEAPONINFO_TWIN_PISTOL))
+    {
+        *pWeaponMatrix = RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, BONETAG_L_HAND)];
+
+        RwV3d axis = {1.0f, 0.0f, 0.0f};
+        RwMatrixRotate(pWeaponMatrix, &axis, 180.0f, rwCOMBINEPRECONCAT);
+
+        RwV3d trans = {0.04f, -0.05f, 0.0f};
+        RwMatrixTranslate(pWeaponMatrix, &trans, rwCOMBINEPRECONCAT);
+
+        RenderOneWeapon(pPed, pWeaponFrame, bWeapon, bMuzzleFlash, true);
+    }
+
+    if (bMuzzleFlash)
+        pPed->ResetGunFlashAlpha();
+}
+
 void CVisibilityPlugins::RenderWeaponPedsForPC()
 {
-    CLink<CPed *> *pLink = ms_weaponPedsForPC.GetLast()->GetPrevious();
-    int32 boneTag;
-    CPed *pPed;
-    RwMatrix *pNodeMatrix;
-    RwFrame *pWeaponFrame;
-    RwMatrix *pWeaponMatrix;
-    RpHAnimHierarchy *pHierarchy;
-
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
@@ -220,74 +278,16 @@ void CVisibilityPlugins::RenderWeaponPedsForPC()
 
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)20);
 
-    // Each path steps on its own, where Android's for has one step for both: the original has two steps (one reloads
-    // pLink, one uses esi), and cl never copies a block that doesn't end the function (one step stays one block in
-    // the blocks log), so the source had a step on each path. libGTASA's rows give the first an early-out arm: its
-    // test at 566 has the `||` at :13 and m_pWeaponClump at :23 (`!pPed || !pPed->m_pWeaponClump`, where Android's
-    // `pPed && pPed->m_pWeaponClump` gives :12 and :21), the step is inlined at 568 inside the loop body's block, the
-    // rest of the body (SetupLighting 572:9, ResetGunFlashAlpha 622:9) is at the loop body's depth, and pWeaponFrame and
-    // pWeaponMatrix (583, 584) are in the block that starts at 563's pLink->item, not in an if's. An r15c splice of this
-    // form gives libGTASA's code and those columns; LLVM merges the two steps into one, and where libGTASA keeps the
-    // arm's (568) the splice keeps the second's line, as it does for the old if/else form: the rows can't place the
-    // second step
-    while (pLink != ms_weaponPedsForPC.GetFirst())
+    for (CLink<CPed *> *pLink = ms_weaponPedsForPC.GetLast()->GetPrevious(); pLink != ms_weaponPedsForPC.GetFirst();
+         pLink = pLink->GetPrevious())
     {
-        pPed = pLink->item;
-
+        CPed *pPed = pLink->item;
         if (!pPed || !pPed->m_pWeaponClump)
-        {
-            pLink = pLink->GetPrevious();
             continue;
-        }
 
-        pPed->SetupLighting();
-        if (pPed->GetWeapon()->GetWeaponType() == WEAPONTYPE_PARACHUTE)
-            boneTag = BONETAG_SPINE1;
-        else
-            boneTag = BONETAG_R_HAND;
-
-        pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPed->m_pRwObject);
-        pNodeMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, boneTag)];
-
-        // PC's: the bone can't be 0 here, as it's BONETAG_SPINE1 or BONETAG_R_HAND
-        if (boneTag == 0)
-            pNodeMatrix = pPed->m_pRwObject ? RwFrameGetMatrix(RpClumpGetFrame((RpClump *)pPed->m_pRwObject)) : NULL;
-
-        RwFrame *pWeaponFrame = RpClumpGetFrame(pPed->m_pWeaponClump);
-        RwMatrix *pWeaponMatrix = RwFrameGetMatrix(pWeaponFrame);
-
-        *pWeaponMatrix = *pNodeMatrix;
-
-        if (pPed->GetWeapon()->GetWeaponType() == WEAPONTYPE_PARACHUTE)
-        {
-            static RwV3d parachuteOffset = {0.1f, -0.15f, 0.0f};
-            RwMatrixTranslate(pWeaponMatrix, &parachuteOffset, rwCOMBINEPRECONCAT);
-            RwMatrixRotate(pWeaponMatrix, &CPedIK::YaxisIK, 90.0f, rwCOMBINEPRECONCAT);
-        }
-
-        pPed->SetGunFlashAlpha(false);
-        RwFrameUpdateObjects(pWeaponFrame);
-        RpClumpRender(pPed->m_pWeaponClump);
-
-        if (CWeaponInfo::GetWeaponInfo(pPed->GetWeapon()->GetWeaponType(), pPed->GetWeaponSkill())
-                ->IsWeaponFlagSet(WEAPONINFO_TWIN_PISTOL))
-        {
-            *pWeaponMatrix =
-                RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, BONETAG_L_HAND)];
-
-            static RwV3d axis = {1.0f, 0.0f, 0.0f};
-            RwMatrixRotate(pWeaponMatrix, &axis, 180.0f, rwCOMBINEPRECONCAT);
-
-            static RwV3d trans = {0.04f, -0.05f, 0.0f};
-            RwMatrixTranslate(pWeaponMatrix, &trans, rwCOMBINEPRECONCAT);
-
-            pPed->SetGunFlashAlpha(true);
-            RwFrameUpdateObjects(pWeaponFrame);
-            RpClumpRender(pPed->m_pWeaponClump);
-        }
-
-        pPed->ResetGunFlashAlpha();
-        pLink = pLink->GetPrevious();
+        bool bResetLighting = pPed->SetupLighting();
+        RenderWeaponForPed(pPed, false, true);
+        pPed->RemoveLighting(bResetLighting);
     }
 }
 
@@ -304,7 +304,7 @@ int32 CVisibilityPlugins::GetModelInfoIndex(RpAtomic *pAtomic)
 CBaseModelInfo *CVisibilityPlugins::GetModelInfo(RpAtomic *pAtomic)
 {
     // Accepted as the original's: RV, PC's own code excludes mobile's form
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3324).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3324).
     // libGTASA's DWARF declares index int32 (line 651); the original reads the word and compares it as 16 bits
     // (`cmp ax, 0xffff`), sign-extending only for the array index, and an int32 is 13 bytes off (cl extends at the
     // load)
@@ -1226,7 +1226,7 @@ float CVisibilityPlugins::GetDistanceSquaredFromCamera(RwFrame *pFrame)
 {
     RwMatrix *pMatrix = RwFrameGetLTM(pFrame);
     RwV3d *pAtomPosn = RwMatrixGetPos(pMatrix);
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
     // dx, dy and dz aren't in libGTASA's DWARF, which has `RwV3d result` (Android's RwV3dSub into
     // it and RwV3dDotProduct(&result, &result)); that form is 6 bytes off with cl, here and where this is inlined
     float dx = pAtomPosn->x - ms_pCameraPosn->x;
@@ -1238,7 +1238,7 @@ float CVisibilityPlugins::GetDistanceSquaredFromCamera(RwFrame *pFrame)
 
 float CVisibilityPlugins::GetDistanceSquaredFromCamera(RwV3d *pVec)
 {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
     // as above, libGTASA's DWARF has `RwV3d result`, not dx/dy/dz (Android's form is 6 bytes off)
     float dx = pVec->x - ms_pCameraPosn->x;
     float dy = pVec->y - ms_pCameraPosn->y;

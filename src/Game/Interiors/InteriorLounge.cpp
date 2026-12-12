@@ -1,11 +1,11 @@
 #include "Interior.h"
 #include "FurnitureManager.h"
 #include "../Core/General.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84f5c0-84f660, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84f5c0-84f660, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: directions 0 to 3 (`(dir + 2) & 3` the
+// The numbers left bare in this file (#4452) are Android's literals too: directions 0 to 3 (`(dir + 2) & 3` the
 // opposite one), percentage rolls out of GetRandomNumberInRange(0, 100), the layout in tiles from the door and the
 // walls, and the furniture's offsets in metres
 

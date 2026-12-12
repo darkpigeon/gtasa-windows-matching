@@ -4,7 +4,7 @@
 // watercannon.h after Camera.h, by the original's layout: its copies lead watercannon.obj's run, ahead of
 // CWaterCannon::Init (728b40): CAEWaterCannonAudioEntity() 728a90, ~CAEWaterCannonAudioEntity() 728ab0, CWaterCannon()
 // 728b10 and ~CWaterCannon() 728b30. Ahead of Camera.h, CAEWaterCannonAudioEntity() waits on CVector()'s .pch body and
-// cl writes it and CWaterCannon(), which calls it, after CWaterCannons::UpdateOne (sa_modern#3750)
+// cl writes it and CWaterCannon(), which calls it, after CWaterCannons::UpdateOne (#3750)
 #include "watercannon.h"
 #include "../Core/Fire.h"
 #include "../Core/General.h"
@@ -33,7 +33,7 @@ static RwIm3DVertex WaterCannonVertices[NUM_WATERCANNON_QUADS * 4];
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's watercannon.cpp has 40 of their 40 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 void CWaterCannon::Init()
 {
@@ -66,7 +66,17 @@ void CWaterCannon::Update_OncePerFrame(Int16 StreamNumber)
 {
     Int16 i, Point;
 
-    if (CTimer::GetTimeInMilliseconds() > LastTimeElementStored + WATERCANNON_POINT_INTERVAL)
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). Once WATERCANNON_POINT_INTERVAL
+    // has passed (nothing sets LastTimeElementStored again), PC moves the ring of drops on a slot every frame, so the
+    // jet is 32 frames of drops long: a fire truck's reached 33 m at 25 fps, 16 m at 60, 8 at 140, 5 at 300 and 3
+    // uncapped, and from 60 fps it no longer reached a ped 8 m away. Here a slot is PC's 25 fps frame, 40 ms of the
+    // game clock, the newest input written over the slot until the next one
+    // (#4427, wrapA) PC: `GetTimeInMilliseconds() > LastTimeElementStored + WATERCANNON_POINT_INTERVAL`. Only Init sets
+    // that time, so a water cannon in use when the clock wrapped at 2^32 ms (49.7 days, which a save carries on) never
+    // moved its drops on again and its jet broke. The time since (only ever the clock's time) is the unsigned
+    // difference, the same below the wrap
+    if (CTimer::GetTimeInMilliseconds() - LastTimeElementStored > WATERCANNON_POINT_INTERVAL &&
+        CTimer::IsNewStep(WATERCANNON_DROP_INTERVAL_MS))
     {
         PointClosestToOrigin = (PointClosestToOrigin + 1) % NUM_WATERCANNON_POINTS;
         aPointsUsed[PointClosestToOrigin] = false;
@@ -253,7 +263,7 @@ static TweakFloat WATER_CANNON_SPEED_FRACTION = 0.1f;
 static TweakFloat WATER_CANNON_PUSH_FRACTION = 0.1f;
 
 // The hit block declares Android's vWaterSpeed and vWaterPos references (the DWARF's, 373/374, no location) and passes
-// them to the event, which keeps the squared distance's x term the original's: they replace sa_modern#2518's unused local (tagm,
+// them to the event, which keeps the squared distance's x term the original's: they replace #2518's unused local (tagm,
 // 2026-11-16). The pushes are written as libGTASA's columns order them (385/390: outer `*` 48, inner `*` 77, `.x` 92,
 // `-` 94; 387: `fPush` 11, `*` 17), each line spelled alike (390 is 385 less `float `, column for column). Reading
 // vWaterSpeed in the pushes or their tests doesn't match (332 and 405 bytes); the columns don't choose that spelling,

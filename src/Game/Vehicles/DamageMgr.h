@@ -43,7 +43,7 @@ enum
 };
 
 // aeroplane component status: the DWARF's anonymous enum (DamageMgr.h:82), as Android's text has it. Its 4 symbols are
-// part of AnimManagerData.h's count payment (sa_modern#4475): with them Camera's 51a740 and PedGroup's 5f8180 keep their bytes
+// part of AnimManagerData.h's count payment (#4475): with them Camera's 51a740 and PedGroup's 5f8180 keep their bytes
 enum
 {
     DT_PLANE_INTACT,

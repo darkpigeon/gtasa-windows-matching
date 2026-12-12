@@ -21,7 +21,7 @@ void NotifyTriggerFail(UInt32 id)
 {
 }
 
-// The SecuROM debug display (gtasa-windows-matching#32): the 32 triggers' and traps' counters, drawn 16 a column at 12-pixel lines from
+// The SecuROM debug display (#4452): the 32 triggers' and traps' counters, drawn 16 a column at 12-pixel lines from
 // y 140, each shown while it counts down from 1000, one a frame; the positions, colour and scale are Android's
 // literals too
 UInt32 triggerDisplay[32];

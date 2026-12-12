@@ -12,7 +12,7 @@
 #include "../Vehicles/Vehicle.h"
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are each cop type's tuning, written as literals by Android's CopPed.cpp
+// The numbers left bare in this file (#4452) are each cop type's tuning, written as literals by Android's CopPed.cpp
 // too: 1000 rounds of each weapon, the shoot rate, accuracy and armour, the respect radius and count, the line of
 // sight check every 32 frames (staggered by RandomSeed), and the arrested criminal's 5 minutes (300000 ms) at a
 // smaller removal range

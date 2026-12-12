@@ -13,7 +13,7 @@
 #include "../Peds/PedIntelligence.h"
 #include "../Peds/PlayerPed.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the spread table's -0.05f in steps of 0.005f, and
+// The numbers left bare in this file (#4452), Android's literals too: the spread table's -0.05f in steps of 0.005f, and
 // a flamethrower shot's fires (cars within 4 m every fourth frame, the world within 0.1 m)
 
 static CShotInfo gaShotInfo[MAX_SHOTS];
@@ -32,7 +32,7 @@ void CShotInfo::Initialise()
         gaShotInfo[i].m_vecShotVelocity = CVector(0.0f, 0.0f, 0.0f);
         gaShotInfo[i].m_fShotRadius = 1.0f;
         gaShotInfo[i].m_pEntShotOwner = NULL;
-        gaShotInfo[i].m_fTimeExpires = 0.0f;
+        gaShotInfo[i].m_fTimeExpires = 0;
     }
 
     float fRandValue = -0.05f;
@@ -54,7 +54,10 @@ bool CShotInfo::AddShot(CEntity *pEntShotOwner, eWeaponType eShotType, CVector v
     int32 nRandTableIndex;
     CWeaponInfo *pWeaponInfo = CWeaponInfo::GetWeaponInfo(eShotType, WEAPONSKILL_STD);
 
-    while (gaShotInfo[i].m_bShotActive && i < MAX_SHOTS)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as CBulletInfo::AddBullet's: clang 22 and 23
+    // (-O2, -O3) take the read past a full table as proof that a slot is always free, drop the bound and the return
+    // below, and write the new shot over whatever follows gaShotInfo. The bound first
+    while (i < MAX_SHOTS && gaShotInfo[i].m_bShotActive)
     {
         i++;
     }
@@ -92,7 +95,15 @@ bool CShotInfo::AddShot(CEntity *pEntShotOwner, eWeaponType eShotType, CVector v
         gaShotInfo[i].m_vecShotVelocity *= pWeaponInfo->GetWeaponSpeed();
 
     gaShotInfo[i].m_pEntShotOwner = pEntShotOwner;
-    gaShotInfo[i].m_fTimeExpires = (int32)(pWeaponInfo->GetWeaponLifeSpan() + CTimer::GetTimeInMilliseconds());
+    // A fix of PC's own (#4427, wrapA). PC keeps the end as a float, `(int32)(life span + clock)`, and Update ends the
+    // shot once it's below the clock. From 2^31 ms of game clock (24.9 days, which a save carries on) that int32 is
+    // negative (PC's __ftol2 keeps the low 32 bits; x86's own conversion gives 0x80000000), so every flamethrower,
+    // spray can and extinguisher shot ended on its first update and reached nothing past the muzzle, until the clock
+    // wrapped at 2^32. The end is now the clock's own time, compared as the signed difference (right across the wrap
+    // too). It's PC's float's own value, rounded as PC's float rounds it, and Update rounds the clock as PC's float
+    // compare did, so below 2^31 ms every shot ends on PC's frame
+    gaShotInfo[i].m_fTimeExpires =
+        CTimer::FloatTimeToClock(pWeaponInfo->GetWeaponLifeSpan() + CTimer::GetTimeInMilliseconds());
 
     return true;
 }
@@ -117,7 +128,8 @@ void CShotInfo::Update()
         pWeaponInfo = CWeaponInfo::GetWeaponInfo(pShotInfo->m_eShotType, WEAPONSKILL_STD);
         int32 nFlags = pWeaponInfo->GetWeaponFlags();
 
-        if (pShotInfo->m_fTimeExpires < CTimer::GetTimeInMilliseconds())
+        // PC: `m_fTimeExpires < GetTimeInMilliseconds()`, both as floats (AddShot, #4427)
+        if (CTimer::GetTimeDifference(CTimer::GetTimeInMillisecondsAsFloat(), pShotInfo->m_fTimeExpires) > 0)
             pShotInfo->m_bShotActive = false;
 
         if (nFlags & WEAPONINFO_SLOWSDOWN)
@@ -194,8 +206,20 @@ void CShotInfo::Update()
         }
         else if (pShotInfo->m_eShotType == WEAPONTYPE_EXTINGUISHER)
         {
+            // A fix of our own frame-rate fix (#4956, GTA_FIXES: the wiki's Fixes page). A shot puts out water once, on
+            // the first frame it reaches a fire, and ExtinguishPointWithWater takes its strength times that frame's
+            // time step. PC makes a shot every frame, so the water a second was the same at every rate (2 of a fire's
+            // strength). Since #5000 the extinguisher makes a shot only every AREA_WEAPON_SHOT_INTERVAL_MS, 25 a
+            // second, but each still put out one frame's water: 50 / fps of strength a second, which above 500 fps is
+            // less than a fire grows back (FIRE_STRENGTH_GROWTH, 0.1 a second), so Burning Desire's fires never went
+            // out. A shot now puts out the water of the whole interval it stands for (a frame's, if the frame is
+            // longer), 2 a second at every rate again
+            float fWater = 2.0f;
+            const float fShotSteps = AREA_WEAPON_SHOT_INTERVAL_MS / TIMER_MS_PER_STEP;
+            if (CTimer::GetTimeStep() < fShotSteps)
+                fWater *= fShotSteps / CTimer::GetTimeStep();
             if (!pShotInfo->m_bSprayPaintDone &&
-                gFireManager.ExtinguishPointWithWater(pShotInfo->m_vecShotPosition, pShotInfo->m_fShotRadius, 2.0f))
+                gFireManager.ExtinguishPointWithWater(pShotInfo->m_vecShotPosition, pShotInfo->m_fShotRadius, fWater))
                 pShotInfo->m_bSprayPaintDone = true;
         }
         else

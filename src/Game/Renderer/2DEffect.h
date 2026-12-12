@@ -173,7 +173,7 @@ struct CInteriorAttr
     int8 m_rWindowEnd;
     int8 m_tWindowStart;
     int8 m_tWindowEnd;
-    // gtasa-windows-matching#32: the interior's three no-go areas, as Android's 2DEffect.h and the IDE reader have them
+    // #4452: the interior's three no-go areas, as Android's 2DEffect.h and the IDE reader have them
     int8 m_noGoLeft[3];
     int8 m_noGoBottom[3];
     int8 m_noGoWidth[3];
@@ -207,7 +207,7 @@ struct CRoadsignAttrFlags
     uint16 nNumLines : 2;
     uint16 nNumLetters : 2;
     uint16 nPaletteID : 2;
-    uint16 : 10;  // gtasa-windows-matching#32: the 16 bits' unused rest
+    uint16 : 10;  // #4452: the 16 bits' unused rest
 };
 
 struct CRoadsignAttr
@@ -294,7 +294,7 @@ public:
     int m_userTypes[MAX_NUM_USER_TYPES];
     int m_userTypesByPedType[MAX_NUM_USER_TYPES];
     bool m_bUseList;  // 0x20
-    CEffectUserList();  // defined in 2dEffect.cpp, ahead of CScripted2dEffects::Init: FAKEMATCH (gtasa-windows-matching#28)
+    CEffectUserList();  // defined in 2dEffect.cpp, ahead of CScripted2dEffects::Init: FAKEMATCH (#4399)
     ~CEffectUserList() {}
     void Flush();
     // libGTASA's DWARF declares this (2DEffect.h:571); no libGTASA unit defines it
@@ -473,7 +473,7 @@ inline uint32 RpGeometryGetNum2dEffects(RpGeometry *pGeom)
 
 inline C2dEffect *RpGeometryGet2dEffect(RpGeometry *pGeom, uint32 index)
 {
-    // gtasa-windows-matching#32: the effects follow the plugin data's 4-byte count (RpGeometryGet2dEffectCount's word)
+    // #4452: the effects follow the plugin data's 4-byte count (RpGeometryGet2dEffectCount's word)
     C2dEffect *pEffects = (C2dEffect *)(*RWPLUGINOFFSET(uint8 *, pGeom, g2dEffectPluginOffset) + 4);
     return &pEffects[index];
 }

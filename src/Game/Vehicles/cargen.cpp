@@ -38,7 +38,7 @@
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the ground probe from 1000 up to 1000 down
+// The numbers left bare in this file (#4452) are Android's literals too: the ground probe from 1000 up to 1000 down
 // when no z is given, the hot dog vendor's place 3 units to the van's side and 0.6 up, looking the attach direction 3,
 // the alarm and lock rolls out of GetRandomNumberInRange(0, 100) and the rotation's degrees (`PI / 180.0f`)
 
@@ -216,6 +216,14 @@ void CCarGenerator::DoInternalProcessing()
     if (CarModelToUse == MODEL_HOTDOG && VisibleModel == MODEL_HOTDOG && !CStreaming::HasModelLoaded(MODEL_BMOCHIL))
         return;
 
+    // A fix of PC's own (#4427, fixB): PC made the vehicle below with no free slot test. With all 110 of the vehicle
+    // pool's slots in use, CPool::New gives NULL, and the generator used the vehicle it didn't get: a crash, on PC as on
+    // the ports (soakC reached it with the pool full of left and mission vehicles). The generator now waits as it does
+    // for its model above, its count and next time left as they are, so it makes its car on a later pass once a slot
+    // is free: a mission's generator still makes the cars it was switched on for
+    if (CPools::GetVehiclePool().GetNoOfFreeSpaces() == 0)
+        return;
+
     if (CModelInfo::IsBoatModel(CarModelToUse) || CarModelToUse == MODEL_SKIMMER || CarModelToUse == MODEL_SEASPAR || CarModelToUse == MODEL_LEVIATHN)
     {
         switch (((CVehicleModelInfo *)CModelInfo::GetModelInfo(CarModelToUse))->GetVehicleClass())
@@ -313,6 +321,11 @@ void CCarGenerator::DoInternalProcessing()
     ZOffset = pNewVehicle->GetDistanceFromCentreOfMassToBaseOfModel();
 
     pNewVehicle->SetPosition(GetX(), GetY(), NewZ + ZOffset);
+    // Fix from SilentPatch (MIT, by Silent): a generator in an interior (the interiors are built above the map, from
+    // WORLD_INTERIOR_MIN_Z up) makes its vehicle in area 0, the outside world's, so it's never drawn where it stands
+    // (the two cars in Madd Dogg's mansion). As SilentPatch has it, such a vehicle is put in every area
+    if (pNewVehicle->GetPosition().z >= WORLD_INTERIOR_MIN_Z)
+        pNewVehicle->SetAreaCode(AREA_CODE_ALL);
     pNewVehicle->SetOrientation(0.0f, 0.0f, GetRot());
     pNewVehicle->SetStatus(STATUS_ABANDONED);
     pNewVehicle->m_eDoorLockState = CARLOCK_UNLOCKED;
@@ -397,7 +410,11 @@ void CCarGenerator::DoInternalProcessing()
 
     LatestCarID = CPools::GetVehiclePool().GetIndex(pNewVehicle);
 
-    if (GenerateCount < -1)
+    // Fix from SilentPatch (MIT, by Silent; the fix contributed to it by spaceeinstein): GenerateCount is unsigned, so
+    // PC's `GenerateCount < -1` compares 0..65535 with -1 and never holds, and a generator told to make a fixed number
+    // of cars (SWITCH_CAR_GENERATOR with a count of 1 to 100) never counts down and makes them forever. The intent is
+    // to count down every generator but the endless one
+    if (GenerateCount != CARGEN_GENERATE_FOREVER)
         GenerateCount--;
 
     NextGen = CalcNextGen();
@@ -409,7 +426,13 @@ void CCarGenerator::Process()
 
     if (LatestCarID == -1)
     {
-        if (CTheCarGenerators::GenerateEvenIfPlayerIsCloseCounter > 0 || CTimer::GetTimeInMilliseconds() >= NextGen)
+        // A fix of PC's own (#4427, wrapA): PC tests only `GetTimeInMilliseconds() >= NextGen`. The clock is saved, wraps
+        // to 0 after 2^32 ms (49.7 days) and starts again from 1 when a save's is over 4140000000 (savegame_overlay.cpp),
+        // and NextGen (saved too) is always a moment ahead, so after either no waiting generator made a car for 49.7
+        // days: no parked cars, safehouse cars included. The clock's signed difference from NextGen is taken too, so a
+        // NextGen from before the wrap or the load counts as passed; PC's own test still holds for one far behind
+        if (CTheCarGenerators::GenerateEvenIfPlayerIsCloseCounter > 0 || CTimer::GetTimeInMilliseconds() >= NextGen ||
+            CTimer::HasReached(NextGen))
         {
             if (GenerateCount > 0)
             {
@@ -622,6 +645,12 @@ void CTheCarGenerators::Process()
     }
 }
 
+// -1 when the model isn't a car generator's or all 500 are taken. A fix of PC's own out-of-bounds write (#4427, the
+// wiki's Fixes page): CFileLoader::LoadCarGenerator tests for it, but the script commands hand the -1 to the script,
+// and PC, as Android, then took it as a generator's index in SWITCH_CAR_GENERATOR and
+// SET_HAS_BEEN_OWNED_FOR_CAR_GENERATOR: GetCarGenerator's UInt16 made it 65535, 2 MB past the array and outside
+// PC's exe image. Those commands skip a -1 now (the game's IPLs and scripts used at most 372 at once in our runs,
+// and its scripts' models are all valid)
 Int32 CTheCarGenerators::CreateCarGenerator(const float x, const float y, const float z, const float rot,
                                             const int VisMod, const Int16 car_rmap1, const Int16 car_rmap2,
                                             const Bool8 high_priority, const UInt8 chance_of_alarm,

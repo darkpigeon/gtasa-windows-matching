@@ -23,7 +23,8 @@ private:
     CVector m_vecShotVelocity;
     float m_fShotRadius;
     CEntity *m_pEntShotOwner;
-    float m_fTimeExpires;
+    // the clock's time the shot ends (#4427, wrapA): a float in PC, see AddShot
+    UInt32 m_fTimeExpires;
     bool m_bShotActive;
     bool m_bSprayPaintDone;
     static float ms_afRandTable[NUM_SHOT_RAND_VALUES];

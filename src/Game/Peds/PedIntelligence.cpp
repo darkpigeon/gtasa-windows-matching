@@ -3,7 +3,7 @@
 // (Ped.h's, 5fe9c0), EventHandler.h's (5fe9e0/f0), Task.h's GetParent (TaskBasic.h's, 5fea00), TaskSecondary.h's
 // GetControlType (5fea10) and TaskGoTo.h's GetMoveState (5fea20), and only then PedIntelligence.h's bodies (5fea30 on).
 // TaskGoTo.h comes right after TaskSecondary.h since CPedStuckChecker's constructor (5ff980) is defined in this file
-// (sa_modern#4335): with the constructor still in PedIntelligence.h, the line couldn't move up without moving the later copies.
+// (#4335): with the constructor still in PedIntelligence.h, the line couldn't move up without moving the later copies.
 #include "../Task/TaskTimer.h"
 #include "../Renderer/2DEffect.h"
 #include "Ped.h"
@@ -70,13 +70,13 @@
 // of their first touch, which is the same order by these definitions or by PedIntelligence.h's inlines
 // (GetDecisionMakerTypes m_pPedDecisionTypes, then the constructor m_bIsActive, ScriptReferenceIndex and m_types).
 // Android defines the two with no initialiser: class K, a zero initialiser the original's .bss layout requires
-// (maintainer, 2026-11-20 on gtasa-windows-matching#16)
+// (maintainer, 2026-11-20 on #3296)
 float CPedAcquaintanceScanner::ms_fThresholdDotProduct = 0.0f;
 uint32 CEventScanner::m_sDeadPedWalkingTimer = 0;
 CDecisionMakerTypes *CDecisionMakerTypes::m_pPedDecisionTypes;
 
 // Android's strcasecmp calls, by the CRT's own name: General.h's strcasecmp is the old name, which only the
-// original's files before AnimManager.cpp, its first direct reference, call (sa_modern#3752)
+// original's files before AnimManager.cpp, its first direct reference, call (#3752)
 
 // The file's .rdata (86c8a8-86c948), after the headers' constants: the scanners' constants in the exe's order, which is
 // libGTASA's (its .rodata and DIE order) and Android's PedIntelligence.cpp:57-76 and 1014-1019. The original defined
@@ -130,7 +130,7 @@ float STEALTH_KILL_RANGE = 2.5f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PedIntelligence.cpp has 54 of their 55 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 // Named since: the sector conversions (World.h's WORLD_TO_SECTOR), the speeds per second and the stuck test's one
 // second (Timer.h's TIMER_STEPS_PER_SECOND), the stuck test's no-ground heights and the near entities' arrays
 // (PedIntelligence.h).
@@ -148,7 +148,7 @@ CPedStuckChecker::CPedStuckChecker()
 // The `!(... < ...)` is the original's test, a `<` on the line's hit plus one against the ped's height.
 bool CPedStuckChecker::TestPedStuck(CPed *pPed, CEventGroup *pEventGroup)
 {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#1067).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1067).
     // at function scope, so the store in the stand-for-jump branch stays, as the scope goes on past
     // the calls after it. libGTASA's DWARF declares pEntity in the else block (line 100, after vecCheckDelta);
     // `CEntity *pEntity = NULL;` there is 6 masked instructions off (fscope, 2026-11-16)
@@ -229,7 +229,7 @@ bool CPedStuckChecker::TestPedStuck(CPed *pPed, CEventGroup *pEventGroup)
             }
             else
             {
-                // The original stores the player data in pEntity here, and nothing reads it (was FAKEMATCH sa_modern#1067).
+                // The original stores the player data in pEntity here, and nothing reads it (was FAKEMATCH #1067).
                 // cl 13 keeps a dead store to a local whose address escapes only when a call can follow it in the
                 // local's scope (GetEventOfType below, as pEntity is at function scope), and an escaped local's slot
                 // is shared with nothing in its scope, so a store into pEntity's slot that survives is pEntity's own
@@ -1147,15 +1147,22 @@ void CPedAcquaintanceScanner::FindClosestAcquaintance(CPed &ped, const int iAcqu
                             bHasEventResponseTask = true;
                         else
                         {
-                            // original bug: only four of the five entries are filled and five are passed, so
-                            // HasResponse also reads the uninitialised fifth one.
-                            int acquaintanceEvents[MAX_NUM_ACQUAINTANCE_TYPES];
+                            // A fix of PC's own (#4427, fixA): PC's array had room for MAX_NUM_ACQUAINTANCE_TYPES (5)
+                            // and passed all five, but only these four are filled (like isn't asked). When none of
+                            // the four had a response, HasResponse read the fifth from the stack as an event type and
+                            // indexed m_eventIndices with it. With the game's own decision files that never happens
+                            // (an empty choice, -1, counts as a response: CDecision::HasResponse), but it did for a
+                            // decision maker with no response to any of the four (a changed .ped file). The four
+                            // filled are passed now, PC's answer wherever the fifth wasn't read
+                            const int numAcquaintanceEvents = 4;
+                            int acquaintanceEvents[numAcquaintanceEvents];
                             acquaintanceEvents[0] = CEventTypes::EVENT_ACQUAINTANCE_PED_HATE;
                             acquaintanceEvents[1] = CEventTypes::EVENT_ACQUAINTANCE_PED_DISLIKE;
                             acquaintanceEvents[2] = CEventTypes::EVENT_ACQUAINTANCE_PED_RESPECT;
                             acquaintanceEvents[3] = CEventTypes::EVENT_ACQUAINTANCE_PED_IGNORE;
                             if ((CGameLogic::LaRiotsActiveHere() && CanJoinLARiot(ped, *pOtherPed)) ||
-                                CDecisionMakerTypes::GetDecisionMakerTypes()->HasResponse(ped, acquaintanceEvents, MAX_NUM_ACQUAINTANCE_TYPES))
+                                CDecisionMakerTypes::GetDecisionMakerTypes()->HasResponse(ped, acquaintanceEvents,
+                                                                                          numAcquaintanceEvents))
                                 bHasEventResponseTask = true;
                         }
 
@@ -1238,7 +1245,7 @@ int CPedAcquaintanceScanner::ScanAcquaintanceTypes(const CPed &ped, const int iA
 }
 
 // (asm3, 2026-11-15) Matches with the BadlyLit arm in two do-while(0) loops (the estimator's x10 each: 0.021 -> 2.1),
-// tagged FAKEMATCH gtasa-windows-matching#4; one loop (0.21) still calls the constructor.
+// tagged FAKEMATCH #2672; one loop (0.21) still calls the constructor.
 // (inl606, 2026-11-15) The two verdicts in numbers (logging cl, `site freq=`): CloneEditable's site has f = 0.5 and
 // early 99 = cost 108 - 1 - 8 (four copied values, 2 each), weighted 113; this one f = 1/48 and early 50 = 108 - 1 - 17
 // (this and the temporary's address and the -1, 5 each; pPed 2) - 40, the 40 being C2's constant-argument bonus
@@ -1257,20 +1264,20 @@ int CPedAcquaintanceScanner::ScanAcquaintanceTypes(const CPed &ped, const int iA
 // (inlflag, 2026-11-15) That flag is set only on a compiler-generated dynamic initialiser (`$E<n>`) of a global cl is
 // turning into static data (C2 107b863e), never on an ordinary function, so nothing in this function can set it, and
 // it can't cause the split. Symptom 2026-11-15-0253.
-// (gz1, 2026-11-15) Z1a (sa_modern#2531's __forceinline) doesn't carry over: CloneEditable (5ff2e0, matching) calls this
+// (gz1, 2026-11-15) Z1a (#2531's __forceinline) doesn't carry over: CloneEditable (5ff2e0, matching) calls this
 // constructor out of line in the original, and with it __forceinline cl expands it there too (124 bytes), whether it's
 // defined in the class, in this file ahead of AddAcquaintanceEvent or after it. With it __forceinline as an experiment,
 // the 18 bytes of push placement go with `default: bAdded = false; break;` (0 masked; the store gives the out-of-range
 // jump a block that reaches the shared end, so esi/edi are pushed on entry; also as the first label), which this draft
 // now has (42 -> 39 masked without the keyword; `default: break;`, `default: return false;`, `bool bAdded;` +
 // `bAdded = false;`, an int bAdded don't). So the one gap is the inline verdict at BadlyLit's site.
-// (solo51, 2026-11-14) The same with C2's estimator and formulas (the symptom of 2026-11-14-1115 (docs/symptoms/README.md) *, 1116): the switch's
+// (solo51, 2026-11-14) The same with C2's estimator and formulas (docs/symptoms/2026-11-14-1115-*, 1116): the switch's
 // range test halves the top, its six targets (the default's end included) take a sixth each, and the light test and
 // its else-if halve that twice, so BadlyLit's site is at 1/2 * 1/6 * 1/2 * 1/2 = 0.021, and (6c + c/f) / 7 = 385
 // for c = 50, as logged. Inlining needs under 74: f over 0.229 with c = 50, more than any block under a test in a
 // switch's case gets (1/2 * 1/2 * 1/2 at most, with two targets), or c of 9 or less at 0.021.
 // (free1, 2026-11-13) Read only. With ch14's numbers (frequency 0.047 at BadlyLit's site, early 50 for any form of its
-// constructor, and a weight that only falls as a site gets hotter, sa_modern#2258), cl's scoring can't inline this constructor
+// constructor, and a weight that only falls as a site gets hotter, #2258), cl's scoring can't inline this constructor
 // here, so the original's site was either written out by hand or the constructor skipped the scoring (__forceinline;
 // the experiment below leaves 18 bytes, the pushes' place). The 18 bytes are the next thing to read, with it in place.
 // Draft, but outside #ifdef NONMATCHING: the matching build has to compile it for CEventAcquaintancePedLike's inline
@@ -1353,7 +1360,7 @@ bool CPedAcquaintanceScanner::AddAcquaintanceEvent(const CPed &ped, const int iA
         }
         else if (fLightLevel < 0.0f)
         {
-            // FAKEMATCH (gtasa-windows-matching#4): two run-once loops (x10 each) lift C2's inliner frequency of the site from 0.021
+            // FAKEMATCH (#2672): two run-once loops (x10 each) lift C2's inliner frequency of the site from 0.021
             // past the 0.229 that inlines BadlyLit's constructor, as the original does; one loop (0.21) still calls it
             do
             {
@@ -1601,7 +1608,7 @@ void CDecision::SetDefault()
     int i;
     for (i = 0; i < MAX_NUM_CHOICES; i++)
     {
-        m_tasks[i] = (CTaskTypes::eTaskType)-1;
+        m_tasks[i] = -1;
 
         int j;
         for (j = 0; j < CEventSource::MAX_NUM_EVENT_SOURCES; j++)
@@ -1618,11 +1625,14 @@ void CDecision::Set(int *pTasks, float (*probs)[4], int (*bools)[2], float (*fac
     int i;
     for (i = 0; i < MAX_NUM_CHOICES; i++)
     {
-        m_tasks[i] = (CTaskTypes::eTaskType)pTasks[i];
+        m_tasks[i] = pTasks[i];
 
         int j;
         for (j = 0; j < CEventSource::MAX_NUM_EVENT_SOURCES; j++)
-            m_probs[i][j] = (uint8)probs[i][j];
+            // the ports (#4427, ubG): the decision files' chances go up to 1000, which PC's __ftol2 wraps into the
+            // byte (500 is 244, 1000 is 232; dma.h's ClFtol). Clang 21-23 vectorise this loop in
+            // LoadDecisionMaker with saturating packs (packssdw, packuswb), on i386 and x86-64, which made them 255
+            m_probs[i][j] = (uint8)ClFtol(probs[i][j]);
 
         for (j = 0; j < 2; j++)
             m_bools[i][j] = bools[i][j] != 0;
@@ -1673,10 +1683,11 @@ void CDecision::Add(const int iTaskType, float *pProbs, int *pBools)
 
     if (iEmptySlot != -1)
     {
-        m_tasks[iEmptySlot] = (CTaskTypes::eTaskType)iTaskType;
+        m_tasks[iEmptySlot] = iTaskType;
         int j;
         for (j = 0; j < CEventSource::MAX_NUM_EVENT_SOURCES; j++)
-            m_probs[iEmptySlot][j] = (uint8)pProbs[j];
+            // the ports (#4427, ubG): PC's bits, as Set
+            m_probs[iEmptySlot][j] = (uint8)ClFtol(pProbs[j]);
         for (j = 0; j < 2; j++)
             m_bools[iEmptySlot][j] = pBools[j];
     }
@@ -1952,6 +1963,13 @@ bool CDecisionMakerTypes::HasResponse(const CPed &ped, const int *pEventTypes, c
     return bHasResponse;
 }
 
+// -1 when the slots are taken: the five missions' (DECISION_MAKER_MISSION5-9), or the five other scripts' (MISSION0-4)
+// after the ten the game loads at start-up. A fix of PC's own out-of-bounds write (#4427, the wiki's Fixes page): the
+// five script commands that load or copy one (LOAD_CHAR/LOAD_GROUP/COPY_CHAR/COPY_GROUP/COPY_SHARED_CHAR_DECISION_MAKER)
+// passed the -1 on to CTheScripts::GetNewUniqueScriptThingIndex, as Android's do, which added 1 to
+// ScriptReferenceIndex[-1]: in PC's .bss that's m_types[18] and [19], so decision maker 18's ped/group type went from 0
+// to 1 (or 1 to 2) and removing it reset the wrong kind of user (a ped one's peds kept the freed slot). The script got
+// -1 all the same (the reference index ORed with -1); now the commands give it -1 without the add
 int CDecisionMakerTypes::AddDecisionMaker(const CDecisionMaker &decisionMaker, const uint8 iType,
                                           const bool8 bDecisionMakerForMission)
 {
@@ -2071,7 +2089,13 @@ CPedIntelligence::CPedIntelligence(CPed *pPed)
       m_iHighestPriorityEventType(CEventTypes::EVENT_NONE),
       m_iHighestPriorityEventPriority(0),
       m_iStaticCounter(0),
-      m_iNumFramesWithoutCollision(0)
+      m_iNumFramesWithoutCollision(0),
+      // A fix of PC's own (#4427, msanA): PC left it as the pool slot held it. A ped's first collision while walking
+      // doesn't store its place (that needs more than ms_iNumCollisionFramesTolerance frames without one first), so
+      // ProcessStaticCounter then measured the ped against the place the slot's previous ped last stored (0,0,0 in a
+      // slot never used). Near that place, the ped's static counter started a step early instead of storing its own
+      // place first. It starts at 0,0,0, a new slot's value
+      m_vPedPositionAtFirstCollision(0.0f, 0.0f, 0.0f)
 {
     if (pPed->GetPedType() >= PEDTYPE_GANG1 && pPed->GetPedType() <= PEDTYPE_GANG10)
     {
@@ -2134,7 +2158,7 @@ int CDecisionMakerTypesFileLoader::LoadDecisionMaker(const char *pFileName, cons
 // PC's tests the file for being positive, and returns early when it isn't
 bool CDecisionMakerTypesFileLoader::LoadDecisionMaker(const char *pFileName, CDecisionMaker &decisionMaker)
 {
-    // FAKEMATCH (gtasa-windows-matching#19): no source says which code called ClearDecisions. PC has its copy (5fec80) at its place
+    // FAKEMATCH (#4255): no source says which code called ClearDecisions. PC has its copy (5fec80) at its place
     // among PedIntelligence.obj's, so this unit referred to it; an empty inline's call leaves no code
     decisionMaker.ClearDecisions();
     char line[512];
@@ -2215,10 +2239,12 @@ void CDecisionMakerTypesFileLoader::UnloadDecisionMaker(const int iDecisionMaker
 // PC keeps the healths in bytes, so the car health tests against 600 never pass
 void CMentalState::Process(const CPed &ped)
 {
-    m_iHealth = (uint8)ped.m_nHealth;
+    // the ports (#4427, ubG): healths of 256 and more wrap into the bytes on PC (a car's 1000 is 232; dma.h's
+    // ClFtol), where arm64 saturates them
+    m_iHealth = (uint8)ClFtol(ped.m_nHealth);
 
     if (ped.m_nPedFlags.bInVehicle && ped.m_pMyVehicle)
-        m_iCarHealth = (uint8)ped.m_pMyVehicle->m_nHealth;
+        m_iCarHealth = (uint8)ClFtol(ped.m_pMyVehicle->m_nHealth);
 
     if (!ped.m_nPedFlags.bInVehicle)
     {
@@ -2368,7 +2394,7 @@ void CCollisionEventScanner::ScanForCollisionEvents(CPed &ped, CEventGroup *pEve
                                 if (DotProduct(pVehicle->GetMatrix().GetRight(), ped.GetMatrix().GetForward()) < 0.0f)
                                 {
                                     // A stand-in for code the PC binary proves was there and neither binary's text
-                                    // recovers (was FAKEMATCH sa_modern#2755), accepted on class K's footing (gtasa-windows-matching#16,
+                                    // recovers (was FAKEMATCH #2755), accepted on class K's footing (#3296,
                                     // 2026-11-20); pDbgVec and s are guesses: live code using the pointer twice for a
                                     // block under the always-zero nForceStep (so cl folds it late) leaves its
                                     // definition as the original's store, and keeps the tests ahead of it. libGTASA has
@@ -2557,8 +2583,12 @@ void CCollisionEventScanner::ScanForCollisionEvents(CPed &ped, CEventGroup *pEve
             if (ped.GetDamageEntity()->GetIsPhysical() &&
                 ((CPhysical *)ped.GetDamageEntity())->m_nPhysicalFlags.bDoorPhysics)
             {
+                // A fix of PC's own (#4427, wrapA): PC's tests here and below are `now > last + 2000` (and + 1000), so
+                // once the game clock wraps to 0 after 2^32 ms (49.7 days; it is saved with the game) a time from
+                // before the wrap stays ahead of it and the player's door and bump noises stopped for 49.7 days. The
+                // time since is the clock's unsigned difference, PC's answer wherever PC's is right
                 if (CMaths::Abs(((CPhysical *)ped.GetDamageEntity())->m_vecTurnSpeed.z) > PLAYER_DOOR_SOUND_THRESHOLD &&
-                    CTimer::GetTimeInMilliseconds() > nLastDoorSoundEvent + 2000)
+                    CTimer::GetTimeInMilliseconds() - nLastDoorSoundEvent > 2000)
                 {
                     // vol first, where Android has it second: libGTASA's only row in this block is the time's store at
                     // 3667 (column 26, `nLastDoorSoundEvent = `), the second of the two lines between the braces
@@ -2569,7 +2599,7 @@ void CCollisionEventScanner::ScanForCollisionEvents(CPed &ped, CEventGroup *pEve
                 }
             }
             else if (ped.GetDamageImpulseMagnitude() > PLAYER_BUMP_SOUND_THRESHOLD_LOW &&
-                     CTimer::GetTimeInMilliseconds() > nLastBumpSoundEvent + 1000)
+                     CTimer::GetTimeInMilliseconds() - nLastBumpSoundEvent > 1000)  // PC: now > last + 1000 (#4427)
             {
                 if (ped.GetDamageImpulseMagnitude() > PLAYER_BUMP_SOUND_THRESHOLD_MED)
                     vol = 40.0f;
@@ -2611,10 +2641,16 @@ void CEventScanner::ScanForEventsNow(const CPed &ped, const int iScanType)
 }
 
 
+// the step a burning ped whose task won't abort is dealt its fire damage in (#4956): PC's 25 fps frame, 40 ms
+#define ON_FIRE_DAMAGE_FRAME_MS 40
 
 void CEventScanner::ScanForEvents(CPed &ped)
 {
-    if (CTimer::GetTimeInMilliseconds() > (uint32)m_startTime)
+    // A fix of PC's own (#4427, wrapA): PC tests `now > (uint32)m_startTime`, the ped's creation plus up to 3 s, for
+    // the ped's whole life. Once the game clock (saved with the game) wrapped to 0 after 2^32 ms (49.7 days), every ped
+    // made before the wrap, the player too, stopped scanning for events for 49.7 days. CTimer::HasPassedOrUnset takes
+    // the clock's signed difference
+    if (CTimer::HasPassedOrUnset((uint32)m_startTime))
     {
         CPedIntelligence &pedIntelligence = *ped.GetPedIntelligence();
 
@@ -2659,8 +2695,18 @@ void CEventScanner::ScanForEvents(CPed &ped)
             if (!ped.IsPlayer() && (pCurrentTask = pedIntelligence.GetTaskActiveSimplest()) != NULL &&
                 !pCurrentTask->MakeAbortable(&ped, CTask::ABORT_PRIORITY_URGENT, &event))
             {
-                CWeapon::GenerateDamageEvent(&ped, ped.m_pFire->m_pEntityStartedFire, WEAPONTYPE_FLAMETHROWER, 5,
-                                             PED_SPHERE_CHEST, 0);
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC deals 5 a frame
+                // to a burning ped whose task won't abort (a fall, a get-up), so the faster the frame rate the faster
+                // it burns: knocked down and set alight, a 1000-health ped lost 282 while down at 25 fps, 661 at 60 and
+                // was dead in 1.9 s at 140, 1.2 s at 300. Here the 5 is dealt once for every 40 ms of the game clock
+                // the frame passed, PC's frame at its 25 fps Written out, not CTimer::GetStepsElapsed: across the
+                // clock's wrap (and when it goes back) this difference is negative and the frame takes no step, where
+                // GetStepsElapsed counts the wrap's steps (docs/timers.md)
+                Int32 nSteps = (Int32)(CTimer::GetTimeInMilliseconds() / ON_FIRE_DAMAGE_FRAME_MS -
+                                       CTimer::GetPreviousTimeInMilliseconds() / ON_FIRE_DAMAGE_FRAME_MS);
+                if (nSteps > 0)
+                    CWeapon::GenerateDamageEvent(&ped, ped.m_pFire->m_pEntityStartedFire, WEAPONTYPE_FLAMETHROWER,
+                                                 nSteps * 5, PED_SPHERE_CHEST, 0);
             }
             else
             {
@@ -2707,7 +2753,9 @@ void CEventScanner::ScanForEvents(CPed &ped)
 
         if (ped.m_nHealth <= 0.0f && ped.IsAlive())
         {
-            if (CTimer::GetTimeInMilliseconds() > m_sDeadPedWalkingTimer)
+            // PC: now > m_sDeadPedWalkingTimer (#4427, wrapA), so a time set before the clock's wrap past 2^32 ms
+            // kept every dead ped standing for 49.7 days
+            if (CTimer::HasPassedOrUnset(m_sDeadPedWalkingTimer))
             {
                 CEventDamage testEventDam(NULL, 0, WEAPONTYPE_UNIDENTIFIED, PED_SPHERE_CHEST, 0, false, false);
                 if (!ped.GetPedIntelligence()->HasEventOfType(&testEventDam))
@@ -3393,10 +3441,20 @@ bool8 CPedIntelligence::AreFriends(const CPed &ped1, const CPed &ped2)
                : FALSE;
 }
 
+// the step the static counter and the frames without a collision are counted in (#4956): PC's 25 fps frame, 40 ms
+#define STATIC_COUNTER_FRAME_MS 40
 
 // Counts the frames a ped going somewhere stays near the place it last collided at.
 void CPedIntelligence::ProcessStaticCounter()
 {
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC counts both counters below in
+    // frames: a ped walking into a wall is "stuck" (ms_iStaticCounterStuckCount, 30; 8 for gang followers) 2.3 s after
+    // the contact at 25 fps but 0.11 s at 300, and gives up its walk and plays its hit-wall anim each time (twice in
+    // 20 s at 25 fps, 16 times at 300), and a contact holds for 4 frames, 160 ms at 25 fps but 13 ms at 300. Here they go
+    // up once for every 40 ms of the game clock the frame passed, PC's frame at its 25 fps
+    // (across the clock's wrap past 2^32 ms too, #4427, wrapA: the plain difference came out about 4.19e9 on the one
+    // frame, and the counters jumped)
+    const uint32 nSteps = CTimer::GetStepsElapsed(STATIC_COUNTER_FRAME_MS);
     CTask *pTaskSimplest = GetTaskActiveSimplest();
     if (pTaskSimplest && CTask::IsGoToTask(pTaskSimplest))
     {
@@ -3412,7 +3470,7 @@ void CPedIntelligence::ProcessStaticCounter()
             }
             else
             {
-                m_iNumFramesWithoutCollision++;
+                m_iNumFramesWithoutCollision += nSteps;
                 if (m_iNumFramesWithoutCollision == 0xffffffff)
                     m_iNumFramesWithoutCollision = ms_iNumCollisionFramesTolerance;
             }
@@ -3428,7 +3486,7 @@ void CPedIntelligence::ProcessStaticCounter()
                 float fMagSqr = vDiff.MagnitudeSqr();
                 if (fMagSqr < ms_iStaticCountColPosToleranceSqr)
                 {
-                    m_iStaticCounter++;
+                    m_iStaticCounter += nSteps;
                 }
                 else
                 {
@@ -3439,7 +3497,7 @@ void CPedIntelligence::ProcessStaticCounter()
         }
         else
         {
-            m_iNumFramesWithoutCollision++;
+            m_iNumFramesWithoutCollision += nSteps;
             if (m_iNumFramesWithoutCollision == 0xffffffff)
                 m_iNumFramesWithoutCollision = ms_iNumCollisionFramesTolerance;
             m_iStaticCounter = 0;
@@ -3447,7 +3505,7 @@ void CPedIntelligence::ProcessStaticCounter()
     }
     else
     {
-        m_iNumFramesWithoutCollision++;
+        m_iNumFramesWithoutCollision += nSteps;
         if (m_iNumFramesWithoutCollision == 0xffffffff)
             m_iNumFramesWithoutCollision = ms_iNumCollisionFramesTolerance;
         m_iStaticCounter = 0;
@@ -3994,7 +4052,11 @@ void CInterestingEvents::Add(CInterestingEvents::EType eType, CEntity *pEntity)
 
     uint32 iTimeMs = CTimer::GetTimeInMilliseconds();
     int iPriority = m_EventPriorities[eType];
-    bool bCanAddNewEventOfType = iTimeMs > m_NextTimeToAcceptEvents[eType];
+    // A fix of PC's own (#4427, wrapA): PC tests `iTimeMs > m_NextTimeToAcceptEvents[eType]` and, below, `iTimeMs >
+    // start + duration`, so once the game clock (saved with the game) wrapped to 0 after 2^32 ms (49.7 days) times from
+    // before it stayed ahead: no new interesting event of a type seen before the wrap for 49.7 days, and the old events
+    // never ended. The next time goes by CTimer::HasPassedOrUnset, the durations by the time since the start
+    bool bCanAddNewEventOfType = CTimer::HasPassedOrUnset(m_NextTimeToAcceptEvents[eType]);
 
     for (int e = 0; e < NUM_INTERESTING_EVENTS; e++)
     {
@@ -4002,7 +4064,7 @@ void CInterestingEvents::Add(CInterestingEvents::EType eType, CEntity *pEntity)
 
         bool bLookingAtThisEvent = (m_iLookingAtEvent == e);
 
-        bool bDurationExpired = iTimeMs > pEvent.m_iStartTime + m_EventDurations[pEvent.m_eType];
+        bool bDurationExpired = iTimeMs - pEvent.m_iStartTime > m_EventDurations[pEvent.m_eType];
 
         if (!pEvent.m_pEntity)
         {
@@ -4041,7 +4103,7 @@ const TInterestingEvent *CInterestingEvents::GetInterestingEvent()
     {
         TInterestingEvent *pLookingAtEvent = &m_Events[m_iLookingAtEvent];
         if (pLookingAtEvent->m_pEntity &&
-            iTimeMs < pLookingAtEvent->m_iStartTime + m_EventDurations[pLookingAtEvent->m_eType])
+            iTimeMs - pLookingAtEvent->m_iStartTime < m_EventDurations[pLookingAtEvent->m_eType])  // PC: < start + dur
             return pLookingAtEvent;
     }
 
@@ -4050,7 +4112,7 @@ const TInterestingEvent *CInterestingEvents::GetInterestingEvent()
     for (int e = 0; e < NUM_INTERESTING_EVENTS; e++)
     {
         TInterestingEvent *pEvent = &m_Events[e];
-        if (pEvent->m_pEntity && iTimeMs < pEvent->m_iStartTime + m_EventDurations[pEvent->m_eType])
+        if (pEvent->m_pEntity && iTimeMs - pEvent->m_iStartTime < m_EventDurations[pEvent->m_eType])  // as above
         {
             if (m_EventPriorities[pEvent->m_eType] > iBestEventPriority || (CGeneral::GetRandomNumber() & 0xffff) < 128)
             {

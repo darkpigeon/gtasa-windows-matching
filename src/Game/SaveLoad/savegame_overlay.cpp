@@ -9,6 +9,7 @@
 #include "../Vehicles/Automobile.h"
 #include "../Control/stuntjump.h"
 #include "../Core/Pools.h"
+#include "../Clothes/ClothesBuilder.h"  // AreClothesKeysInImage, for the player's clothes' load bounds
 #include "../Core/Stats.h"
 #include "../Core/zones.h"
 #include "../FrontEnd/Radar.h"
@@ -20,6 +21,7 @@
 #include "../Objects/Object.h"
 #include "../Objects/CutsceneObject.h"
 #include "../Peds/population.h"
+#include "../Peds/PopCycle.h"  // POPCYCLE_ZONETYPES, for the zones' load bounds
 #include "../Core/World.h"
 #include "../Core/player.h"
 #include "../Renderer/Streaming.h"
@@ -64,9 +66,10 @@
 #include "../FrontEnd/Frontend.h"
 #include "../Text/text.h"
 #include "../Peds/PlayerPed.h"
+#include "../Task/TaskAttack.h"  // MCOMBO_UNARMED_1 and MCOMBO_NUM, for the peds' load bounds
 #include <string.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too, each with a line where it's used: the dots
+// The numbers left bare in this file (#4452) are Android's literals too, each with a line where it's used: the dots
 // that end a long mission name and where they go, the clock's restart short of the 32-bit wrap, main.scm's jump over
 // the globals, CIplStore's pool of 256 (ColAccel.h's MAX_IPLDEFS, not included here), a new ped's full accuracy and
 // the GTA_PORT checks of the save structures' sizes; CTheScripts::Load's TempBuffer is Android's unused local
@@ -176,6 +179,21 @@ void CSimpleVariablesSaveStructure::Construct()
 
 void CSimpleVariablesSaveStructure::Extract(uint32 &versionNum)
 {
+    // A memory-safety fix of PC's own code (#4427, saveA): the clock's hour, the weathers, the extra colour and the ped
+    // camera's zoom go into the game with no test, and each is later an index (the population cycle's time of day, the
+    // time cycle's colour tables, the camera's collision settings), so a broken or edited save (the checksum is a plain
+    // sum) read past those tables or crashed. A value out of its range fails the load, as a read error does, before
+    // any is applied; PC's own saves never have one
+    if (m_GameClockHours >= CLOCK_HOURS_PER_DAY || m_GameClockMinutes >= CLOCK_MINUTES_PER_HOUR ||
+        m_StoredGameClockHours >= CLOCK_HOURS_PER_DAY || m_StoredGameClockMinutes >= CLOCK_MINUTES_PER_HOUR ||
+        m_OldWeatherType >= WEATHER_LAST || m_NewWeatherType >= WEATHER_LAST ||
+        ((Int16)m_ForcedWeatherType >= WEATHER_LAST || (Int16)m_ForcedWeatherType < -1) ||
+        (UInt32)m_ExtraColour >= NUM_TIMECYCLE_HOURS || (UInt32)m_ExtraColourWeatherType >= WEATHER_LAST ||
+        m_PedZoom < ZOOM_ONE || m_PedZoom > ZOOM_THREE)
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return;
+    }
     versionNum = m_VersionNumber;
     CGame::bMissionPackGame = m_MissionPackGame;
     CGame::currLevel = (eLevelName)m_CurrLevel;
@@ -412,7 +430,12 @@ void CPedSaveStructure::Construct(CPed *pPed)
             m_lastEntryExit = CEntryExitManager::GetEntryExitPool().GetJustIndex(pPed->m_pLastEntryExit);
     }
 
-    memcpy(m_WeaponSlots, pPed->m_WeaponSlots, sizeof(m_WeaponSlots));
+    // PC's 32-bit CWeapon, without the effect system (nothing reads it back)
+    for (int32 i = 0; i < NUM_WEAPON_SLOTS; i++)
+    {
+        memcpy(&m_WeaponSlots[i], &pPed->m_WeaponSlots[i], offsetof(CWeaponSaveStructure, m_pWeaponFxSys));
+        m_WeaponSlots[i].m_pWeaponFxSys = 0;
+    }
 }
 
 void CPedSaveStructure::Extract(CPed *pPed)
@@ -421,6 +444,14 @@ void CPedSaveStructure::Extract(CPed *pPed)
 
     pPed->m_nHealth = m_nHealth;
     pPed->m_nArmour = m_nArmour;
+    // A memory-safety fix of PC's own code (#4427, saveA): the save's weapon slot, weapon types and entry exit index
+    // were used as they are. A slot past m_WeaponSlots is the first (unarmed), a weapon type past the weapon infos
+    // is no weapon, an extra melee combo outside CTaskSimpleFight::m_aComboData is the ped's first (unarmed), and an
+    // entry exit past the pool is none
+    if ((UInt8)m_nCurrentWeapon >= NUM_WEAPON_SLOTS)
+        m_nCurrentWeapon = 0;
+    if (m_nExtraMeleeCombo < MCOMBO_UNARMED_1 || m_nExtraMeleeCombo >= MCOMBO_NUM)
+        m_nExtraMeleeCombo = MCOMBO_UNARMED_1;
     pPed->m_nCurrentWeapon = m_nCurrentWeapon;
     pPed->SetCharCreatedBy(m_CharCreatedBy);
     pPed->m_nExtraMeleeCombo = m_nExtraMeleeCombo;
@@ -428,8 +459,8 @@ void CPedSaveStructure::Extract(CPed *pPed)
 
     for (int32 i = 0; i < NUM_WEAPON_SLOTS; i++)
     {
-        CWeapon *pWeapon = &m_WeaponSlots[i];
-        if (pWeapon->m_eWeaponType != WEAPONTYPE_UNARMED)
+        CWeaponSaveStructure *pWeapon = &m_WeaponSlots[i];
+        if (pWeapon->m_eWeaponType != WEAPONTYPE_UNARMED && (UInt32)pWeapon->m_eWeaponType < WEAPONTYPE_LAST_WEAPONTYPE)
         {
             int32 modelId = CWeaponInfo::GetWeaponInfo(pWeapon->m_eWeaponType, WEAPONSKILL_STD)->GetModelId();
             if (modelId != -1)
@@ -451,7 +482,7 @@ void CPedSaveStructure::Extract(CPed *pPed)
     pPed->SetCurrentWeapon(m_nCurrentWeapon);
 
     pPed->SetAreaCode(m_nAreaCode);
-    if (m_lastEntryExit != -1)
+    if (m_lastEntryExit >= 0 && m_lastEntryExit < CEntryExitManager::GetEntryExitPool().GetSize())
         pPed->m_pLastEntryExit = CEntryExitManager::GetEntryExitPool().GetSlot(m_lastEntryExit);
     else
         pPed->m_pLastEntryExit = NULL;
@@ -460,7 +491,7 @@ void CPedSaveStructure::Extract(CPed *pPed)
 void CVehicleSaveStructure::Construct(CVehicle *pVehicle)
 {
     // PC reads the matrix without allocating one
-    m_Matrix = pVehicle->GetMatrix();
+    CopyToMatrixSerialize(&m_Matrix, pVehicle->GetMatrix());
     m_Colour1 = pVehicle->m_colour1;
     m_Colour2 = pVehicle->m_colour2;
     m_Colour3 = pVehicle->m_colour3;
@@ -475,7 +506,9 @@ void CVehicleSaveStructure::Construct(CVehicle *pVehicle)
 
 void CVehicleSaveStructure::Extract(CVehicle *pVehicle)
 {
-    pVehicle->SetMatrix(m_Matrix);
+    CMatrix Matrix;
+    CopyFromMatrixSerialize(&Matrix, m_Matrix);
+    pVehicle->SetMatrix(Matrix);
     pVehicle->m_colour1 = m_Colour1;
     pVehicle->m_colour2 = m_Colour2;
     pVehicle->m_colour3 = m_Colour3;
@@ -498,6 +531,15 @@ void CPlayerPedDataSaveStructure::Construct(CPlayerPedData *pPlayerPedData)
 
 void CPlayerPedDataSaveStructure::Extract(CPlayerPedData *pPlayerPedData)
 {
+    // A memory-safety fix of PC's own code (#4427, saveA): the clothes' keys are looked up in player.img when the
+    // player is dressed, and one that isn't there streamed garbage and crashed; the wanted level is an enum. A
+    // broken or edited save (the checksum is a plain sum) with either fails the load, as a read error does, and the
+    // player keeps what he has; PC's own saves never have one
+    if ((UInt32)m_WantedLevel > WANTED_LEVEL6 || !CClothesBuilder::AreClothesKeysInImage(m_Clothes))
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return;
+    }
     pPlayerPedData->m_Wanted->m_nWantedLevel = m_nWantedLevel;
     pPlayerPedData->m_Wanted->m_WantedLevel = (eWantedLevel)m_WantedLevel;
     *pPlayerPedData->m_pClothes = m_Clothes;
@@ -609,6 +651,17 @@ void CGangWarsSaveStructure::Construct()
 
 void CGangWarsSaveStructure::Extract()
 {
+    // A memory-safety fix of PC's own code (#4427, saveA): the zone and zone info fought over are indexes in the save,
+    // the gangs index the zones' strengths and the blip's handle indexes the radar's traces, all with no test, so a
+    // broken or edited save (the checksum is a plain sum) pointed past those arrays. One out of range fails the load,
+    // as a read error does, before any is applied; PC's own saves never have one
+    if (m_ZoneInfoToFightOver < -1 || m_ZoneInfoToFightOver >= MAX_ZONE_INFOS || m_ZoneToFightOver < -1 ||
+        m_ZoneToFightOver >= MAX_NAVIGATION_ZONES || (UInt32)m_Gang1 >= NUM_GANGS || (UInt32)m_Gang2 >= NUM_GANGS ||
+        (m_RadarBlip != -1 && (m_RadarBlip & BLIP_INDEX_MASK) >= NUM_RADAR_TRACES))
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return;
+    }
     CGangWars::bGangWarsActive = m_bGangWarsActive;
     CGangWars::State = m_State;
     CGangWars::TimeStarted = m_TimeStarted;
@@ -941,11 +994,25 @@ bool CPools::LoadObjectPool()
 
     // unlike Android's, there's no failing on no objects and no checking for objects loaded on top of each other
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumOfObjectsToLoad, sizeof(NumOfObjectsToLoad));
+    // A memory-safety fix of PC's own code (#4427, saveA): the count, the pool slots and the models come from the
+    // save as they are. More objects than the pool holds, a slot past it, or a model the game doesn't have fails the
+    // load, as a read error does (a broken or edited save; the checksum is a plain sum)
+    if ((UInt32)NumOfObjectsToLoad > (UInt32)ms_pObjectPool->GetSize())
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
 
     for (; NumOfObjectsLoaded < NumOfObjectsToLoad; NumOfObjectsLoaded++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&PoolIndex, sizeof(PoolIndex));
         CGenericGameStorage::LoadDataFromWorkBuffer(&ModelIndex, sizeof(ModelIndex));
+        if (PoolIndex < 0 || (PoolIndex >> POOL_INDEX_SHIFT) >= ms_pObjectPool->GetSize() ||
+            (UInt32)ModelIndex >= NUM_MODEL_INFOS || CModelInfo::GetModelInfo(ModelIndex) == NULL)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
 
         if ((pNewObject = ms_pObjectPool->GetSlot(PoolIndex >> POOL_INDEX_SHIFT)) != NULL)
             CPopulation::ConvertToDummyObject(ms_pObjectPool->GetSlot(PoolIndex >> POOL_INDEX_SHIFT));
@@ -1005,6 +1072,15 @@ bool CPools::LoadPedPool()
     CPed *pNewPed = NULL;
 
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumOfPedToLoad, sizeof(NumOfPedToLoad));
+    // A memory-safety fix of PC's own code (#4427, saveA): the count, the pool slots and the types come from the save
+    // as they are. PC saves only the player on foot (PEDTYPE_PLAYER1), so any other type, more peds than the pool
+    // holds, or a slot past it or already taken fails the load, as a read error does (a broken or edited save; the
+    // checksum is a plain sum). PC made no ped for another type and loaded its record into the last one (or NULL)
+    if ((UInt32)NumOfPedToLoad > (UInt32)ms_pPedPool->GetSize())
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
 
     // unlike Android's, only the player is made again: no special characters, no models streamed, and no other peds
     for (; NumOfPedsLoaded < NumOfPedToLoad; NumOfPedsLoaded++)
@@ -1012,6 +1088,12 @@ bool CPools::LoadPedPool()
         CGenericGameStorage::LoadDataFromWorkBuffer(&IndexNo, sizeof(IndexNo));
         CGenericGameStorage::LoadDataFromWorkBuffer(&ModelIndex, sizeof(ModelIndex));
         CGenericGameStorage::LoadDataFromWorkBuffer(&PedType, sizeof(PedType));
+        if (PedType != PEDTYPE_PLAYER1 || IndexNo < 0 || (IndexNo >> POOL_INDEX_SHIFT) >= ms_pPedPool->GetSize() ||
+            !ms_pPedPool->GetIsFree(IndexNo >> POOL_INDEX_SHIFT))
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
 
         if (PedType == PEDTYPE_PLAYER1)
         {
@@ -1059,24 +1141,63 @@ bool CTheZones::Load()
 {
     UInt16 loop;
     Init();
-    CGenericGameStorage::LoadDataFromWorkBuffer(&m_CurrLevel, sizeof(m_CurrLevel));
-    CGenericGameStorage::LoadDataFromWorkBuffer(&TotalNumberOfNavigationZones, sizeof(TotalNumberOfNavigationZones));
-    CGenericGameStorage::LoadDataFromWorkBuffer(&TotalNumberOfZoneInfos, sizeof(TotalNumberOfZoneInfos));
-    CGenericGameStorage::LoadDataFromWorkBuffer(&TotalNumberOfMapZones, sizeof(TotalNumberOfMapZones));
+    // A memory-safety fix of PC's own code (#4427, saveA): the three counts from the save sized the loops with no
+    // test, so a broken or edited save (the checksum is a plain sum) wrote past the zone arrays; the level, a zone's
+    // info index and level and an info's population type are read later as indexes too. A count past its array, an
+    // info past the infos, a level past MAX_LEVELS or a type past POPCYCLE_ZONETYPES fails the load, as a read error
+    // does; PC's own saves never have one
+    {
+        Int32 SavedLevel;
+        UInt16 SavedNavigationZones, SavedZoneInfos, SavedMapZones;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedLevel, sizeof(SavedLevel));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNavigationZones, sizeof(SavedNavigationZones));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedZoneInfos, sizeof(SavedZoneInfos));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedMapZones, sizeof(SavedMapZones));
+        if ((UInt32)SavedLevel >= MAX_LEVELS || SavedNavigationZones > MAX_NAVIGATION_ZONES ||
+            SavedZoneInfos > MAX_ZONE_INFOS || SavedMapZones > MAX_MAP_ZONES)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        m_CurrLevel = (eLevelName)SavedLevel;
+        TotalNumberOfNavigationZones = SavedNavigationZones;
+        TotalNumberOfZoneInfos = SavedZoneInfos;
+        TotalNumberOfMapZones = SavedMapZones;
+    }
 
     for (loop = 0; loop < TotalNumberOfNavigationZones; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&NavigationZoneArray[loop], sizeof(CZone));
+        if (NavigationZoneArray[loop].ZoneInfoIndex >= MAX_ZONE_INFOS || NavigationZoneArray[loop].Level >= MAX_LEVELS)
+        {
+            NavigationZoneArray[loop].ZoneInfoIndex = 0;
+            NavigationZoneArray[loop].Level = LEVEL_GENERIC;
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
     }
 
     for (loop = 0; loop < TotalNumberOfZoneInfos; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&ZoneInfoArray[loop], sizeof(CZoneInfo));
+        if (ZoneInfoArray[loop].ZonePopulationType >= POPCYCLE_ZONETYPES)
+        {
+            ZoneInfoArray[loop].ZonePopulationType = POPCYCLE_ZONE_RESIDENTIAL_AVERAGE;
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
     }
 
     for (loop = 0; loop < TotalNumberOfMapZones; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&MapZoneArray[loop], sizeof(CZone));
+        if (MapZoneArray[loop].ZoneInfoIndex >= MAX_ZONE_INFOS || MapZoneArray[loop].Level >= MAX_LEVELS)
+        {
+            MapZoneArray[loop].ZoneInfoIndex = 0;
+            MapZoneArray[loop].Level = LEVEL_GENERIC;
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
     }
 
     CGenericGameStorage::LoadDataFromWorkBuffer(&ZonesVisited[0][0], sizeof(ZonesVisited));
@@ -1179,7 +1300,19 @@ bool CGarages::Load()
 
     CloseHideOutGaragesBeforeSave();
 
-    CGenericGameStorage::LoadDataFromWorkBuffer(&NumGarages, sizeof(NumGarages));
+    // A memory-safety fix of PC's own code (#4427, saveA): NumGarages from the save sized the loop with no test, so a broken
+    // or edited save (the checksum is a plain sum) wrote past aGarages. A count past the array fails the load, as a read
+    // error does; PC's own saves never have one
+    {
+        UInt32 SavedNumGarages;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumGarages, sizeof(SavedNumGarages));
+        if (SavedNumGarages > MAX_NUM_GARAGES)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        NumGarages = SavedNumGarages;
+    }
     CGenericGameStorage::LoadDataFromWorkBuffer(&BombsAreFree, sizeof(BombsAreFree));
     CGenericGameStorage::LoadDataFromWorkBuffer(&RespraysAreFree, sizeof(RespraysAreFree));
     CGenericGameStorage::LoadDataFromWorkBuffer(&NoResprays, sizeof(NoResprays));
@@ -1344,10 +1477,24 @@ void CTheScripts::Save()
         {
             ScriptIndex = GetScriptIndexFromPointer(pCurrActiveScript);
             CGenericGameStorage::SaveDataToWorkBuffer(&ScriptIndex, sizeof(ScriptIndex));
-            CGenericGameStorage::SaveDataToWorkBuffer(pCurrActiveScript, sizeof(CRunningScript));
+            {
+                // PC's 32-bit CRunningScript (Arch64Serialize.h, #4421): its script pointers as PC's addresses
+                CRunningScriptSerialize Serialized;
+                memset(&Serialized, 0, sizeof(Serialized));
+                memcpy(Serialized.ScriptName, pCurrActiveScript->ScriptName, SCRIPT_TEXT_LABEL_LENGTH);
+                Serialized.BaseAddressOfThisScript =
+                    ScriptPointerToPC(pCurrActiveScript->BaseAddressOfThisScript, ScriptSpace, sizeof(ScriptSpace));
+                Serialized.PCPointer = ScriptPointerToPC(pCurrActiveScript->PCPointer, ScriptSpace, sizeof(ScriptSpace));
+                for (loop = 0; loop < MAX_STACK_DEPTH; loop++)
+                    Serialized.PCStack[loop] =
+                        ScriptPointerToPC(pCurrActiveScript->PCStack[loop], ScriptSpace, sizeof(ScriptSpace));
+                memcpy(&Serialized.StackDepth, &pCurrActiveScript->StackDepth,
+                       sizeof(CRunningScriptSerialize) - offsetof(CRunningScriptSerialize, StackDepth));
+                CGenericGameStorage::SaveDataToWorkBuffer(&Serialized, sizeof(Serialized));
+            }
 
             // offsets into ScriptSpace, which PC saves as 32 bits: the casts are to the difference's own type on PC
-            // (ptrdiff_t is int there), so a 64-bit port narrows it on purpose (sa_modern#4468)
+            // (ptrdiff_t is int there), so a 64-bit port narrows it on purpose (#4468)
             StackPointer = (Int32)(pCurrActiveScript->PCPointer - ScriptSpace);
             CGenericGameStorage::SaveDataToWorkBuffer(&StackPointer, sizeof(StackPointer));
             for (loop = 0; loop < MAX_STACK_DEPTH; loop++)
@@ -1383,6 +1530,15 @@ void CTheScripts::Load()
 
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumberOfBytesForGlobalVariables,
                                                 sizeof(NumberOfBytesForGlobalVariables));
+    // A memory-safety fix of PC's own code (#4427, saveA): PC takes every count, index and offset of this block from
+    // the save as it is. A broken or edited save (the checksum is a plain sum anyone can make again) wrote past the
+    // script space, picked script slots and pool slots past their arrays, and left scripts' PCs outside the script
+    // space. A value no game could have saved fails the load, as a read error does: the globals' size past main.scm's
+    if (NumberOfBytesForGlobalVariables < 0 || (UInt32)NumberOfBytesForGlobalVariables > MainScriptSize)
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return;
+    }
 
     ScriptSpaceIndex = 0;
     BytesToLoad = NumberOfBytesForGlobalVariables;
@@ -1400,6 +1556,13 @@ void CTheScripts::Load()
 
     CGenericGameStorage::LoadDataFromWorkBuffer(&OnAMissionFlag, sizeof(OnAMissionFlag));
     CGenericGameStorage::LoadDataFromWorkBuffer(&LastMissionPassedTime, sizeof(LastMissionPassedTime));
+    // $ONMISSION's offset: a global, so inside the globals just loaded
+    if (OnAMissionFlag > (UInt32)NumberOfBytesForGlobalVariables - sizeof(Int32))
+    {
+        OnAMissionFlag = 0;
+        CGenericGameStorage::SetStorageFailed(true);
+        return;
+    }
 
     for (loop = 0; loop < NUM_BUILDING_SWAPS; loop++)
     {
@@ -1419,6 +1582,16 @@ void CTheScripts::Load()
             break;
         case SAVED_ENTITY_BUILDING:
             BuildingIndex--;
+            // a building past the pool, or a model the game doesn't have, is no swap
+            if (BuildingIndex >= (UInt32)CPools::GetBuildingPool().GetSize() ||
+                (UInt32)BuildingSwapArray[loop].NewModelIndex >= NUM_MODEL_INFOS ||
+                (UInt32)BuildingSwapArray[loop].OldModelIndex >= NUM_MODEL_INFOS ||
+                CModelInfo::GetModelInfo(BuildingSwapArray[loop].NewModelIndex) == NULL ||
+                CModelInfo::GetModelInfo(BuildingSwapArray[loop].OldModelIndex) == NULL)
+            {
+                BuildingSwapArray[loop].pBuilding = NULL;
+                break;
+            }
             BuildingSwapArray[loop].pBuilding = CPools::GetBuildingPool().GetSlot(BuildingIndex);
             break;
         }
@@ -1448,14 +1621,30 @@ void CTheScripts::Load()
             break;
         case SAVED_ENTITY_BUILDING:
             EntityIndex--;
+            // an entity past its pool is none
+            if (EntityIndex >= (UInt32)CPools::GetBuildingPool().GetSize())
+            {
+                InvisibilitySettingArray[loop].pEntity = NULL;
+                break;
+            }
             InvisibilitySettingArray[loop].pEntity = CPools::GetBuildingPool().GetSlot(EntityIndex);
             break;
         case SAVED_ENTITY_OBJECT:
             EntityIndex--;
+            if (EntityIndex >= (UInt32)CPools::GetObjectPool().GetSize())
+            {
+                InvisibilitySettingArray[loop].pEntity = NULL;
+                break;
+            }
             InvisibilitySettingArray[loop].pEntity = CPools::GetObjectPool().GetSlot(EntityIndex);
             break;
         case SAVED_ENTITY_DUMMY:
             EntityIndex--;
+            if (EntityIndex >= (UInt32)CPools::GetDummyPool().GetSize())
+            {
+                InvisibilitySettingArray[loop].pEntity = NULL;
+                break;
+            }
             InvisibilitySettingArray[loop].pEntity = CPools::GetDummyPool().GetSlot(EntityIndex);
             break;
         }
@@ -1477,6 +1666,13 @@ void CTheScripts::Load()
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&ScriptAttachedAnimGroups[loop],
                                                     sizeof(anim_group_attached_to_char));
+        // a model the game doesn't have, or a group name with no end, attaches nothing
+        if (ScriptAttachedAnimGroups[loop].CharModelIndex != -1 &&
+            ((UInt32)ScriptAttachedAnimGroups[loop].CharModelIndex >= NUM_MODEL_INFOS ||
+             CModelInfo::GetModelInfo(ScriptAttachedAnimGroups[loop].CharModelIndex) == NULL ||
+             memchr(ScriptAttachedAnimGroups[loop].AnimGroupName, '\0',
+                    sizeof(ScriptAttachedAnimGroups[loop].AnimGroupName)) == NULL))
+            ScriptAttachedAnimGroups[loop].CharModelIndex = -1;
         if (ScriptAttachedAnimGroups[loop].CharModelIndex != -1)
             ScriptAttachAnimGroupToCharModel(ScriptAttachedAnimGroups[loop].CharModelIndex,
                                              ScriptAttachedAnimGroups[loop].AnimGroupName);
@@ -1499,25 +1695,69 @@ void CTheScripts::Load()
         NumberOfActiveScripts++;
     }
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumberOfActiveScripts, sizeof(NumberOfActiveScripts));
+    // more scripts than there are
+    if ((UInt32)NumberOfActiveScripts > NUM_SCRIPTS)
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return;
+    }
 
     for (loop = 0; loop < NumberOfActiveScripts; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&ScriptIndex, sizeof(ScriptIndex));
-        pNewScript = StartNewScript(NULL, ScriptIndex);
+        // a script past ScriptsArray, or one already started (StartNewScript then finds no idle one: NULL)
+        pNewScript = ScriptIndex < NUM_SCRIPTS ? StartNewScript(NULL, ScriptIndex) : NULL;
+        if (pNewScript == NULL)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
 
         pTempNext = pNewScript->pNext;
         pTempPrevious = pNewScript->pPrevious;
-        CGenericGameStorage::LoadDataFromWorkBuffer(pNewScript, sizeof(CRunningScript));
+        {
+            // PC's 32-bit CRunningScript (Arch64Serialize.h, #4421); PC and stack come from the offsets below
+            CRunningScriptSerialize Serialized;
+            CGenericGameStorage::LoadDataFromWorkBuffer(&Serialized, sizeof(Serialized));
+            memcpy(pNewScript->ScriptName, Serialized.ScriptName, SCRIPT_TEXT_LABEL_LENGTH);
+            pNewScript->BaseAddressOfThisScript =
+                ScriptPointerFromPC(Serialized.BaseAddressOfThisScript, ScriptSpace, sizeof(ScriptSpace));
+            memcpy(&pNewScript->StackDepth, &Serialized.StackDepth,
+                   sizeof(CRunningScriptSerialize) - offsetof(CRunningScriptSerialize, StackDepth));
+        }
         bool SkipStackPointer = false;  // unused: libGTASA's DWARF (3080, const 0)
         pNewScript->pNext = pTempNext;
         pNewScript->pPrevious = pTempPrevious;
 
         CGenericGameStorage::LoadDataFromWorkBuffer(&StackPointer, sizeof(StackPointer));
+        // the PC and the GOSUB returns outside the script space, more returns than the stack has, a base address
+        // (a mission's, for its jumps back) outside it, or a cutscene's skip outside it (UpdatePC's offset, from the
+        // script space or back from the base)
+        if (StackPointer >= SIZE_SCRIPT_SPACE || pNewScript->StackDepth > MAX_STACK_DEPTH ||
+            pNewScript->EndOfScriptedCutscenePC <= -(Int32)SIZE_SCRIPT_SPACE ||
+            pNewScript->EndOfScriptedCutscenePC >= (Int32)SIZE_SCRIPT_SPACE ||
+            (pNewScript->BaseAddressOfThisScript != NULL &&
+             (pNewScript->BaseAddressOfThisScript < ScriptSpace ||
+              pNewScript->BaseAddressOfThisScript >= ScriptSpace + SIZE_SCRIPT_SPACE)))
+        {
+            pNewScript->PCPointer = ScriptSpace;
+            pNewScript->StackDepth = 0;
+            pNewScript->BaseAddressOfThisScript = NULL;
+            pNewScript->EndOfScriptedCutscenePC = 0;
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
         pNewScript->PCPointer = ScriptSpace + StackPointer;
         bool SetToBaseAddress = false;  // unused: libGTASA's DWARF (3106, const 0)
         for (loop2 = 0; loop2 < MAX_STACK_DEPTH; loop2++)
         {
             CGenericGameStorage::LoadDataFromWorkBuffer(&StackPointer, sizeof(StackPointer));
+            if (StackPointer >= SIZE_SCRIPT_SPACE)
+            {
+                pNewScript->StackDepth = 0;
+                CGenericGameStorage::SetStorageFailed(true);
+                return;
+            }
             if (StackPointer == 0)
                 pNewScript->PCStack[loop2] = NULL;
             else
@@ -1533,7 +1773,15 @@ void CTheScripts::DoScriptSetupAfterPoolsHaveLoaded()
 
     for (loop = 0; loop < NUM_CONNECT_LODS_OBJECTS; loop++)
     {
-        if (ScriptConnectLodsObjects[loop].Object1ID != -1 && ScriptConnectLodsObjects[loop].Object2ID != -1)
+        // A memory-safety fix of PC's own code (#4427, saveA): the pair's objects are the save's handles, and
+        // ScriptConnectLodsFunction uses what GetAt gives with no test. A handle past the pool, or of an object the
+        // pools' block didn't make, connects nothing
+        if (ScriptConnectLodsObjects[loop].Object1ID != -1 && ScriptConnectLodsObjects[loop].Object2ID != -1 &&
+            ScriptConnectLodsObjects[loop].Object1ID >= 0 && ScriptConnectLodsObjects[loop].Object2ID >= 0 &&
+            (ScriptConnectLodsObjects[loop].Object1ID >> POOL_INDEX_SHIFT) < CPools::GetObjectPool().GetSize() &&
+            (ScriptConnectLodsObjects[loop].Object2ID >> POOL_INDEX_SHIFT) < CPools::GetObjectPool().GetSize() &&
+            CPools::GetObjectPool().GetAt(ScriptConnectLodsObjects[loop].Object1ID) &&
+            CPools::GetObjectPool().GetAt(ScriptConnectLodsObjects[loop].Object2ID))
             ScriptConnectLodsFunction(ScriptConnectLodsObjects[loop].Object1ID, ScriptConnectLodsObjects[loop].Object2ID);
     }
 }
@@ -1560,7 +1808,19 @@ bool CGameLogic::Load()
 {
     Int32 C;
 
-    CGenericGameStorage::LoadDataFromWorkBuffer(&NumAfterDeathStartPoints, sizeof(NumAfterDeathStartPoints));
+    // A memory-safety fix of PC's own code (#4427, saveA): NumAfterDeathStartPoints from the save sized the loop with no test, so a broken
+    // or edited save (the checksum is a plain sum) wrote past AfterDeathStartPoints. A count past the array fails the load, as a read
+    // error does; PC's own saves never have one
+    {
+        Int32 SavedNumAfterDeathStartPoints;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumAfterDeathStartPoints, sizeof(SavedNumAfterDeathStartPoints));
+        if ((UInt32)SavedNumAfterDeathStartPoints > MAX_AFTER_DEATH_START_POINTS)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        NumAfterDeathStartPoints = SavedNumAfterDeathStartPoints;
+    }
     CGenericGameStorage::LoadDataFromWorkBuffer(&bPenaltyForDeathApplies, sizeof(bPenaltyForDeathApplies));
     CGenericGameStorage::LoadDataFromWorkBuffer(&bPenaltyForArrestApplies, sizeof(bPenaltyForArrestApplies));
     CGenericGameStorage::LoadDataFromWorkBuffer(&GameState, sizeof(GameState));
@@ -1584,7 +1844,19 @@ bool CPathFind::Save()
 
 bool CPathFind::Load()
 {
-    CGenericGameStorage::LoadDataFromWorkBuffer(&NumNodeSwitches, sizeof(NumNodeSwitches));
+    // A memory-safety fix of PC's own code (#4427, saveA): NumNodeSwitches from the save sized the loop with no test, so a broken
+    // or edited save (the checksum is a plain sum) wrote past NodeSwitches. A count past the array fails the load, as a read
+    // error does; PC's own saves never have one
+    {
+        Int32 SavedNumNodeSwitches;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumNodeSwitches, sizeof(SavedNumNodeSwitches));
+        if ((UInt32)SavedNumNodeSwitches > MAX_NUM_NODE_SWITCHES)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        NumNodeSwitches = SavedNumNodeSwitches;
+    }
     for (Int32 C = 0; C < NumNodeSwitches; C++)
         CGenericGameStorage::LoadDataFromWorkBuffer(&NodeSwitches[C], sizeof(CNodesSwitchedOnOrOff));
     return true;
@@ -1597,7 +1869,15 @@ bool CPickups::Save()
     CObject *pObject, *pObject2;
 
     for (Pickup = 0; Pickup < NUMPICKUPS; Pickup++)
-        CGenericGameStorage::SaveDataToWorkBuffer(&aPickUps[Pickup], sizeof(CPickup));
+    {
+        // PC's 32-bit CPickup (Arch64Serialize.h, #4421): the object pointer as whether there is one
+        CPickupSerialize Serialized;
+        Serialized.CurrentValue = aPickUps[Pickup].CurrentValue;
+        Serialized.pObject = aPickUps[Pickup].pObject != NULL;
+        memcpy(&Serialized.MonetaryValue, &aPickUps[Pickup].MonetaryValue,
+               sizeof(CPickupSerialize) - offsetof(CPickupSerialize, MonetaryValue));
+        CGenericGameStorage::SaveDataToWorkBuffer(&Serialized, sizeof(Serialized));
+    }
     CGenericGameStorage::SaveDataToWorkBuffer(&CollectedPickUpIndex, sizeof(CollectedPickUpIndex));
     CGenericGameStorage::SaveDataToWorkBuffer(&DisplayHelpMessage, sizeof(DisplayHelpMessage));
     for (loop = 0; loop < NUMCOLLECTEDPICKUPS; loop++)
@@ -1612,7 +1892,14 @@ bool CPickups::Load()
 
     for (Pickup = 0; Pickup < NUMPICKUPS; Pickup++)
     {
-        CGenericGameStorage::LoadDataFromWorkBuffer(&aPickUps[Pickup], sizeof(CPickup));
+        {
+            CPickupSerialize Serialized;
+            CGenericGameStorage::LoadDataFromWorkBuffer(&Serialized, sizeof(Serialized));
+            aPickUps[Pickup].CurrentValue = Serialized.CurrentValue;
+            aPickUps[Pickup].pObject = (CObject *)(u_native)Serialized.pObject;  // only tested below
+            memcpy(&aPickUps[Pickup].MonetaryValue, &Serialized.MonetaryValue,
+                   sizeof(CPickupSerialize) - offsetof(CPickupSerialize, MonetaryValue));
+        }
         // the saved object pointer is stale: the pickup makes its object again
         if (aPickUps[Pickup].Type != PICKUP_NONE)
         {
@@ -1672,6 +1959,15 @@ bool CRestart::Load()
 
     Initialise();
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumberOfHospitalRestarts, sizeof(NumberOfHospitalRestarts));
+    // A memory-safety fix of PC's own code (#4427, saveA): The two counts from the save sized the loop with no test, so a broken
+    // or edited save (the checksum is a plain sum) wrote past the restart points. A count past the array fails the load, as a read
+    // error does; PC's own saves never have one
+    if (NumberOfHospitalRestarts > MAX_RESTART_POINTS)
+    {
+        NumberOfHospitalRestarts = 0;
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
     for (loop = 0; loop < NumberOfHospitalRestarts; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&HospitalRestartPoints[loop], sizeof(CVector));
@@ -1681,6 +1977,12 @@ bool CRestart::Load()
                                                     sizeof(HospitalRestartWhenToUse[loop]));
     }
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumberOfPoliceRestarts, sizeof(NumberOfPoliceRestarts));
+    if (NumberOfPoliceRestarts > MAX_RESTART_POINTS)
+    {
+        NumberOfPoliceRestarts = 0;
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
     for (loop = 0; loop < NumberOfPoliceRestarts; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&PoliceRestartPoints[loop], sizeof(CVector));
@@ -1734,7 +2036,15 @@ bool CRadar::Save()
                 bRestoreTheTrackingFlag = true;
             }
         }
-        CGenericGameStorage::SaveDataToWorkBuffer(&ms_RadarTrace[loop], sizeof(sRadarTrace));
+        {
+            // PC's 32-bit sRadarTrace (Arch64Serialize.h, #4421): pEntryExit is the pool index + 1 here
+            sRadarTraceSerialize Serialized;
+            memcpy(&Serialized, &ms_RadarTrace[loop], offsetof(sRadarTraceSerialize, pEntryExit));
+            Serialized.pEntryExit = (fakePtr)(u_native)ms_RadarTrace[loop].pEntryExit;
+            memcpy(&Serialized.nBlipSprite, &ms_RadarTrace[loop].nBlipSprite,
+                   sizeof(sRadarTraceSerialize) - offsetof(sRadarTraceSerialize, nBlipSprite));
+            CGenericGameStorage::SaveDataToWorkBuffer(&Serialized, sizeof(Serialized));
+        }
         if (pEntryExit)
             ms_RadarTrace[loop].pEntryExit = pEntryExit;
         if (bRestoreTheTrackingFlag)
@@ -1751,10 +2061,23 @@ bool CRadar::Load()
     Initialise();
     for (loop = 0; loop < NUM_RADAR_TRACES; loop++)
     {
-        CGenericGameStorage::LoadDataFromWorkBuffer(&ms_RadarTrace[loop], sizeof(sRadarTrace));
-        if (ms_RadarTrace[loop].pEntryExit)
+        {
+            sRadarTraceSerialize Serialized;
+            CGenericGameStorage::LoadDataFromWorkBuffer(&Serialized, sizeof(Serialized));
+            memcpy(&ms_RadarTrace[loop], &Serialized, offsetof(sRadarTraceSerialize, pEntryExit));
+            memcpy(&ms_RadarTrace[loop].nBlipSprite, &Serialized.nBlipSprite,
+                   sizeof(sRadarTraceSerialize) - offsetof(sRadarTraceSerialize, nBlipSprite));
+            // the same fix (#4427, saveA) for the ports' 32-bit structure
+            if (Serialized.pEntryExit &&
+                (UInt32)(Serialized.pEntryExit - 1) >= (UInt32)CEntryExitManager::GetEntryExitPool().GetSize())
+            {
+                ms_RadarTrace[loop].pEntryExit = NULL;
+                CGenericGameStorage::SetStorageFailed(true);
+                return false;
+            }
             ms_RadarTrace[loop].pEntryExit =
-                CEntryExitManager::GetEntryExitPool().GetSlot((int32)ms_RadarTrace[loop].pEntryExit - 1);
+                Serialized.pEntryExit ? CEntryExitManager::GetEntryExitPool().GetSlot(Serialized.pEntryExit - 1) : NULL;
+        }
     }
     return true;
 }
@@ -1794,6 +2117,15 @@ bool CTheCarGenerators::Load()
 
     Init();
     CGenericGameStorage::LoadDataFromWorkBuffer(&NumOfCarGenerators, sizeof(NumOfCarGenerators));
+    // A fix of PC's own code (#4427, saveA): the count from the save sizes a loop of a 16-bit counter, so a broken or
+    // edited save (the checksum is a plain sum) with more than 65,535 looped forever. PC tests each slot but not the
+    // count: one past NUM_CAR_GENERATORS fails the load, as a read error does; PC's own saves never have one
+    if ((UInt32)NumOfCarGenerators > NUM_CAR_GENERATORS)
+    {
+        NumOfCarGenerators = 0;
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
     CGenericGameStorage::LoadDataFromWorkBuffer(&ProcessCounter, sizeof(ProcessCounter));
     CGenericGameStorage::LoadDataFromWorkBuffer(&GenerateEvenIfPlayerIsCloseCounter,
                                                 sizeof(GenerateEvenIfPlayerIsCloseCounter));
@@ -1803,6 +2135,11 @@ bool CTheCarGenerators::Load()
         if (slot_to_write_to < NUM_CAR_GENERATORS)
         {
             CGenericGameStorage::LoadDataFromWorkBuffer(&CarGeneratorArray[slot_to_write_to], sizeof(CCarGenerator));
+            // and the generator's last car is a vehicle handle that Process gives to GetAt, which tests no slot: one
+            // past the vehicle pool is none (PC saves no vehicles, so the handle only ever names a slot of this game)
+            if (CarGeneratorArray[slot_to_write_to].LatestCarID < -1 ||
+                (CarGeneratorArray[slot_to_write_to].LatestCarID >> POOL_INDEX_SHIFT) >= CPools::GetVehiclePool().GetSize())
+                CarGeneratorArray[slot_to_write_to].LatestCarID = -1;
         }
     }
     CGenericGameStorage::LoadDataFromWorkBuffer(&m_SpecialPlateHandler.m_nSpecialPlates,
@@ -1892,7 +2229,19 @@ bool CSetPieces::Save()
 
 bool CSetPieces::Load()
 {
-    CGenericGameStorage::LoadDataFromWorkBuffer(&NumSetPieces, sizeof(NumSetPieces));
+    // A memory-safety fix of PC's own code (#4427, saveA): NumSetPieces from the save sizes CSetPieces::Update's loop
+    // with no test, so a broken or edited save (the checksum is a plain sum) read past aSetPieces every frame. A count
+    // past the array fails the load, as a read error does; PC's own saves never have one
+    {
+        Int32 SavedNumSetPieces;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumSetPieces, sizeof(SavedNumSetPieces));
+        if ((UInt32)SavedNumSetPieces > NUM_SETPIECES)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        NumSetPieces = SavedNumSetPieces;
+    }
     CGenericGameStorage::LoadDataFromWorkBuffer(aSetPieces, sizeof(aSetPieces));
     return true;
 }
@@ -1943,8 +2292,23 @@ bool CTagManager::Load()
 {
     UInt32 loop;
 
-    // PC saves the count here, where Android loads it, and then loads the tags' alphas
-    CGenericGameStorage::SaveDataToWorkBuffer(&ms_numTags, sizeof(ms_numTags));
+    // Fix from SilentPatch (MIT, by Silent): the tags' count is loaded from the save. PC saves it here instead, writing
+    // the count the game has now (the tags its IPLs added) over the save's in the work buffer, and then loads that many
+    // alphas. With the original data both counts are the same, but a save made with another number of tags (tags added
+    // by a mod) loaded the wrong number of alphas and missed the next block's header, so the load failed
+    // And a memory-safety fix (#4427, saveA): the count is then the save's, so a broken or edited save (the checksum
+    // is a plain sum) loaded alphas past ms_tagDesc. A count past the array fails the load, as a read error does, and
+    // leaves the game's own count
+    {
+        uint32 SavedNumTags;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumTags, sizeof(SavedNumTags));
+        if (SavedNumTags > MAX_NUM_TAGS)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        ms_numTags = SavedNumTags;
+    }
     for (loop = 0; loop < ms_numTags; loop++)
         CGenericGameStorage::LoadDataFromWorkBuffer(&ms_tagDesc[loop].m_alpha, sizeof(ms_tagDesc[loop].m_alpha));
     return true;
@@ -2007,10 +2371,29 @@ bool CShopping::Load()
 {
     UInt32 loop;
 
-    CGenericGameStorage::LoadDataFromWorkBuffer(&ms_numPriceModifiers, sizeof(ms_numPriceModifiers));
-    for (loop = 0; loop < ms_numPriceModifiers; loop++)
-        CGenericGameStorage::LoadDataFromWorkBuffer(&ms_priceModifiers[loop], sizeof(ms_priceModifiers[loop]));
-    CGenericGameStorage::LoadDataFromWorkBuffer(&ms_numBuyableItems, sizeof(ms_numBuyableItems));
+    // A memory-safety fix of PC's own code (#4427, saveA): the two counts from the save sized the loop and the read
+    // with no test, so a broken or edited save (the checksum is a plain sum) wrote past ms_priceModifiers and
+    // ms_bHasBought. A count past its array fails the load, as a read error does; PC's own saves never have one
+    {
+        int32 SavedNumPriceModifiers;
+        uint32 SavedNumBuyableItems;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumPriceModifiers, sizeof(SavedNumPriceModifiers));
+        if ((UInt32)SavedNumPriceModifiers > SHOPPING_MAX_PRICE_MODIFIERS)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        ms_numPriceModifiers = SavedNumPriceModifiers;
+        for (loop = 0; loop < ms_numPriceModifiers; loop++)
+            CGenericGameStorage::LoadDataFromWorkBuffer(&ms_priceModifiers[loop], sizeof(ms_priceModifiers[loop]));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumBuyableItems, sizeof(SavedNumBuyableItems));
+        if (SavedNumBuyableItems > SHOPPING_MAX_BUYABLE_ITEMS)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        ms_numBuyableItems = SavedNumBuyableItems;
+    }
     CGenericGameStorage::LoadDataFromWorkBuffer(ms_bHasBought, ms_numBuyableItems);
     return true;
 }
@@ -2058,9 +2441,23 @@ bool CStuntJumpManager::Load()
     int32 numJumps;
 
     CGenericGameStorage::LoadDataFromWorkBuffer(&numJumps, sizeof(numJumps));
+    // A memory-safety fix of PC's own code (#4427, saveA): numJumps from the save sized the loop with no test, and
+    // the pool's New gives NULL once it's full, so a broken or edited save (the checksum is a plain sum) loaded a jump
+    // into NULL. A count past the pool fails the load, as a read error does; PC's own saves never have one
+    if ((UInt32)numJumps > NUM_STUNT_JUMPS)
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
     for (int32 i = 0; i < numJumps; i++)
     {
         CStuntJump *pStuntJump = mp_poolStuntJumps->New();
+        if (pStuntJump == NULL)
+        {
+            m_iNumJumps = i;
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
         CGenericGameStorage::LoadDataFromWorkBuffer(pStuntJump, sizeof(CStuntJump));
     }
     m_iNumJumps = numJumps;
@@ -2107,29 +2504,49 @@ bool CEntryExitManager::Load()
     int16 index;
     int16 linkIndex;
 
-    CGenericGameStorage::LoadDataFromWorkBuffer(&ms_entryExitStackPosn, sizeof(ms_entryExitStackPosn));
-    for (int32 i = 0; i < ms_entryExitStackPosn; i++)
+    // A memory-safety fix of PC's own code (#4427, saveA): the stack's depth and every entry exit index come from the
+    // save with no test, so a broken or edited save (the checksum is a plain sum) wrote past ms_entryExitStack and read
+    // the pool's flags past their end (GetSlot); and a list with no -1 at its end read on past the file. A depth past
+    // ENTRYEXIT_STACK_SIZE (the game pushes no more, #5391) or a stack entry that isn't in the pool fails the load, as a
+    // read error does; a listed entry exit past the pool is skipped and a link past it is none; the list ends at the
+    // end of the file
     {
-        CGenericGameStorage::LoadDataFromWorkBuffer(&index, sizeof(index));
-        ms_entryExitStack[i] = mp_poolEntryExits->GetSlot(index);
+        int32 SavedStackPosn;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&SavedStackPosn, sizeof(SavedStackPosn));
+        if ((UInt32)SavedStackPosn > ENTRYEXIT_STACK_SIZE)
+        {
+            CGenericGameStorage::SetStorageFailed(true);
+            return false;
+        }
+        ms_entryExitStackPosn = SavedStackPosn;
+        for (int32 i = 0; i < ms_entryExitStackPosn; i++)
+        {
+            CGenericGameStorage::LoadDataFromWorkBuffer(&index, sizeof(index));
+            ms_entryExitStack[i] = index >= 0 && index < mp_poolEntryExits->GetSize() ? mp_poolEntryExits->GetSlot(index)
+                                                                                       : NULL;
+            if (ms_entryExitStack[i] == NULL)
+            {
+                ms_entryExitStackPosn = 0;
+                CGenericGameStorage::SetStorageFailed(true);
+                return false;
+            }
+        }
     }
 
-    CGenericGameStorage::LoadDataFromWorkBuffer(&index, sizeof(index));
-    while (index != -1)
+    while (CGenericGameStorage::LoadDataFromWorkBuffer(&index, sizeof(index)) && index != -1)
     {
-        CEntryExit *pEE = mp_poolEntryExits->GetSlot(index);
+        CEntryExit *pEE = index >= 0 && index < mp_poolEntryExits->GetSize() ? mp_poolEntryExits->GetSlot(index) : NULL;
         uint16 flags;
         CGenericGameStorage::LoadDataFromWorkBuffer(&flags, sizeof(flags));
         CGenericGameStorage::LoadDataFromWorkBuffer(&linkIndex, sizeof(linkIndex));
         if (pEE)
         {
             pEE->flags = flags;
-            if (linkIndex != -1)
+            if (linkIndex >= 0 && linkIndex < mp_poolEntryExits->GetSize())
                 pEE->pLink = mp_poolEntryExits->GetSlot(linkIndex);
             else
                 pEE->pLink = NULL;
         }
-        CGenericGameStorage::LoadDataFromWorkBuffer(&index, sizeof(index));
     }
     return true;
 }
@@ -2272,3 +2689,28 @@ bool C3dMarkers::SaveUser3dMarkers()
     return true;
 }
 
+// the ports write these whole in PC's 32-bit layout (#4421): CPed::Save's 0x18c, CVehicle::Save's sizeof on cl 13
+static_assert(sizeof(CPedSaveStructure) == 0x18c, "CPedSaveStructure is 0x18c bytes in PC's saves");
+static_assert(sizeof(CVehicleSaveStructure) == 0x68, "CVehicleSaveStructure is 0x68 bytes in PC's saves");
+// and the rest of what this file writes whole, at the sizes cl 13 gives them on PC (#4468). None holds a pointer, a
+// size_t or a long, so their layouts are the same on 64-bit Windows, 32-bit Linux and 64-bit Linux; these make a later
+// change that would break that fail to compile in a port instead of writing saves PC can't read
+static_assert(sizeof(CDamageManager) == 0x18, "CAutomobile's damage is 0x18 bytes in PC's saves");
+static_assert(sizeof(CObjectSaveStructure) == 0x30, "CObjectSaveStructure is 0x30 bytes in PC's saves");
+static_assert(sizeof(CPlayerPedDataSaveStructure) == 0x84, "CPlayerPedDataSaveStructure is 0x84 bytes in PC's saves");
+static_assert(sizeof(CPlayerInfoSaveStructure) == 0x28, "CPlayerInfoSaveStructure is 0x28 bytes in PC's saves");
+static_assert(sizeof(CZone) == 0x20, "CZone is 0x20 bytes in PC's saves");
+static_assert(sizeof(CZoneInfo) == 0x11, "CZoneInfo is 0x11 bytes in PC's saves");
+static_assert(sizeof(CStoredCar) == 0x40, "CStoredCar is 0x40 bytes in PC's saves");
+static_assert(sizeof(CSaveGarage) == 0x50, "CSaveGarage is 0x50 bytes in PC's saves");
+static_assert(sizeof(script_brain_struct) == 0x14, "script_brain_struct is 0x14 bytes in PC's saves");
+static_assert(sizeof(connect_lods_objects) == 8, "connect_lods_objects is 8 bytes in PC's saves");
+static_assert(sizeof(anim_group_attached_to_char) == 0x14, "anim_group_attached_to_char is 0x14 bytes in PC's saves");
+static_assert(sizeof(CNodesSwitchedOnOrOff) == 0x1c, "CNodesSwitchedOnOrOff is 0x1c bytes in PC's saves");
+static_assert(sizeof(CGangWarsSaveStructure) == 0x58, "CGangWarsSaveStructure is 0x58 bytes in PC's saves");
+static_assert(sizeof(CGangInfo) == 0x10, "CGangInfo is 0x10 bytes in PC's saves");
+static_assert(sizeof(CCarGenerator) == 0x20, "CCarGenerator is 0x20 bytes in PC's saves");
+static_assert(sizeof(TSpecialPlate) == 0x10, "TSpecialPlate is 0x10 bytes in PC's saves");
+static_assert(sizeof(CSetPiece) == 0x20, "CSetPiece is 0x20 bytes in PC's saves");
+static_assert(sizeof(CStuntJump) == 0x44, "CStuntJump is 0x44 bytes in PC's saves");
+static_assert(sizeof(C3dMarkers::user3dMarkers) == 0x1c, "user3dMarkers is 0x1c bytes in PC's saves");

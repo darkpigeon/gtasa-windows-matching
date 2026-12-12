@@ -5,9 +5,13 @@
 #include "../../../RenderWare/plugin/matfx/effectPipes.h"
 #include <math.h>
 #include <string.h>
+#if defined(_WIN64)
+#include <stddef.h>
+#include <stdint.h>
+#endif
 // Direct3D 9 (the DirectX 9.0b SDK's)
-#include "../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
-// the original's file works out Camera.h's constants at startup (8507e0, sa_modern#383)
+#include <d3d9.h>
+// the original's file works out Camera.h's constants at startup (8507e0, #383)
 #include "../../Core/Camera.h"
 #include "../../Effects/fx.h"
 #include "../../ModelInfo/VehicleModelInfo.h"
@@ -19,7 +23,7 @@
 
 #include "../../RwStuff/VisibilityPlugins.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too, or PC's own Direct3D values: the specular
+// The numbers left bare in this file (#4452) are Android's literals too, or PC's own Direct3D values: the specular
 // light's colours and range, the lighting and shininess scales (1.85f, 24.0f, 100.0f, clamped to 255), the texture
 // matrices' 4 x 4 identity, the vertex declaration's 5 elements and the texture factor's full alpha
 
@@ -209,7 +213,7 @@ RwBool CustomCarPipeInstanceD3D9CB(void *object, RxD3D9ResEntryHeader *resEntryH
             return FALSE;
 
         // the SDK's own instance code (nodeD3D9WorldSectorAllInOne.c) works out vbSize ahead of `managed` the same way,
-        // and the local keeps &vertexStream->offset in a register for the loop below (sa_modern#687, as DNInstance's sa_modern#800)
+        // and the local keeps &vertexStream->offset in a register for the loop below (#687, as DNInstance's #800)
         RwUInt32 vbSize = vertexStream->stride * resEntryHeader->totalNumVertex;
         vertexStream->managed = TRUE;
 
@@ -359,8 +363,8 @@ static RwBool D3D9GetTransScaleVector(CustomEnvMapPipeMaterialData *pEnvMatData,
 // vecMove's fields are first read in the late pool, after DotProduct reads vecForward's, which turns the dot product's
 // x term (near3's requirement below). `vecMove.MagnitudeSqr()` matches too; the written-out sum is 2 bytes off. The
 // function is PC only and Steam's copy is changed code, so its forms rest on 1.0's asm alone: the choices made only
-// for the bytes were tagged under sa_modern#2659 (closed). (fmb, 2026-11-20) The maintainer accepted them as one of equal forms
-// (class T on gtasa-windows-matching#16): `vecMove.MagnitudeSqr()` gives the same bytes as the Magnitude2DSqr test, and no witness can
+// for the bytes were tagged under #2659 (closed). (fmb, 2026-11-20) The maintainer accepted them as one of equal forms
+// (class T on #3296): `vecMove.MagnitudeSqr()` gives the same bytes as the Magnitude2DSqr test, and no witness can
 // choose.
 // (steamdr, 2026-11-15) Steam's VC10 copy is 5f40a0 (by hand). It's 632 bytes (230 masked instructions) off VC10's code
 // for this text, and not by form: Steam divides each sector difference by the sector size in each arm (`fsub; fdiv`),
@@ -397,7 +401,7 @@ static RwBool D3D9GetTransScaleVector(CustomEnvMapPipeMaterialData *pEnvMatData,
 // (frame, 2026-11-15) The FRAME MATCHES now (36 -> 8 bytes): each sector's fraction is written in both arms of an
 // if/else on the sector's low bit, as cl hoists the shared Abs(...) ahead of the test and keeps only the `1.0f -` in
 // one arm, but counts the frame references before that. The original's list, computed with frame-model.py and the
-// sa_modern#2554 packing rule (size, references, who reached the count first; size 4 then 12): fOffsetU 8, 1/WIDTH 7,
+// #2554 packing rule (size, references, who reached the count first; size 4 then 12): fOffsetU 8, 1/WIDTH 7,
 // 1/DEPTH 7, WIDTH 6, DEPTH 6, nSectorX 3, nSectorY 3, nPrevSectorX 3, nPrevSectorY 3, fPrevDist 3, fDist 3, the two
 // TransScl conversions 2 each; MapPos 13, vecMove 11, vecForward 7, vecAt 6. Packed: fOffsetU | 1/WIDTH | 1/DEPTH |
 // WIDTH | DEPTH | nSectorX+nPrevSectorY | nSectorY+nPrevSectorX+fPrevDist | fDist+conversions | MapPos | vecMove |
@@ -406,7 +410,7 @@ static RwBool D3D9GetTransScaleVector(CustomEnvMapPipeMaterialData *pEnvMatData,
 // Left, 8 bytes, operand order only: the original computes vecMove's x*x before y*y and loads vecMove.x first in the
 // dot product's x term (here y*y first, vecForward.x first). Assigning vecMove.y first fixes the first two (17 bytes:
 // the stores then go y first), the constructor, Magnitude*, DotProduct's argument order and Normalise order don't.
-// (frame2, 2026-11-15) 8 -> 4 bytes: a bracket round the move test's x*x (sa_modern#1706) puts it first, as the original has
+// (frame2, 2026-11-15) 8 -> 4 bytes: a bracket round the move test's x*x (#1706) puts it first, as the original has
 // it (brackets round y*y, round both, the whole sum, or the sum swapped don't). Left: the dot product's x term,
 // vecMove.x loaded first in the original. Not moved by DotProduct's argument order, the sum written out in either
 // order with or without a bracket round its x term, or the two Normalise calls swapped (6).
@@ -469,13 +473,13 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic, CustomEnvMapPipeMateria
                                 : 1.0f - CMaths::Abs((nPrevSectorY * DEPTH_OF_SECTOR - fPrevY) * (1.0f / DEPTH_OF_SECTOR));
         float fPrevDist = fV + fU;
 
-        // One of equal forms (was FAKEMATCH sa_modern#2659), accepted as the original's: class T, maintainer 2026-11-20
+        // One of equal forms (was FAKEMATCH #2659), accepted as the original's: class T, maintainer 2026-11-20
 
-        // on gtasa-windows-matching#16.
+        // on #3296.
         // vecMove by its constructor and the test through an inline, so its fields are numbered after vecForward's
         // (the dot product's x term); the written-out sum is 2 bytes off. MagnitudeSqr, not Magnitude2DSqr (the same
         // bytes): the original's copy of CVector::Magnitude2DSqr (61c0f0) is among TaskAttack.cpp's, so this earlier
-        // object didn't use it (sa_modern#3751)
+        // object didn't use it (#3751)
         CVector vecMove(MapPos.x - fPrevX, MapPos.y - fPrevY, 0.0f);
 
         bool bBackwards = false;
@@ -524,7 +528,11 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic, CustomEnvMapPipeMateria
 }
 
 
-#define SPECULAR_LIGHT_INDEX 1
+// Fix from SilentPatch (MIT, by Silent): CustomPipeRenderCB's specular light is device light 8, past every light
+// RenderWare numbers for the world (the sun and the six extra directionals, 0-6). PC used 1, the index RenderWare had
+// given one of the atomic's own lights: that light was replaced for the specular mesh and switched off for the
+// atomic's meshes after it, so lights on vehicles came and went with their materials
+#define SPECULAR_LIGHT_INDEX 8
 
 // inl2 (2026-11-12, inline cost): D3D9RenderNotLit (early 77, weighted 57) and RestoreSurfaceProperties (early 20, weighted 20)
 // probably aren't in this file in the original: cl emits a caller after every callee it can see, wherever the callee is
@@ -583,7 +591,7 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic, CustomEnvMapPipeMateria
 // recolour the whole function (149). Android's Alloc form (`if (pData) SetCustomEnvMapPipeAtomicDataDefaults(pData);`)
 // leaves this at 67 and takes 5d96f0 off (3), and `if (pAtomicData != NULL)` changes nothing.
 // (w5d, 2026-11-17) 93 -> 36 lines off (67 -> 3 with the auto_inline probe, masked 11 -> 1): AllocEnvMapPipeAtomicData
-// now stores New()'s result only into *ppData (libGTASA's rows; the early return is theirs too, sa_modern#2981). The cause was
+// now stores New()'s result only into *ppData (libGTASA's rows; the early return is theirs too, #2981). The cause was
 // upstream of the zero's weight: the inlined pData preferred both eax (New's result) and edi (CalculateEnvMapTransScale's argument),
 // tied, and took eax. Preferring edi alone, it takes edi in the first pass, the hole it leaves in edi's ranges cuts the
 // zero's second split down to the three allocation blocks (piece weight 2, prio 12), that piece takes ebx, and bSpecMap
@@ -593,10 +601,10 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic, CustomEnvMapPipeMateria
 // scheduler log the second load is ready at cycle 1 and outranks the first store (48128 vs 14336), so the original's
 // loads must each depend on the store before them; all 24 member orders, a pointer to the colour or to the material's
 // colour, an inlined copy helper (by reference or pointer), function or loop scope for the colour, brackets, casts, a
-// comma chain and an initialiser list leave it as it is. Not eligible or no change: sa_modern#2833's case return (code follows
-// the switch), sa_modern#2829's shared return (no early return here), sa_modern#2896's function scope for bEnvMap1/2, bSpecMap,
+// comma chain and an initialiser list leave it as it is. Not eligible or no change: #2833's case return (code follows
+// the switch), #2829's shared return (no early return here), #2896's function scope for bEnvMap1/2, bSpecMap,
 // fSpecular, fPower or transScale, the zero named in the defaults or the transScale stores, chained zero stores.
-// (d99, 2026-11-17) MATCHES (FAKEMATCH sa_modern#3021, two probes standing for one fact: the four render helpers are in another
+// (d99, 2026-11-17) MATCHES (FAKEMATCH #3021, two probes standing for one fact: the four render helpers are in another
 // source file in the original). The auto_inline probe round them keeps D3D9RenderNotLit and RestoreSurfaceProperties calls (36 -> 3);
 // the last 3 were the colour's byte copy, and they come from the same cause: when cl 13 has compiled SetSurfacePropertiesWithSpecular in this
 // unit it knows `&color` doesn't escape, so the scheduler gives the four stores no edge to the loads through the
@@ -617,6 +625,15 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
     const RwUInt32 geometryFlags = RpGeometryGetFlags(RpAtomicGetGeometry(atomic));
     const bool bNoExtraPasses = (CVisibilityPlugins::GetAtomicId(atomic) &
                                  (VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES_LOD | VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) != 0;
+    // Fix from SilentPatch (MIT, by Silent): blown-up vehicles are coloured right and don't shine. A wreck's atomics
+    // have VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES (BlowUpCar) and RenderOneNonRoad draws it scorched, with the directional
+    // light off (WorldReplaceNormalLightsWithScorched). bNoExtraPasses keeps the environment maps off it, but at
+    // Visual FX quality High and up the specular pass below ignores it, and its light (ambient 0.75, diffuse 0.25:
+    // CClouds::RenderHorizon) lit the wreck's specular materials far above the scorched darkness and made them shine.
+    // A scorched wreck gets no specular pass either. (SilentPatch also skips the two environment map passes there,
+    // which bNoExtraPasses already does in this source.)
+    const bool bScorched = (CVisibilityPlugins::GetAtomicId(atomic) & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES) &&
+                           !(RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS);
 
     _rwD3D9EnableClippingIfNeeded(atomic, type);
 
@@ -655,7 +672,7 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
         CustomEnvMapPipeMaterialData *pEnvMatData = ENVMAPPIPEDATAPTR(pMaterial);
         bool bEnvMap1 = (passMask & CARFX_ENVMAP1_PASS_BIT) && !bNoExtraPasses;
         // the flag's test as a `?:` (or a bool cast): its `shr 7; test dl, 1` is the original's, where `!= 0` and the bare
-        // `&` give a `test al, al; js` 13 bytes shorter (sa_modern#3470; no copy of an inline helper is in the original)
+        // `&` give a `test al, al; js` 13 bytes shorter (#3470; no copy of an inline helper is in the original)
         bool bEnvMap2 = (passMask & CARFX_ENVMAP2_PASS_BIT) && !bNoExtraPasses &&
                         ((geometryFlags & rpGEOMETRYTEXTURED2) ? true : false);
         bool bSpecMap;
@@ -666,6 +683,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
             bSpecMap = (passMask >> 2) & 1;
         else
             bSpecMap = (passMask & CARFX_SPECMAP_PASS_BIT) && !bNoExtraPasses;
+        if (bScorched)
+            bSpecMap = false;
 
         if (bSpecMap && lighting)
         {
@@ -913,13 +932,18 @@ void CClouds::RenderHorizon()
     specularLight.Direction.z = dir.z;
 
     specularLight.Type = D3DLIGHT_DIRECTIONAL;
-    specularLight.Diffuse.r = 0.25f;
-    specularLight.Diffuse.g = 0.25f;
-    specularLight.Diffuse.b = 0.25f;
+    // Fix from SilentPatch (MIT, by Silent; this part by aap): the specular pass's light adds only specular, no diffuse
+    // or ambient. CustomPipeRenderCB turns it on for every mesh with a specular map, on top of the world's lights, and
+    // its 0.25 diffuse and 0.75 ambient lit those parts of a vehicle (its paint, mostly) again: the sun's directional
+    // light a second time (once timecyc.dat's directional multiplier is read as 1.0, #5094), and an ambient term far
+    // above the timecycle's at night. 0.0 for both, alpha kept at 1.0.
+    specularLight.Diffuse.r = 0.0f;
+    specularLight.Diffuse.g = 0.0f;
+    specularLight.Diffuse.b = 0.0f;
     specularLight.Diffuse.a = 1.0f;
-    specularLight.Ambient.r = 0.75f;
-    specularLight.Ambient.g = 0.75f;
-    specularLight.Ambient.b = 0.75f;
+    specularLight.Ambient.r = 0.0f;
+    specularLight.Ambient.g = 0.0f;
+    specularLight.Ambient.b = 0.0f;
     specularLight.Ambient.a = 1.0f;
     specularLight.Specular.r = 0.65f;
     specularLight.Specular.g = 0.65f;
@@ -938,9 +962,9 @@ void CClouds::RenderHorizon()
 // straight to the count test's `return FALSE` (`retarget known`), laid out in place as in the original; with the last
 // return in an `else`, cross-jumping keeps that copy and the other two jump back to it. Every other layout tried (84
 // shapes, see the git history of this comment) keeps a different copy.
-// A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#2637), accepted on class K's footing (gtasa-windows-matching#16,
+// A stand-in for text neither binary can recover (was FAKEMATCH #2637), accepted on class K's footing (#3296,
 // 2026-11-20): the original returns the shade bit as `movzx eax, al; and eax, 1`. C2's demanded-bits pass (1072C8AB,
-// sa_modern#2636) folds a byte widening whose one narrow use is in the same block or an earlier one, so the original's mask sat
+// #2636) folds a byte widening whose one narrow use is in the same block or an earlier one, so the original's mask sat
 // in a later block or the value had two uses. Android has no such function (it's PC only, no libGTASA rows), so nothing
 // says what that was. bDebug's dead second def stands in: the join it makes keeps the mask in a later block until the
 // flag folds, after that pass. Every byte-level spelling of the last line folds the movzx (about 30 tried).
@@ -997,7 +1021,7 @@ void CCustomCarEnvMapPipeline::SetFxEnvTexture(RpMaterial *pMaterial, RwTexture 
     // it (810-820) and `pData->pEnvTexture = fxTexture;` on 825. (spl3, 2026-11-19) r15c gives the same code and DWARF
     // for either arm order, with or without the `== true`, so only that line order tells (Android's `if (fxTexture)`
     // first came from its own text, before wave 23 copied ours).
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#1691).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1691).
     // the `== true` on the Delete test. With the test plain, the logging compiler weighs Delete at 69
     // against inlT 74 and cl inlines it; compared `== true` it's 86 and stays a call, as in the original. libGTASA's 812
     // has its two columns 27 apart (6 and 33), as the plain test gives; the bracket this needs makes them 28
@@ -1270,7 +1294,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvMatCopyConstructorCB(void *dstObject, c
 
     if (!pDstData)
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2387).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
         // pNew isn't in the original's DWARF (Android assigns New() to pDstData); it only keeps
         // pDstData's colouring priority down (see above)
         CustomEnvMapPipeMaterialData *pNew = m_gEnvMapPipeMatDataPool->New();
@@ -1311,6 +1335,29 @@ void CopyCustomEnvMapPipeMaterialDataMemToDisk(CustomEnvMapPipeMaterialData *pMe
     pDiskData->pEnvTexture = pMemData->pEnvTexture;
 }
 
+#if defined(_WIN64)
+// The material plugin's DFF data is PC's 24 bytes: five floats and a 32-bit texture pointer, a value of the writing
+// process that a read never uses as one. With 64-bit pointers CustomEnvMapPipeMaterialDiskData is 32 bytes, its pointer
+// at offset 24, after the 24 the stream holds. So 64-bit Windows (#4835) writes PC's size, with the pointer's low dword
+// where PC's was, and a read leaves the pointer NULL, as the Linux port's x86-64 build does (#4668,
+// port/linux/renderer/pipes/CustomCarEnvMapPipeline.cpp)
+#define ENVMAP_DISK_DATA_SIZE 24
+#ifdef __clang__
+// VC7's offsetof (modern.py --x64's C++ headers) is a reinterpret_cast, which clang doesn't take as a constant: its
+// builtin, which every modern CRT's offsetof is (#4835)
+#define ENVMAP_OFFSETOF(type, member) __builtin_offsetof(type, member)
+#else
+#define ENVMAP_OFFSETOF(type, member) offsetof(type, member)
+#endif
+static_assert(ENVMAP_OFFSETOF(CustomEnvMapPipeMaterialDiskData, pEnvTexture) == ENVMAP_DISK_DATA_SIZE,
+              "the 64-bit layout puts the pointer after PC's 24 bytes");
+
+static void PutPcEnvTexture(CustomEnvMapPipeMaterialDiskData *pDiskData)
+{
+    uint32 texture = (uint32)(uintptr_t)pDiskData->pEnvTexture;
+    memcpy((uint8 *)pDiskData + ENVMAP_DISK_DATA_SIZE - sizeof(texture), &texture, sizeof(texture));
+}
+#endif
 
 // Android's text, without its tempDiskData.pEnvTexture = NULL before the read
 RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(RwStream *stream, RwInt32 binaryLength, void *object,
@@ -1318,6 +1365,11 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(RwStream *stream, R
 {
     CustomEnvMapPipeMaterialDiskData tempDiskData;
 
+#if defined(_WIN64)
+    // the ports' (#4835): the 24 bytes end before the pointer (above), so it is Android's NULL, not the rest of the
+    // stack
+    tempDiskData.pEnvTexture = NULL;
+#endif
     RwStreamRead(stream, &tempDiskData, binaryLength);
 
     CustomEnvMapPipeMaterialData **ppData = (CustomEnvMapPipeMaterialData **)((uint8 *)object + offsetInObject);
@@ -1362,16 +1414,22 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamWriteCB(RwStream *stream, 
     {
         CustomEnvMapPipeMaterialData tempData;
         CopyCustomEnvMapPipeMaterialDataMemToDisk(pData, &diskData);
+#if defined(_WIN64)
+        PutPcEnvTexture(&diskData);
+#endif
         RwStreamWrite(stream, &diskData, binaryLength);
         return stream;
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2390).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2390).
     // the bytes need a second copy of the write on the NULL path, but not its spelling (an `else`,
     // or NULL for pData, compile the same). (spl3, 2026-11-19) Mobile's revision has one copy. Under r15c, every
     // two-copy spelling gives libGTASA's code, but the copies merge, so the arm's block has no code left, and tempData
     // goes with it. libGTASA declares tempData (1225) in a lexical block, which only a single copy keeps
     CopyCustomEnvMapPipeMaterialDataMemToDisk(pData, &diskData);
+#if defined(_WIN64)
+    PutPcEnvTexture(&diskData);
+#endif
     RwStreamWrite(stream, &diskData, binaryLength);
     return stream;
 }
@@ -1382,7 +1440,11 @@ RwInt32 CCustomCarEnvMapPipeline::pluginEnvMatStreamGetSizeCB(const void *object
     if (!object)
         return 0;
 
+#if defined(_WIN64)
+    return ENVMAP_DISK_DATA_SIZE;  // PC's 24 bytes (above)
+#else
     return sizeof(CustomEnvMapPipeMaterialDiskData);
+#endif
 }
 
 void CCustomCarEnvMapPipeline::SetCustomEnvMapPipeAtomicDataDefaults(CustomEnvMapPipeAtomicData *pData)
@@ -1402,7 +1464,7 @@ CustomEnvMapPipeAtomicData *CCustomCarEnvMapPipeline::AllocEnvMapPipeAtomicData(
     if (pData == NULL)
     {
         *ppData = m_gEnvMapPipeAtmDataPool->New();
-        // The early return and the copy into pData are libGTASA's (sa_modern#2981). Every return row is the closing brace's
+        // The early return and the copy into pData are libGTASA's (#2981). Every return row is the closing brace's
         // (1271:1), which r15c gives only for a function with several returns: with one (`if (*ppData != NULL)
         // { pData = *ppData; ...}` or the copy after the test, then `return pData;`) the row moves to the return's
         // line. pData's location list is R1, then R2 from the store into *ppData, then R1: r15c gives that for this
@@ -1458,7 +1520,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmCopyConstructorCB(void *dstObject, c
 
     if (!pDstData)
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2387).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
         // pNew isn't in the original's DWARF (Android assigns New() to pDstData); as in
         // pluginEnvMatCopyConstructorCB, it only keeps pDstData's colouring priority down
         CustomEnvMapPipeAtomicData *pNew = m_gEnvMapPipeAtmDataPool->New();

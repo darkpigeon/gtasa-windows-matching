@@ -22,7 +22,7 @@
 #include "../Renderer/2DEffect.h"
 #include "../Weapons/WeaponInfo.h"
 #include <rwcore.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84f380-84f420, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84f380-84f420, #383)
 #include "../Vehicles/handlingMgr.h"
 
 #include "../Peds/PedGeometryAnalyser.h"
@@ -31,11 +31,11 @@
 // `(-m_box->m_width * 0.5f) + x`, not as a macro: libGTASA has the neg, the member, the product and the sums on
 // columns of their own, and an r15c splice of this text gives GetTileCentre's columns exactly (1812-1814) and
 // PlaceObject's and PlaceFurniture's with their `*`s aligned (1124-1126, 810-818: two spaces after m_width and
-// m_depth). Without the bracket cl makes x - width * 0.5f of it (sa_modern#759)
+// m_depth). Without the bracket cl makes x - width * 0.5f of it (#759)
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Interior.cpp has 20 of their 20 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: m_exitPts' eight points by index (the door's and inside points' links, set
 // one by one), directions and walls 0 to 3, the placement loops' try limits (100, 20) and a held object's
 // effectively endless life
@@ -69,8 +69,11 @@ int32 Interior_c::Init(RwV3d *pos)
         }
         else
         {
-            CGeneral::SetRandomSeed(
-                entityMat.GetTranslate().x * entityMat.GetTranslate().y * entityMat.GetTranslate().z + m_box->m_seed);
+            // the ports (#4660): cl converts a float to an unsigned through __ftol2's 64-bit integer, so a negative seed
+            // (a position's product) wraps; clang leaves it undefined, and arm64 makes every negative one 0
+            CGeneral::SetRandomSeed((uint32)(Int64)(entityMat.GetTranslate().x * entityMat.GetTranslate().y *
+                                                        entityMat.GetTranslate().z +
+                                                    m_box->m_seed));
         }
     }
 
@@ -124,7 +127,7 @@ bool8 Interior_c::GetBoundingBox(FurnitureEntity_c *pFurnitureEntity, CVector *p
 {
     if (m_box->m_type == IT_SHOP || m_box->m_type == IT_OFFICE || m_box->m_type == IT_OFFLICENSE)
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
         // tileX and tileY aren't in libGTASA's DWARF; Android starts minX/minY/maxX/maxY from
         // m_tileX/m_tileY and passes minX, minY (229 bytes differ)
         int32 tileX = pFurnitureEntity->m_tileX;
@@ -219,7 +222,7 @@ void Interior_c::CalcMatrix(RwV3d *pos)
     RwMatrixRotate(&m_mat, &rotAxis, m_box->m_rot, rwCOMBINEREPLACE);
     RwMatrixTranslate(&m_mat, pos, rwCOMBINEPOSTCONCAT);
 
-    // RV (gtasa-windows-matching#16): libGTASA copies m_mat into a TempMatrix first (DWARF 346, Android's text) and multiplies the copy;
+    // RV (#3296): libGTASA copies m_mat into a TempMatrix first (DWARF 346, Android's text) and multiplies the copy;
     // PC passes m_mat as both matrices and has no copy (with TempMatrix, 169 bytes differ: mac)
     RwMatrixMultiply(&m_mat, &m_mat, m_pInteriorGroup->GetEntity()->GetRwMatrix());
 }
@@ -828,7 +831,11 @@ CEntity *Interior_c::PlaceObject(bool8 isStealable, Furniture_c *pFurn, float x,
                     }
                 }
 
-                if (!stealDataSetup)
+                // A fix of PC's own overflow (#4427, soakD; GTA_FIXES: the wiki's Fixes page): the list only empties when
+                // the player goes through an entry exit to somewhere else, so interiors furnished in between add to it
+                // with no limit, and a 33rd entry overwrites m_pEntryExit, which Init reads. Past the end an object is
+                // left out, as one in no list is (Init's list of furnished interiors beside it already has this check)
+                if (!stealDataSetup && g_interiorMan.m_numStealableObjects < MAX_STEALABLE_INFOS)
                 {
                     g_interiorMan.m_stealableInfos[g_interiorMan.m_numStealableObjects].pEntity = pFurnEntity->m_pData;
                     g_interiorMan.m_stealableInfos[g_interiorMan.m_numStealableObjects].modelIndex =

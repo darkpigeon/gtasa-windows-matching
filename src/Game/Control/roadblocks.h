@@ -104,8 +104,8 @@ public:
     static void Init();
     // Android's (roadblocks.h:40) and libGTASA's DWARF's, after Init; no libGTASA unit defines it, and nothing on PC
     // calls it. It pays carctrl.cpp's count window (GenerateOneRandomCar, 430050) for sprite2d.h's
-    // radiosityVertexBuffer, which went for TempVertexBuffer.m_2d (sa_modern#3749). carctrl's room is 0..+32 (crU's cwprobe on
-    // main 85dc4753c after sa_modern#3777): one symbol fewer breaks 430050
+    // radiosityVertexBuffer, which went for TempVertexBuffer.m_2d (#3749). carctrl's room is 0..+32 (crU's cwprobe on
+    // main 85dc4753c after #3777): one symbol fewer breaks 430050
     static void GenerateFile();
     static void ClearScriptRoadBlocks();
     static void GenerateRoadBlocks();

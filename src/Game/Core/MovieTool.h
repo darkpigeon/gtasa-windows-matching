@@ -8,7 +8,7 @@
 // function statics, in the original's object order (Fire, Game, General, Globals, KeyGen, LoadMonitor, Main): Game.cpp
 // rather than General.cpp, whose .rdata has none of the shared header constants the others have, so it read few
 // headers; LoadMonitor.cpp rather than Main.cpp, which is open (the two bytes of 1 after the third copy, 8cd4d0, are
-// Main.cpp's since sa_modern#4235; either file fits them). The names are string literals: the linker keeps Camera.cpp's copies,
+// Main.cpp's since #4235; either file fits them). The names are string literals: the linker keeps Camera.cpp's copies,
 // the first in its order, and they come out after Camera.cpp's own .rdata constants, the last first (862f98-8630dc)
 static const char *gapszMovieToolCommands[] = {
     "do-nothing",

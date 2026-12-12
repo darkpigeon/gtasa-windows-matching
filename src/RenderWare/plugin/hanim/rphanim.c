@@ -1,14 +1,15 @@
 #include <string.h>
+#include <stdint.h>
 
 #include <rwcore.h>
 #include <rpworld.h>
-#include "RenderWare/tool/anim/rtanim.h"
+#include <rtanim.h>
 #include <rphanim.h>
 /* RwFrameGetRootMacro */
 #include "RenderWare/src/baframe.h"
 
 /* The numbers left in this file: `+ 15` and `& ~15` align the matrix arrays to 16 bytes (for the SSE skinning), a
-   hierarchy's stream header is 3 RwInt32s (and 3 more a node), and the free list's 128 is its block size (gtasa-windows-matching#32) */
+   hierarchy's stream header is 3 RwInt32s (and 3 more a node), and the free list's 128 is its block size (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/hanim/rphanim.c#1 $";
@@ -291,7 +292,8 @@ static RwStream *HAnimRead(RwStream *stream, RwInt32 binaryLength, void *object,
             else
             {
                 ptr = RwMalloc(sizeof(RwMatrix) * numNodes + 15, rwMEMHINTDUR_EVENT | rwID_HANIMPLUGIN);
-                pHierarchy->pMatrixArray = (RwMatrix *)(((RwUInt32)ptr + 15) & ~15);
+                /* the ports' (#4421): the address in a pointer-sized integer */
+                pHierarchy->pMatrixArray = (RwMatrix *)(((uintptr_t)ptr + 15) & ~15);
                 pHierarchy->pMatrixArrayUnaligned = ptr;
             }
 
@@ -365,7 +367,8 @@ RpHAnimHierarchy *RpHAnimHierarchyCreate(RwInt32 numNodes, RwUInt32 *nodeFlags, 
     if (!(flags & rpHANIMHIERARCHYNOMATRICES))
     {
         ptr = RwMalloc(sizeof(RwMatrix) * numNodes + 15, rwMEMHINTDUR_EVENT | rwID_HANIMPLUGIN);
-        pHierarchy->pMatrixArray = (RwMatrix *)(((RwUInt32)ptr + 15) & ~15);
+        /* the ports' (#4421): the address in a pointer-sized integer */
+        pHierarchy->pMatrixArray = (RwMatrix *)(((uintptr_t)ptr + 15) & ~15);
         pHierarchy->pMatrixArrayUnaligned = ptr;
     }
     else

@@ -1,13 +1,13 @@
-// FAKEMATCH (gtasa-windows-matching#35): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include <string.h>
 #include "matrix.h"
 #include "Maths.h"
 #include "Quaternion.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the subscripts of the rotations' temporaries
+// The numbers left bare in this file (#4452) are Android's literals too: the subscripts of the rotations' temporaries
 // (tmp and mat, each explained where it's declared), and 0 and 1 for the unit matrix
 
 CMatrix::CMatrix(const CMatrix &m) : m_pRwMat(NULL), m_owner(false)
@@ -481,7 +481,7 @@ void CMatrix::ForceUpVector(CVector NewUp)
     zz = NewUp.z;
 }
 
-// PC-only function with no name or use in any source (was FAKEMATCH sa_modern#3016; closed as unimprovable, maintainer 2026-11-19)
+// PC-only function with no name or use in any source (was FAKEMATCH #3016; closed as unimprovable, maintainer 2026-11-19)
 // MatrixReturnThis is the copy of a thiscall function of an unknown class that returns its object
 // (`mov eax, ecx`), which nothing in the exe calls. Without the class it's a free function with an invented name,
 // and `__fastcall` passes its object in ecx as `this` would be.
@@ -603,12 +603,14 @@ void CCompressedMatrixNotAligned::DecompressIntoFullMatrix(CMatrix &Matrix)
 
 void CCompressedMatrixNotAligned::CompressFromFullMatrix(CMatrix &Matrix)
 {
-    Matrix_xx = (Int8)(Matrix.xx * COMPRESSED_MATRIX_SCALE);
-    Matrix_yx = (Int8)(Matrix.yx * COMPRESSED_MATRIX_SCALE);
-    Matrix_zx = (Int8)(Matrix.zx * COMPRESSED_MATRIX_SCALE);
-    Matrix_xy = (Int8)(Matrix.xy * COMPRESSED_MATRIX_SCALE);
-    Matrix_yy = (Int8)(Matrix.yy * COMPRESSED_MATRIX_SCALE);
-    Matrix_zy = (Int8)(Matrix.zy * COMPRESSED_MATRIX_SCALE);
+    // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); an axis component past
+    // 1 (a scaled or sheared matrix; 129-370 seen) wraps
+    Matrix_xx = (Int8)ClFtol(Matrix.xx * COMPRESSED_MATRIX_SCALE);
+    Matrix_yx = (Int8)ClFtol(Matrix.yx * COMPRESSED_MATRIX_SCALE);
+    Matrix_zx = (Int8)ClFtol(Matrix.zx * COMPRESSED_MATRIX_SCALE);
+    Matrix_xy = (Int8)ClFtol(Matrix.xy * COMPRESSED_MATRIX_SCALE);
+    Matrix_yy = (Int8)ClFtol(Matrix.yy * COMPRESSED_MATRIX_SCALE);
+    Matrix_zy = (Int8)ClFtol(Matrix.zy * COMPRESSED_MATRIX_SCALE);
     CoorX = Matrix.tx;
     CoorY = Matrix.ty;
     CoorZ = Matrix.tz;
@@ -617,7 +619,7 @@ void CCompressedMatrixNotAligned::CompressFromFullMatrix(CMatrix &Matrix)
 // Update, UpdateRW, operator= and SetRotate(const CQuaternion &) are defined here, after the functions they call, as
 // the original's addresses have them (59bb60 to 59bbf0, after CompressFromFullMatrix and ahead of the constructors).
 // Android and libGTASA define them higher up (Matrix.cpp 118, 146, 175 and 344), where cl holds the first three to the
-// unit's end on the callees below them; without the precompiled header (sa_modern#3750) nothing holds SetRotate there, and it
+// unit's end on the callees below them; without the precompiled header (#3750) nothing holds SetRotate there, and it
 // came out ahead of its place
 void CMatrix::Update()
 {
@@ -642,7 +644,7 @@ void CMatrix::SetRotate(const CQuaternion &q)
 {
     // Android reads q's members in each product. The original copies q.z and q.w to stack slots with integer moves
     // before any arithmetic, which is how cl initialises float locals from memory: local copies of the members, as
-    // the symptom of 2026-11-12-1732 (docs/symptoms/README.md) 's operand kinds expect where Android's text can't give the code
+    // docs/symptoms/2026-11-12-1732's operand kinds expect where Android's text can't give the code
     // libGTASA's DWARF declares each local on a line of its own and names the products xx ... wz, which shadow the
     // members, so the stores go through GetRight(), GetForward() and GetUp(): an r15c splice of this form gives
     // libGTASA's rows and columns exactly (`this->xx = ...` puts every store at another column)

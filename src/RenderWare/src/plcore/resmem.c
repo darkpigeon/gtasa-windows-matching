@@ -1,4 +1,5 @@
 #include "resmem.h"
+#include <stdint.h>
 
 #include <string.h>
 
@@ -41,11 +42,11 @@ struct rwResHeapBlockHeader
 
 /* The tests for a free block are `~flags & rwRESHEAP_BLOCKUSED`, where Android has `!(flags & rwRESHEAP_BLOCKUSED)`.
  * The original's `mov; not; test dl, 1` is a complement the asm executes, and VC6 adds no `not` the source lacks:
- * `!(x & 1)`, `(x & 1) == 0` and the cast forms all give `test byte ptr [x], 1` (rw14, sa_modern#1839), in _rwResHeapAlloc,
+ * `!(x & 1)`, `(x & 1) == 0` and the cast forms all give `test byte ptr [x], 1` (rw14, #1839), in _rwResHeapAlloc,
  * _rwResHeapRealloc, splitBlock and _rwResHeapFree alike (of the other forms, only an xor, also a complement,
  * matches). Android's `!` is no evidence against it: Android's r15c
  * gives libGTASA's code and rows (482:9, 503:9) for all three spellings, so its decompiler picked one (zsrv's triage
- * on sa_modern#821). */
+ * on #821). */
 static void splitBlock(rwResHeapBlockHeader *block, RwUInt32 size)
 {
     rwResHeapBlockHeader *newBlock = (rwResHeapBlockHeader *)((RwUInt8 *)block + size + sizeof(rwResHeapBlockHeader));
@@ -79,8 +80,9 @@ RwBool _rwResHeapInit(void *resHeap, RwUInt32 size)
     rwResHeapHeader *heapInfo = (rwResHeapHeader *)resHeap;
     rwResHeapBlockHeader *firstBlock;
     RwInt32 blockSize;
-    RwUInt32 start = ((RwUInt32)resHeap + sizeof(rwResHeapHeader) + rwRESHEAPALIGNMASK) & ~rwRESHEAPALIGNMASK;
-    RwUInt32 end = ((RwUInt32)resHeap + size) & ~rwRESHEAPALIGNMASK;
+    /* the ports' (#4421): the address in a pointer-sized integer */
+    uintptr_t start = ((uintptr_t)resHeap + sizeof(rwResHeapHeader) + rwRESHEAPALIGNMASK) & ~rwRESHEAPALIGNMASK;
+    uintptr_t end = ((uintptr_t)resHeap + size) & ~rwRESHEAPALIGNMASK;
 
     blockSize = (RwInt32)(end - start - sizeof(rwResHeapBlockHeader));
 

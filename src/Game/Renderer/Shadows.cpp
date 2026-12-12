@@ -69,7 +69,7 @@ static RwImVertexIndex ShadowIndexList[SHADOW_INDEX_LIST_SIZE];
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Shadows.cpp has 79 of their 87 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: shadow intensities (128, two thirds of the strength), the render buffers' 6
 // indices and 4 vertices a quad (and 3 indices a triangle of a fan), the four corners of a shadow's quad, a permanent
 // shadow's fade over the last quarter of its duration, and the mission marker's 2048 ms pulse
@@ -554,7 +554,11 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
             else
                 bIsPlayerVehicle = (pVehicle == FindPlayerVehicle());
 
-            if (pVehicle->m_vecMoveSpeed.Magnitude() * CTimer::GetTimeStep() > 0.1f || bIsPlayerVehicle)
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC caches the shadow
+            // as a static one, kept until the car has gone 0.1 m from it, when it moves less than that in a frame:
+            // below 2.5 m/s at 25 fps but below 30 m/s at 300, where moving cars' shadows trail them in steps. Here
+            // the test is on a frame of PC's 25 fps (2.0 of time step), so at 25 fps nothing changes
+            if (pVehicle->m_vecMoveSpeed.Magnitude() * SHADOW_MOVING_FRAME_TIME_STEP > 0.1f || bIsPlayerVehicle)
             {
                 if (pVehicle->GetMatrix().GetUp().z > 0.0f)
                 {
@@ -623,7 +627,12 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID, RwTexture *pText
                 Blue = Blue * Strength;
             }
 
-            if (pCar->m_vecMoveSpeed.Magnitude() * CTimer::ms_fTimeStep > 0.4f || pCar == FindPlayerVehicle())
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC caches the light's
+            // pool as a static shadow, kept until the car has gone 0.4 m from it, when the car moves less than that in
+            // a frame: below 10 m/s at 25 fps but below 56 m/s at 140 and 120 m/s at 300, so moving cars' headlight
+            // pools trailed them by up to 0.4 m and moved in steps. Here the test is on a frame of PC's 25 fps (2.0 of
+            // time step), so at 25 fps nothing changes
+            if (pCar->m_vecMoveSpeed.Magnitude() * SHADOW_MOVING_FRAME_TIME_STEP > 0.4f || pCar == FindPlayerVehicle())
             {
                 StoreShadowToBeRendered(SHAD_TYPE_ADDITIVE, pTexture, pShadowPos, ForwardX, ForwardY, SideX, SideY,
                                         128, Red, Green, Blue, 6.0f, false, 1.0f, NULL,
@@ -687,7 +696,7 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
         return;
 
     CVector ShadowPos = pPhysical->GetPosition();
-    // ME (gtasa-windows-matching#16): libGTASA's oldZ is mobile's clamp of the root bone's height and its 0.85 drop here (Android's text);
+    // ME (#3296): libGTASA's oldZ is mobile's clamp of the root bone's height and its 0.85 drop here (Android's text);
     // PC takes the bone position as it is (rvn2, 2026-11-21)
     if (pPhysical->GetIsTypePed())
         ((CPed *)pPhysical)->GetBonePosition(ShadowPos, BONETAG_ROOT, false);
@@ -716,7 +725,7 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
         pRealTimeShadow->DrawBorderAroundTexture(borderColor);
 
         CVector sunVec = -CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue];
-        // ME (gtasa-windows-matching#16): libGTASA's modLength is mobile's limit on the sun's elevation here (Android's text), which PC
+        // ME (#3296): libGTASA's modLength is mobile's limit on the sun's elevation here (Android's text), which PC
         // doesn't have (rvn2, 2026-11-21)
         float azimuth = RADTODEG(CMaths::ATan2(sunVec.x, sunVec.y));
         float elevation = RADTODEG(CMaths::ATan2(sunVec.y, sunVec.z));
@@ -727,13 +736,13 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
 
         CalcPedShadowValues(dir, &ShadowFrontX, &ShadowFrontY, &ShadowSideX, &ShadowSideY,
                             &ShadowDisplacementX, &ShadowDisplacementY);
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA's row 1336 has no bracket here (its multiply at 39, 23 columns after the `-=` at
         // 16, as on the y line's 1337, and as Android writes it); without it cl 13 gives 9 other bytes
         ShadowPos.x -= (ShadowDisplacementX * 2.5f);
         ShadowPos.y -= ShadowDisplacementY * 2.5f;
 
-        // ME (gtasa-windows-matching#16): libGTASA's SHADOW_SCALE_FACTOR is mobile's choice of 1.5 for peds and 2.25 for vehicles
+        // ME (#3296): libGTASA's SHADOW_SCALE_FACTOR is mobile's choice of 1.5 for peds and 2.25 for vehicles
         // (Android's text); PC scales every real-time shadow by 1.5 (rvn2, 2026-11-21)
         StoreShadowToBeRendered(SHAD_TYPE_MASKCOLOR, pTexture, &ShadowPos, ShadowFrontX * 1.5f, ShadowFrontY * 1.5f,
                                 ShadowSideX * 1.5f, ShadowSideY * 1.5f, ShadowStrength, ShadowStrength,
@@ -813,8 +822,8 @@ void CShadows::SetRenderModeForShadowType(UInt8 ShadowType)
 
 // One corner of a quad on the water: U and V are worked out first, each with its own copy of the corner's offset from
 // the shadow's centre.
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2834).
-// U's functional cast `float(... + 1.0f) * 0.5f` is invented. U needs no bracket node (sa_modern#615) between
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2834).
+// U's functional cast `float(... + 1.0f) * 0.5f` is invented. U needs no bracket node (#615) between
 // its `+ 1.0f` and its `* 0.5f`, in all four corners: `(... + 1.0f) * 0.5f`, the C-style cast, a unary plus, U split in
 // two statements or in a block, `/ 2.0f` and 288 bracket shapes of U all keep it. A by-value inline halving it leaves
 // none either, but the original has no copy of one. The water pass is PC-only, so libGTASA has no rows for it either way.
@@ -830,10 +839,10 @@ void CShadows::SetRenderModeForShadowType(UInt8 ShadowType)
         RwIm3DVertexSetPos(&pVertex[N], (float)(VX), (float)(VY), Z + 0.06f); \
     }
 
-// Matches (a70, 2026-11-16) with the two parts s70 found (sa_modern#2831), both tagged under sa_modern#2834: U's functional cast in the
+// Matches (a70, 2026-11-16) with the two parts s70 found (#2831), both tagged under #2834: U's functional cast in the
 // water corners (an invented inline H round U until 2026-11-24), and MaxDeltaX/MaxDeltaY declared at function scope.
 // Without them it was 750 bytes off, all of it order in the four corners: cl 13's scheduler cut corner 0's region a
-// node early (U's inner sa_modern#615), and corner 0's V dot product took its x term first (its y members' $T numbers came two
+// node early (U's inner #615), and corner 0's V dot product took its x term first (its y members' $T numbers came two
 // locals-class symbols too high). The main pass is Android's.
 // PC has no skipDraw or useFullAlpha and takes no argument (Android's renderAdditive; Main.cpp's calls push nothing):
 // every shadow is drawn and the list is always emptied.
@@ -843,7 +852,7 @@ void CShadows::RenderStoredShadows()
     CVector ShadowPos;
     CColPoint TestColPoint;
     UInt8 lightingMult;
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2834).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2834).
     // libGTASA's DWARF declares MaxDeltaX and MaxDeltaY inside the RenderShadowNum block (lines
     // 1659/1660), and this contradicts it. Declared here they leave two locals-class symbols fewer ahead of the first
     // water corner, which gives its V dot product the original's term order. Dropping TestColPoint (DWARF line 1573,
@@ -1223,9 +1232,9 @@ void CShadows::CastRealTimeShadowSectorList(CPtrList &list, float XMin, float YM
     }
 }
 
-// (last2, 2026-11-15) MATCHED, with ten redundant brackets that only set C2's late-temporary numbers (sa_modern#2735: accepted
+// (last2, 2026-11-15) MATCHED, with ten redundant brackets that only set C2's late-temporary numbers (#2735: accepted
 // as readable 2026-11-24; the plane-z loop's nest of four is single pairs since sch, 2026-11-26, see the loop;
-// rank arithmetic of sa_modern#2727, tvhook): ForwardTX's and SideTX's right-hand sides (+1 each to the function walk ahead of the
+// rank arithmetic of #2727, tvhook): ForwardTX's and SideTX's right-hand sides (+1 each to the function walk ahead of the
 // plane read, so the plane's array pointer [tv+0] ranks above Tri*10's temp), the first product of the first two
 // closing cuts' Distance (+1 each after it, so the edges' net shift stays 0 mod 4), four in the plane-z loop (52
 // unroller temps each before the bunch loop, so C*12's temp passes pOurBunch's rank), and two in the second closing cut.
@@ -1749,19 +1758,13 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                                       NormOffSet) /
                                                                     normal.z);
 
+                                                // Fix from SilentPatch (MIT, by Silent): the shadow's points go back
+                                                // to the world through the entity's whole matrix. PC takes only the
+                                                // right and forward vectors' x and y and adds the height unturned, so
+                                                // on an object rotated about X or Y (a ramp, a tilted roof) the shadow
+                                                // or light landed beside the surface or hung in the air
                                                 for (int32 C = 0; C < PointsOnToList; C++)
-                                                {
-                                                    const float TempListX = pToList[C].x;
-                                                    pToList[C].x = ((pToList[C].x * pEntity->GetMatrix().GetRight().x) +
-                                                                    (pToList[C].y * pEntity->GetMatrix().GetForward().x)) +
-                                                                   pEntity->GetPosition().x;
-                                                    pToList[C].y = ((TempListX * pEntity->GetMatrix().GetRight().y) +
-                                                                    (pToList[C].y * pEntity->GetMatrix().GetForward().y)) +
-                                                                   pEntity->GetPosition().y;
-                                                    // libGTASA's 3042 keeps the load, the add and the store on
-                                                    // the `+=` (27), GetPosition().z's member at 53
-                                                    pToList[C].z += pEntity->GetPosition().z;
-                                                }
+                                                    pToList[C] = pEntity->GetMatrix() * pToList[C];
 
                                                 *lightingMult = pColData->m_pTriangleArray[Tri].m_nLighting;
 
@@ -1924,9 +1927,9 @@ void CShadows::CastShadowEntityXYZ(CEntity *pEntity, CVector *pShadowPos, float 
     RwMatrix shadowMatrix = *RwFrameGetMatrix(RwCameraGetFrame(shadowCamera->GetRwCamera()));
 
     // Accepted as the original's: RV, PC's own code excludes mobile's form
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#2933).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #2933).
     // libGTASA's DWARF lists Xaxis (Shadows.cpp:3481, [no location], with a Yaxis and Zaxis PC
-    // doesn't use) BEFORE the formal parameters, which makes the three function-local statics (sa_modern#3549's rule; clang
+    // doesn't use) BEFORE the formal parameters, which makes the three function-local statics (#3549's rule; clang
     // r15c hoists a block's static to the function DIE, so the DWARF can't show its scope). As a static cl passes its
     // .rdata address, where PC builds it on the stack (try-func 70a040 differs), so PC's is a plain local and the DWARF
     // backs neither its scope nor its storage. At function level the frame changes (792 bytes, 6 masked instructions).
@@ -2020,7 +2023,10 @@ void CShadows::UpdateStaticShadows()
     {
         if (aStaticShadows[C].pFirstBunch && !aStaticShadows[C].UpdatedThisFrame &&
             (!aStaticShadows[C].bFromTree ||
-             CTimer::m_snTimeInMilliseconds > aStaticShadows[C].TimeAdded + TREE_SHADOW_KEEP_TIME))
+             // PC: `m_snTimeInMilliseconds > TimeAdded + TREE_SHADOW_KEEP_TIME`, so a tree's shadow added before the
+             // clock wrapped at 2^32 ms (49.7 days) kept its slot until it came back round (#4427, wrapA): the time
+             // since (only ever the clock's time) is the unsigned difference, the same below the wrap
+             CTimer::m_snTimeInMilliseconds - aStaticShadows[C].TimeAdded > TREE_SHADOW_KEEP_TIME))
         {
             aStaticShadows[C].Free();
         }
@@ -2253,7 +2259,12 @@ void CShadows::RenderExtraPlayerShadows()
             {
                 CVector Diff = CPointLights::aLights[Light].Coors - FindPlayerCoors();
                 const float Distance = Diff.Magnitude();
-                if (Distance < CPointLights::aLights[Light].Range)
+                // PC tests only the range: a light exactly at the player's car (HEIST2: the plane wrecked with the
+                // player in it) has a Distance of 0, so Diff below became NaN and the shadow was stored at
+                // NaN coordinates. RenderStoredShadows then converted those to sector numbers, which is undefined:
+                // x86 gives INT_MIN and draws nothing, arm64 gives 0 and walked sector (0, 0) with NaN polygons
+                // (#4427, msnSan: UBSan, HEIST2). Such a light casts no shadow of the car, as PC drew none
+                if (Distance > 0.0f && Distance < CPointLights::aLights[Light].Range)
                 {
                     Int16 Darkness;
                     if (Distance < CPointLights::aLights[Light].Range * 0.5f)
@@ -2362,7 +2373,7 @@ void CShadows::RenderIndicatorShadow(u_native ID, UInt8 Type, RwTexture *pTextur
     float DistX, DistY, Dist, ColourMult;
     UInt8 Red, Green, Blue;
 
-    // FAKEMATCH (gtasa-windows-matching#18): a dead block that holds the function in cl's emission order (the bytes are the same without
+    // FAKEMATCH (#4216): a dead block that holds the function in cl's emission order (the bytes are the same without
     // it), whose text is partly inferred. Backed: the StoreStaticShadow call (the original's copy, 70ccb0, comes out
     // last, after UpdatePermanentShadows, in StoreStaticShadow's pass; with no call it comes out first, after
     // RenderStuffInBuffer, and a GeneratePolysForStaticShadow call puts it a pass short), whose first nine arguments

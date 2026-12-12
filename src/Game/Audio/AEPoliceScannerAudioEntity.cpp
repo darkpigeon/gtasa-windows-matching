@@ -1,6 +1,6 @@
 // FinishedPlayingScannerDialogue's (4e6c30) eax and ecx follow AudioEngine's symbol number mod 64 against its timer's
-// and AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE's (sa_modern#802): with AudioEngine.h at its place in this list it matches (m65, on
-// 6557b10d2: top-of-file shifts of 0-5, 34-45 and 61-63 kept it; by crU's cwprobe on main 85dc4753c after sa_modern#3777, with
+// and AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE's (#802): with AudioEngine.h at its place in this list it matches (m65, on
+// 6557b10d2: top-of-file shifts of 0-5, 34-45 and 61-63 kept it; by crU's cwprobe on main 85dc4753c after #3777, with
 // AudioEngine at 22 mod 64, 0-26 and 42-63 keep it, a room of -22..+26), so a header change ahead of it can swap them
 // again
 #include "AEPoliceScannerAudioEntity.h"
@@ -25,7 +25,7 @@
 #include "../Vehicles/Vehicle.h"
 #include "AEVehicleAudioEntity.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: a zone's quarters (0.25f) that pick the
+// The numbers left bare in this file (#4452) are Android's literals too: a zone's quarters (0.25f) that pick the
 // direction said with its name, the zones' 8-character text labels and the two players
 
 // the delays and volumes, from this binary: Android has them as constants
@@ -119,7 +119,11 @@ void CAEPoliceScannerAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayT
             PlayLoadedDialogue();
     }
     else if (s_bStoppingScanner)
-        pSound->SetEmittedVolume(pSound->GetEmittedVolume() - AE_PS_VOL_FADE_STEP);
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A scanner report cut off
+        // (CJ out of the car, the wanted level gone) fades by AE_PS_VOL_FADE_STEP (6 dB) a frame until its sound ends,
+        // so 30 dB down in 0.2 s at 25 fps and 0.04 s at 140. Here the step is a time step's, half PC's a frame, so at
+        // 25 fps (2.0 of time step) nothing changes
+        pSound->SetEmittedVolume(pSound->GetEmittedVolume() - AE_PS_VOL_FADE_STEP * 0.5f * CTimer::GetTimeStep());
     else if (pSound->GetLength() > 0 && PlayTime > pSound->GetLength() - AE_PS_OVERLAP &&
              pSound->GetBankSlotID() != SND_BANK_SLOT_SCANNER_AREA)
     {
@@ -148,7 +152,12 @@ void CAEPoliceScannerAudioEntity::Service()
     case AE_PS_PLAYING:
         return;
     case AE_PS_LOADING:
-        if (CTimer::GetTimeInMilliseconds() > s_nAbortPlaybackTime || s_bStoppingScanner)
+        // A fix of PC's own (#4427, wrapA): PC compares these times with the clock as plain numbers (`now > abort`,
+        // `now >= start`, `now < next`). The game clock is saved and wraps to 0 after 2^32 ms (49.7 days of play):
+        // a time from before the wrap stayed above the clock after it (a dialogue never loading, never starting, or
+        // no new one for up to 49.7 days) and one overflowing past it came out small. The signed difference is PC's
+        // answer for these times of seconds ahead
+        if (CTimer::HasPassed(s_nAbortPlaybackTime) || s_bStoppingScanner)
             FinishedPlayingScannerDialogue();
         else
             LoadSlots();
@@ -159,7 +168,7 @@ void CAEPoliceScannerAudioEntity::Service()
             FinishedPlayingScannerDialogue();
             break;
         }
-        if (CTimer::GetTimeInMilliseconds() >= s_nPlaybackStartTime)
+        if (s_nPlaybackStartTime == 0 || CTimer::HasReached(s_nPlaybackStartTime))
         {
             // libGTASA's select row 1282:8 is an if's condition; `= AE_PS_ON_FOOT_VOLUME; if (...) = 0.0f;` fits it too
             if (CAEVehicleAudioEntity::s_pPlayerAttachedForRadio)
@@ -180,7 +189,7 @@ void CAEPoliceScannerAudioEntity::Service()
             FinishedPlayingScannerDialogue();
             break;
         }
-        if (CTimer::GetTimeInMilliseconds() >= s_nPlaybackStartTime)
+        if (s_nPlaybackStartTime == 0 || CTimer::HasReached(s_nPlaybackStartTime))
         {
             if (s_pPSControlling)
             {
@@ -241,7 +250,10 @@ Bool8 CAEPoliceScannerAudioEntity::CanWePlayNewScannerDialogue()
     if (s_nScannerPlaybackState != AE_PS_IDLE)
         return false;
 
-    if (CTimer::GetTimeInMilliseconds() < s_NextNewScannerDialogueTime)
+    // PC: `now < next`, the next set AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE ahead (0 before any) (#4427, wrapA): the time
+    // since that was set, unsigned, is PC's answer below the wrap however long ago it was
+    if (CTimer::GetTimeInMilliseconds() - (s_NextNewScannerDialogueTime - AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE) <
+        AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE)
         return false;
 
     if (TheCamera.m_WideScreenOn)
@@ -433,9 +445,14 @@ static char gszCrimeAreaNameLookup[AE_PS_NUM_CRIME_AREAS][8] = {
     "LDM",    "LEAFY",  "PROBE",  "LDS",    "LINDEN", "LMEX",   "CHC",    "LFL",    "LSINL",  "LAIR",  "???",
     "VAIR",   "LVA",    "MAR",    "MKT",    "MARKST", "MART",   "HILLP",  "MONT",   "MONINT", "MTCHI", "MUL",
     "MULINT", "NROCK",  "LDOC",   "OCEAF",  "OCTAN",  "OVS",    "OPEN",   "BAYV",   "PALO",   "PARA",  "PILG",
-    "PINT",   "PLS",    "PRP",    "????",   "RIE",    "RED",    "REDE",   "REDW",   "TOM",    "RIH",   "ROCE",
+    // Fix from SilentPatch (MIT, by Silent): the scanner names Queens and Temple right. The area sounds are in their
+    // names' alphabetical order, and this entry's (115, between Prickle Pine and Randolph Industrial Estate) is Queens,
+    // but PC's label here was "????", which no zone has, while Queens's zones (label WESTP) found only the WESTP entry
+    // further down, which has no sound, so Queens went unnamed. Temple's zones (label SUN) found the first of two SUN
+    // entries, the sound before Temple's: that one is "????" now, so they find the second
+    "PINT",   "PLS",    "PRP",    "WESTP",  "RIE",    "RED",    "REDE",   "REDW",   "TOM",    "RIH",   "ROCE",
     "RSE",    "RSW",    "ROD",    "ROY",    "SASO",   "SANB",   "CIVI",   "SMB",    "CREEK",  "SHERR", "SRY",
-    "SPIN",   "STAR",   "SUN",    "SUN",    "BIGE",   "CAM",    "RING",   "ISLE",   "FARM",   "DRAG",  "HIGH",
+    "SPIN",   "STAR",   "????",   "SUN",    "BIGE",   "CAM",    "RING",   "ISLE",   "FARM",   "DRAG",  "HIGH",
     "MAKO",   "PANOP",  "PINK",   "PIRA",   "DAM",    "VISA",   "ROBAD",  "UNITY",  "VALLE",  "BLUF",  "MEAD",
     "VERO",   "VIN",    "WHET",   "WWE",    "LIND",   "YBELL",  "YELLOW", "VE",     "LA",     "SF",    "SAN_AND",
     "JEF",    "PER1",   "YBELL1", "YBELL2", "STRIP",  "WESTP",  "CUNTC1", "CUNTC2", "CUNTC3", "KINC1", "KINC2",
@@ -497,8 +514,12 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, int Crim
         return;
 
     CrimeSlots[AE_PS_INSTRUCTION_SLOT].BankID = SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+    // A fix of PC's own read past the array (#4427, GTA_FIXES: the wiki's Fixes page). CAEAudioUtility's
+    // GetRandomNumberInRange includes its maximum, so PC's 0 to 3 picks index 3 one report in four: on PC that's the
+    // array's two padding bytes, 0, so "head to a 10" twice as often; elsewhere whatever the compiler puts after the
+    // array. Android's range is 0 to 2, as here
     CrimeSlots[AE_PS_INSTRUCTION_SLOT].SoundID =
-        gnCrimeInstructions[CAEAudioUtility::GetRandomNumberInRange(0, AE_PS_NUM_CRIME_INSTRUCTIONS)];
+        gnCrimeInstructions[CAEAudioUtility::GetRandomNumberInRange(0, AE_PS_NUM_CRIME_INSTRUCTIONS - 1)];
     CrimeSlots[AE_PS_NUMBER_SLOT].BankID = SND_BANK_SCRIPT_SCANNER_NUMBERS;
     CrimeSlots[AE_PS_NUMBER_SLOT].SoundID = gnCrimeNumberLookup[CrimeType];
 
@@ -552,9 +573,13 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, int Crim
             CrimeSlots[AE_PS_AREA_SLOT].BankID = SND_BANK_SCRIPT_SCANNER_AREAS;
             CrimeSlots[AE_PS_AREA_SLOT].SoundID = gnCrimeAreaSoundLookup[i];
 
+            // PC takes the member's address with no test of the pointer: with no second player, FindPlayerWanted(1)
+            // is NULL and the address is the member's offset, which is never this. Forming it is undefined (#4427,
+            // msnSan: UBSan, a crime reported in STEAL1), so a player with no wanted record is now skipped
             for (nPlayer = 0; nPlayer < 2; nPlayer++)
             {
-                if (&FindPlayerWanted(nPlayer)->m_PoliceScannerAudioEntity == this)
+                CWanted *pWanted = FindPlayerWanted(nPlayer);
+                if (pWanted && &pWanted->m_PoliceScannerAudioEntity == this)
                     pPlayerPed = FindPlayerPed(nPlayer);
             }
 

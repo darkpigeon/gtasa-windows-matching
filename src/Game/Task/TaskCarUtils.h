@@ -95,6 +95,7 @@ public:
     static int ComputeTargetDoorToExit(const CVehicle &vehicle, const CPed &ped);
     static int ComputeTargetDoorToEnterAsPassenger(const CVehicle &vehicle, const int iSeat);
     static int ComputePassengerIndexFromCarDoor(const CVehicle &vehicle, const int iDoor);
+    static CPed *ComputePassengerFromCarDoor(const CVehicle &vehicle, const int iDoor);  // #4427 (ubF): ours, not PC's
     static bool IsPlayerToQuitCarEnter(const CPed &ped, const CVehicle &vehicle, const int iEnterCarStartTime,
                                        CTask *pSubTask);
     static bool IsPathToDoorBlockedByVehicleCollisionModel(const CPed &ped, CVehicle &vehicle, const CVector &door_pos);

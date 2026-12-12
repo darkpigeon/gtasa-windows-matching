@@ -1,6 +1,6 @@
 #include "Dummy.h"
 #include "Pools.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84dab0-84db50, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84dab0-84db50, #383)
 #include "Camera.h"
 #include "../Vehicles/handlingMgr.h"
 

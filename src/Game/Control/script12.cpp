@@ -47,7 +47,7 @@
 #include "gangwars.h"
 // CutsceneMgr.h and tag.h after gangwars.h: the unit parses them itself (build.SHORT_PCH_UNITS), and the original's
 // copy run ends with CCutsceneMgr::GetCutsceneOffset and CTagManager::GetNumTagged (4746f0, 474700), after
-// CGangWars::GetTerritoryUnderControlPercentage (4746e0) (includes fitted to the original's layout, sa_modern#3751 fpa)
+// CGangWars::GetTerritoryUnderControlPercentage (4746e0) (includes fitted to the original's layout, #3751 fpa)
 #include "../Animation/CutsceneMgr.h"
 #include "tag.h"
 #include "../FrontEnd/Radar.h"
@@ -88,7 +88,7 @@
 #include "../Weapons/explosion.h"
 #include "../skeleton/skeleton.h"
 #include "../Core/ModelIds.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84a960-84aa00, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84a960-84aa00, #383)
 #include "../Vehicles/handlingMgr.h"
 
 // Maths.h's DEGTORAD: its outer brackets change how cl schedules the product, and the original's conversions in this
@@ -97,7 +97,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script12.cpp has 3 of their 3 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints left are Android's literals too: the local text buffers' sizes, a menu's eleven optional labels (one
 // argument each), the closest-search's 9999 start and an intro rectangle's black at alpha 190.
 
@@ -295,7 +295,7 @@ Int8 CRunningScript::ProcessCommands2200To2299(Int32 CurrCommand)
         return 0;
     case COMMAND_TASK_USE_CLOSEST_MAP_ATTRACTOR:
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA's DWARF declares pNearestEffect/pNearestEntity in vPos's block (636/637), and its
         // rows there are the NULL stores: Android's `C2dEffect *pNearestEffect = NULL;` at the stores below. Declared
         // there, cl 13's frame changes (1232 bytes off from +17)
@@ -661,8 +661,9 @@ Int8 CRunningScript::ProcessCommands2200To2299(Int32 CurrCommand)
 
             int32 orientation = ScriptParams[6];
 
-            NewX = NewX * HUD_MULT_X;
-            column_size = column_size * HUD_MULT_X;
+            // PC's stretched screen: the HUD draws the menu inside the 4:3 transform (#5554, HUD_STRETCH_X)
+            NewX = NewX * HUD_STRETCH_X;
+            column_size = column_size * HUD_STRETCH_X;
             NewY = NewY * HUD_MULT_Y;
 
             ScriptParams[0] = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, pTitle, NewX, NewY, column_size,
@@ -1076,7 +1077,7 @@ Int8 CRunningScript::ProcessCommands2300To2399(Int32 CurrCommand)
         CPostEffects::ScriptHeatHazeFXSwitch(ScriptParams[0]);
         return 0;
     case COMMAND_IS_HELP_MESSAGE_BEING_DISPLAYED:
-        // ME (gtasa-windows-matching#16): libGTASA's nNumQueuedMessages and pWidgetHelpText are mobile's help-widget query here (Android's
+        // ME (#3296): libGTASA's nNumQueuedMessages and pWidgetHelpText are mobile's help-widget query here (Android's
         // text); PC asks CHud whether a help message is shown (rvn2, 2026-11-21)
         LatestCmpFlagResult = CHud::HelpMessageShown();
         UpdateCompareFlag(LatestCmpFlagResult);
@@ -1206,6 +1207,12 @@ Int8 CRunningScript::ProcessCommands2300To2399(Int32 CurrCommand)
     case COMMAND_START_NEW_STREAMED_SCRIPT:
     {
         CRunningScript *pNewOne;
+        // all the scripts running: this one waits on this command (CTheScripts::AllScriptsRunning)
+        if (CTheScripts::AllScriptsRunning())
+        {
+            PCPointer -= sizeof(Int16);
+            return 1;
+        }
         CollectParameters(1);
         ScriptParams[0] = CTheScripts::StreamedScripts.GetProperIndexFromIndexUsedByScript(ScriptParams[0]);
         pNewOne = CTheScripts::StreamedScripts.StartNewStreamedScript(ScriptParams[0]);
@@ -1528,8 +1535,9 @@ Int8 CRunningScript::ProcessCommands2300To2399(Int32 CurrCommand)
 
             int32 nSwirl = ScriptParams[0];
 
-            fPosXTop = fPosXTop * HUD_MULT_X;
-            fPosXBottom = fPosXBottom * HUD_MULT_X;
+            // PC's stretched screen: the HUD draws the window inside the 4:3 transform (#5554, HUD_STRETCH_X)
+            fPosXTop = fPosXTop * HUD_STRETCH_X;
+            fPosXBottom = fPosXBottom * HUD_STRETCH_X;
             fPosYTop = fPosYTop * HUD_MULT_Y;
             fPosYBottom = fPosYBottom * HUD_MULT_Y;
 
@@ -1987,9 +1995,10 @@ Int8 CRunningScript::ProcessCommands2400To2499(Int32 CurrCommand)
         Bool bInput = ScriptParams[4];
         Bool bBorder = ScriptParams[5];
         int32 orientation = ScriptParams[6];
-        NewX = NewX * HUD_MULT_X;
+        // PC's stretched screen: the HUD draws the menu inside the 4:3 transform (#5554, HUD_STRETCH_X)
+        NewX = NewX * HUD_STRETCH_X;
         // Android scales it by the screen's height here
-        column_size = column_size * HUD_MULT_X;
+        column_size = column_size * HUD_STRETCH_X;
         NewY = NewY * HUD_MULT_Y;
         ScriptParams[0] = CMenuSystem::CreateNewMenu(MENU_TYPE_GRID, pTitle, NewX, NewY, column_size, num_columns,
                                                      bInput, bBorder, orientation);
@@ -2214,7 +2223,8 @@ Int8 CRunningScript::ProcessCommands2400To2499(Int32 CurrCommand)
         {
             const int iCopy = CDecisionMakerTypes::GetDecisionMakerTypes()->CopyDecisionMaker(iDecisionMakerIndex, 0,
                                                                                               IsThisAMissionScript);
-            TempID = CTheScripts::GetNewUniqueScriptThingIndex(iCopy, SCRIPT_THING_DECISION_MAKER);
+            // -1 when the decision makers are taken: PC wrote ScriptReferenceIndex[-1] (#4427, see AddDecisionMaker)
+            TempID = iCopy >= 0 ? CTheScripts::GetNewUniqueScriptThingIndex(iCopy, SCRIPT_THING_DECISION_MAKER) : -1;
             ScriptParams[0] = TempID;
             if (IsThisAMissionScript)
             {

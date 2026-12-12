@@ -44,7 +44,7 @@
 #include <stdio.h>
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: CRGBA colours and full alphas (255), the
+// The numbers left bare in this file (#4452) are Android's literals too: CRGBA colours and full alphas (255), the
 // shapes the comments at their functions explain (DrawRadarMask's corners, ShowRadarTraceWithHeight's arrows,
 // ClipRadarPoly's quads and the radar's corners as -1 to 1), CalculateBlipAlpha's fade (by 255 over 6 radar units, to
 // no lower than 70), ShowRadarMarker's 1.4f arms, the 3D marker cones' sizes and heights over a vehicle, a ped or an
@@ -155,6 +155,9 @@ uint8 CRadar::airstrip_location;
 CSprite2d CRadar::RadarBlipSprites[MAX_RADAR_SPRITE_BLIPS];
 
 // the radar's size and position are given for a 640 x 448 screen (SCALE_HUD_X and SCALE_HUD_Y)
+// MAP_SCREEN_X: a place on the menu's map screen, laid out on PC's stretched 640 wide screen as the menus are, which
+// drawMenu's transform draws as a 4:3 screen in the middle (#5554)
+#define MAP_SCREEN_X(x) ((x) * HUD_STRETCH_X)
 // Maths.h's DEGTORAD: libGTASA's rows 1169:38 and 1325:98 put the multiply and the divide in one column (was written
 // out, `x * PI / 180.0f`)
 
@@ -335,12 +338,14 @@ int32 CRadar::GetActualBlipArrayIndex(int32 Index)
     return -1;
 }
 
-// PC's prints the entry's name next to its icon, which Android's doesn't. Original bug: the sprites without a name (0 to
-// 2, 4 and 56) leave pText unset, and PrintString still gets it (the original reads the slot it shares with y_position).
-// The cases are in the order the original lays out their code, which is also the order of its strings.
+// PC's prints the entry's name next to its icon, which Android's doesn't. The cases are in the order the original lays
+// out their code, which is also the order of its strings.
 void CRadar::DrawLegend(Int32 x_position, Int32 y_position, Int32 legend_list_num)
 {
-    char *pText;
+    // A fix of PC's own bug (#4427): the sprites without a name (0 to 2, 4 and 56) left pText unset, and PC printed
+    // whatever its slot held (the one it shares with y_position). No stock script puts them in the legend; such an
+    // entry now has its icon and no name
+    char *pText = NULL;
     switch (legend_list_num)
     {
     case RADAR_SPRITE_MAP_HERE:
@@ -537,8 +542,9 @@ void CRadar::DrawLegend(Int32 x_position, Int32 y_position, Int32 legend_list_nu
         break;
     }
 
-    CFont::PrintString(x_position + HUD_MULT_X * RADAR_LEGEND_TEXT_OFFSET_X,
-                       y_position + HUD_MULT_Y * RADAR_LEGEND_TEXT_OFFSET_Y, pText);
+    if (pText)
+        CFont::PrintString(x_position + HUD_MULT_X * RADAR_LEGEND_TEXT_OFFSET_X,
+                           y_position + HUD_MULT_Y * RADAR_LEGEND_TEXT_OFFSET_Y, pText);
 
     if (legend_list_num >= 0)
     {
@@ -645,10 +651,10 @@ void CRadar::LimitToMap(float *pXPos, float *pYPos)
     else
         limit_amount = FrontEndMenuManager.NEW_MAP_SCALE;
 
-    if (*pXPos < (FrontEndMenuManager.MAP_OFFSET_X - limit_amount) * HUD_MULT_X)
-        *pXPos = (FrontEndMenuManager.MAP_OFFSET_X - limit_amount) * HUD_MULT_X;
-    if (*pXPos > (FrontEndMenuManager.MAP_OFFSET_X + limit_amount) * HUD_MULT_X)
-        *pXPos = (FrontEndMenuManager.MAP_OFFSET_X + limit_amount) * HUD_MULT_X;
+    if (*pXPos < MAP_SCREEN_X(FrontEndMenuManager.MAP_OFFSET_X - limit_amount))
+        *pXPos = MAP_SCREEN_X(FrontEndMenuManager.MAP_OFFSET_X - limit_amount);
+    if (*pXPos > MAP_SCREEN_X(FrontEndMenuManager.MAP_OFFSET_X + limit_amount))
+        *pXPos = MAP_SCREEN_X(FrontEndMenuManager.MAP_OFFSET_X + limit_amount);
     if (*pYPos < (FrontEndMenuManager.MAP_OFFSET_Y - limit_amount) * HUD_MULT_Y)
         *pYPos = (FrontEndMenuManager.MAP_OFFSET_Y - limit_amount) * HUD_MULT_Y;
     if (*pYPos > HUD_MULT_Y * (limit_amount + FrontEndMenuManager.MAP_OFFSET_Y))
@@ -756,7 +762,11 @@ int32 CRadar::SetCoordBlip(eBlipType BlpType, CVector vecPosition, UInt32 nColou
 {
     UInt32 Index = 0;
 
-    while (ms_RadarTrace[Index].bTrackingBlip && Index < NUM_RADAR_TRACES)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The trace is read before the bound is tested, so
+    // with every trace in use the loop reads ms_RadarTrace[NUM_RADAR_TRACES], past the table. That read is undefined
+    // behaviour, and clang 22 and 23 (-O2, -O3) take it as proof that a free trace is always found: they drop the bound
+    // and the test below, and write the new blip over whatever follows the table. The bound first
+    while (Index < NUM_RADAR_TRACES && ms_RadarTrace[Index].bTrackingBlip)
         Index++;
 
     if (Index < NUM_RADAR_TRACES)
@@ -800,7 +810,8 @@ int32 CRadar::SetEntityBlip(eBlipType BlpType, Int32 IndexInPool, UInt32 nColour
 {
     UInt32 Index = 0;
 
-    while (ms_RadarTrace[Index].bTrackingBlip && Index < NUM_RADAR_TRACES)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as SetCoordBlip's: the bound first
+    while (Index < NUM_RADAR_TRACES && ms_RadarTrace[Index].bTrackingBlip)
         Index++;
 
     if (Index < NUM_RADAR_TRACES)
@@ -1035,7 +1046,7 @@ void CRadar::ShowRadarTrace(float fXPos, float fYPos, UInt32 Size, UInt8 R, UInt
 {
     if (FrontEndMenuManager.DisplayingMap)
     {
-        fXPos = HUD_MULT_X * fXPos;
+        fXPos = MAP_SCREEN_X(fXPos);
         fYPos = HUD_MULT_Y * fYPos;
         LimitToMap(&fXPos, &fYPos);
     }
@@ -1051,7 +1062,7 @@ void CRadar::ShowRadarTraceWithHeight(float fXPos, float fYPos, UInt32 Size, UIn
 {
     if (FrontEndMenuManager.DisplayingMap)
     {
-        fXPos = HUD_MULT_X * fXPos;
+        fXPos = MAP_SCREEN_X(fXPos);
         fYPos = HUD_MULT_Y * fYPos;
         LimitToMap(&fXPos, &fYPos);
     }
@@ -1155,7 +1166,7 @@ void CRadar::DrawRotatingRadarSprite(CSprite2d *pSprite, float fXPos, float fYPo
 {
     if (FrontEndMenuManager.DisplayingMap)
     {
-        fXPos = HUD_MULT_X * fXPos;
+        fXPos = MAP_SCREEN_X(fXPos);
         fYPos = HUD_MULT_Y * fYPos;
         LimitToMap(&fXPos, &fYPos);
     }
@@ -1223,7 +1234,7 @@ void CRadar::SetupRadarRect(int32 x, int32 y)
 {
     int32 tx, ty;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2504).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
     // the original has `ty = 11 - y` and subtracts 3000 on each side, as Android does (86 bytes off),
     // so the 3000 is folded into tx and ty here
     tx = x - RADAR_NUM_TILES / 2;
@@ -1324,7 +1335,7 @@ void GetTextureCorners(int32 x, int32 y, CVector2D *pVerts)
 {
     int32 tx, ty;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2504).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
     // the original has `ty = 11 - y` (Radar.cpp:3294's rsb) and subtracts 3000 at each corner, as
     // Android does; that form is 107 bytes off, so the 3000 is folded into tx and ty here
     tx = x - RADAR_NUM_TILES / 2;
@@ -1355,7 +1366,7 @@ int32 LineRadarBoxCollision(CVector2D &result, const CVector2D &start, const CVe
     // Android declares y and x in each block. The original keeps them in start's argument slot and the ratios in end's,
     // which the frame's list order gives only when the edge point has more references than a block's ratio (4 each in
     // one block), so they were declared for the whole function, as here (one fCoord for all four matches too)
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2503).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2503).
     // the DWARF has y and x in each block and result = CVector2D(...) third in each inner block (its
     // operator= at 3338, 3355, 3372, 3389); per-block y and x fail with the CVectors and every result form, and the
     // result as the third statement fails with y and x here too
@@ -1485,7 +1496,13 @@ int32 CRadar::ClipRadarPoly(CVector2D *pClipVerts, const CVector2D *pVerts)
                         }
                     }
                     temp = pClipVerts[num];
-                    for (j = prevClip; j != afterClip; j = (j + 1) & 3)
+                    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). When the search above finds no
+                    // edge that leaves the radar (once in five minutes of driving with UBSan and ASan), prevClip
+                    // is still -1 and the loop's first corner is radarCorners[-1]: the 8 bytes of stack below
+                    // the array, a stray vertex in the tile's polygon. That read is undefined behaviour and its value is
+                    // whatever the build left there (clang 21's and clang 23's frames differ). The loop starts at the
+                    // first corner then, where PC's goes next; the other corners are PC's
+                    for (j = prevClip != -1 ? prevClip : 0; j != afterClip; j = (j + 1) & 3)
                         pClipVerts[num++] = radarCorners[j];
                     pClipVerts[num] = temp;
                 }
@@ -1543,8 +1560,8 @@ void CRadar::DrawAreaOnRadar(const CRect &rect, const CRGBA &rgba, bool bFullMap
         TransformRadarPointToScreenSpace(sc[i], cliprd[i]);
         if (FrontEndMenuManager.DisplayingMap)
         {
-            sc[i].x *= HUD_MULT_X;
-            tc[i].x *= HUD_MULT_X;
+            sc[i].x = MAP_SCREEN_X(sc[i].x);
+            tc[i].x = MAP_SCREEN_X(tc[i].x);
             sc[i].y *= HUD_MULT_Y;
             tc[i].y *= HUD_MULT_Y;
         }
@@ -1740,7 +1757,7 @@ void CRadar::DrawRadarSprite(UInt16 SpriteID, float fXPos, float fYPos, UInt8 Al
 {
     if (FrontEndMenuManager.DisplayingMap)
     {
-        fXPos = HUD_MULT_X * fXPos;
+        fXPos = MAP_SCREEN_X(fXPos);
         fYPos = HUD_MULT_Y * fYPos;
         LimitToMap(&fXPos, &fYPos);
     }
@@ -2118,7 +2135,7 @@ void CRadar::DrawCoordBlip(int32 BlipIndex, bool8 bDrawSpriteBlip)
     }
 }
 
-// The runway's angles go through DEGTORAD (x87c): its inner brackets round the direction are a sa_modern#615 scheduler node
+// The runway's angles go through DEGTORAD (x87c): its inner brackets round the direction are a #615 scheduler node
 // between the angle's `fld` and `fmul`, which delays the fmul three cycles, so the runway lights convert offset_pos
 // (movsx / mov) before the multiply, as the original does; written out as `direction * PI / 180.0f` (Android's
 // Radar.cpp) the fmul issued with the movsx and the function was 15 bytes off. The macro is the one Android's other
@@ -2217,8 +2234,15 @@ void CRadar::DrawEntityBlip(int32 BlipIndex, bool8 bDrawSpriteBlip)
                 WorldPosition.y -= CMaths::Sin(DEGTORAD(airstrip_table[airstrip_location].direction)) * offset_pos;
                 TransformRealWorldPointToRadarSpace(radarPt, CVector2D(WorldPosition));
 
-                if (radarPt.Magnitude() >= RADAR_BLIP_EDGE ||
-                    GETTIMEINMILLISECONDS() - RunwayLightCounter > RUNWAY_LIGHT_TIME)
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The light moves
+                // RUNWAY_LIGHT_STEP along the runway in a call more than RUNWAY_LIGHT_TIME (3) ms after its last step,
+                // and in every call while it's off the radar (DrawBlips calls this twice a frame), so up to about
+                // 300 fps it moved in every frame and a run down the runway took 0.52 s at 25 fps, 0.09 s at 140 and
+                // 0.06 s at 300. Here it moves only in a frame that starts a new RUNWAY_LIGHT_FRAME_MS of the
+                // game clock, one of PC's 25 fps frames, and then as PC's, so at 25 fps nothing changes
+                if (CTimer::IsNewStep(RUNWAY_LIGHT_FRAME_MS) &&
+                    (radarPt.Magnitude() >= RADAR_BLIP_EDGE ||
+                     GETTIMEINMILLISECONDS() - RunwayLightCounter > RUNWAY_LIGHT_TIME))
                 {
                     offset_pos += RUNWAY_LIGHT_STEP;
                     if (offset_pos > airstrip_table[airstrip_location].length)
@@ -2564,7 +2588,7 @@ void CRadar::DrawBlips()
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 
-    // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2658).
+    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2658).
     // A temporary where Android passes radarPt; chosen with the Steam witness (Steam's frame has a slot
     // of its own here), which is weak evidence
     TransformRadarPointToScreenSpace(screenPt, CVector2D(0.0f, 0.0f));
@@ -2587,12 +2611,18 @@ void CRadar::DrawBlips()
                 radarPt, CVector2D(CVector(FrontEndMenuManager.m_field70, FrontEndMenuManager.m_field74, 0.0f)));
             LimitRadarPoint(radarPt);
             TransformRadarPointToScreenSpace(screenPt, radarPt);
+            // Fix from SilentPatch (MIT, by Silent): the map screen's cursor is clamped to the map and scales to the
+            // resolution. screenPt is on the 640 x 448 screen here, but LimitToMap clamps a point on this one (its
+            // other callers scale theirs first), so at any other resolution the bounds were the wrong size for the
+            // point and moved the cross away from the place picked; its lines were 2 pixels wide at every resolution
+            screenPt.x = MAP_SCREEN_X(screenPt.x);
+            screenPt.y *= HUD_MULT_Y;
             LimitToMap(&screenPt.x, &screenPt.y);
             CSprite2d::DrawRect(
-                CRect(SCALE_HUD_X(screenPt.x) - 1.0f, 0.0f, SCALE_HUD_X(screenPt.x) + 1.0f, RsGlobal.screenHeight),
+                CRect(screenPt.x - SCALE_HUD_X(1.0f), 0.0f, screenPt.x + SCALE_HUD_X(1.0f), RsGlobal.screenHeight),
                 HudColour.GetRGBA(HUD_COLOUR_YELLOW));
             CSprite2d::DrawRect(
-                CRect(0.0f, SCALE_HUD_Y(screenPt.y) - 1.0f, RsGlobal.screenWidth, SCALE_HUD_Y(screenPt.y) + 1.0f),
+                CRect(0.0f, screenPt.y - SCALE_HUD_Y(1.0f), RsGlobal.screenWidth, screenPt.y + SCALE_HUD_Y(1.0f)),
                 HudColour.GetRGBA(HUD_COLOUR_YELLOW));
         }
     }
@@ -2676,8 +2706,9 @@ void CRadar::DrawBlips()
                     FindPlayerVehicle(Player)->GetVehicleType() != VEHICLE_TYPE_PLANE ||
                     FindPlayerVehicle(Player)->GetModelIndex() == MODEL_VORTEX)
                 {
-                    // original bug: every player's arrow is drawn at player 0's position (0 here, not Player)
-                    CVector PlayerCoors = FindPlayerCentreOfWorldForMap(0);
+                    // Fix from SilentPatch (MIT, by Silent): PC drew every player's arrow at player 0's position (0
+                    // here, not Player), so in two player mode both arrows sat on the first player
+                    CVector PlayerCoors = FindPlayerCentreOfWorldForMap(Player);
                     TransformRealWorldPointToRadarSpace(radarPt, CVector2D(PlayerCoors));
                     LimitRadarPoint(radarPt);
                     TransformRadarPointToScreenSpace(screenPt, radarPt);

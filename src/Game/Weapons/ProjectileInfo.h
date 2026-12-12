@@ -33,6 +33,8 @@ class FxSystem_c;
 // the teargas chokes peds within its radius from when this much of its lifetime is left (2.5 s after it's thrown)
 #define PROJECTILE_TEARGAS_GAS_TIME_LEFT 17500  // real name unknown
 #define PROJECTILE_TEARGAS_RADIUS 6.0f  // real name unknown
+// the step tear gas's choking chance is drawn in (#4956): PC's 25 fps frame, 40 ms
+#define PROJECTILE_TEARGAS_FRAME_MS 40
 
 // 0x24 bytes: gaProjectileInfo's stride (CProjectileInfo::Initialise)
 class CProjectileInfo

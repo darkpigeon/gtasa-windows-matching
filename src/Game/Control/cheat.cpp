@@ -46,13 +46,17 @@
 #include <string.h>
 #include "../Core/ModelIds.h"
 
-#define CHEAT_MELEE_AMMO 0
+// Fix from SilentPatch (MIT, by Silent): the weapon cheats give the knife, the chainsaw, the katana and the parachute 1
+// round, as they give the knuckles and the bat. PC gives them 0, and a weapon slot with no ammo counts as empty to
+// CPickup::Update (unless its group shares ammo), so walking into another melee weapon's pickup swapped the cheat's
+// weapon for it without asking
+#define CHEAT_MELEE_AMMO 1
 
 // Android's definitions (its cheat.cpp:52-55), in its order, for the original's .bss (969110-969194). Under the
 // precompiled header the plain ones come out last touched first: m_CheatString (969110), then m_aCheatsActive (969130),
 // which cheat.h's inlines touch first. The two with a zero initialiser follow in definition order, m_bHasPlayerCheated
 // (96918c) and m_nLastScriptBypasstime (969190), then the header constants (969194). Android defines both with no
-// initialiser; accepted as the original's: class K, maintainer 2026-11-20 on gtasa-windows-matching#16, a zero initialiser the original's
+// initialiser; accepted as the original's: class K, maintainer 2026-11-20 on #3296, a zero initialiser the original's
 // .bss layout requires
 bool8 CCheat::m_aCheatsActive[NUM_CHEATS];
 bool8 CCheat::m_bHasPlayerCheated = false;

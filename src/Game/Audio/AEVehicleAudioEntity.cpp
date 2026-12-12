@@ -469,6 +469,7 @@ static float AE_WHEELSPIN_FREQ_RANGE = AE_WHEELSPIN_MAX_FREQ - AE_WHEELSPIN_MIN_
 static float AE_MAX_ACC_SLIDE_FREQ = 0.25f;
 static Int16 AE_TIME_BEFORE_END_TO_STOP_ACC = 120;
 static Int16 AE_MIN_FRAMES_BETWEEN_AC_LOOPS = 10;
+#define AC_LOOP_FRAME_MS 40  // PC's frame at its 25 fps, in ms: the frames above, in time (JustFinishedAccelerationLoop)
 // unused: nothing reads it, and Android has nothing there
 // real name unknown: nothing reads it; named after its neighbours in the DWARF's declaration order (was unk_8cbcc4)
 static Int32 AE_AC_LOOP_UNUSED = 1000;
@@ -503,8 +504,15 @@ static float AE_VEHICLE_REVERSE_MAX_VOL = -6.0f;
 static float AE_CRZ_TO_ACC_SPEED_CHANGE = 0.0015f;
 static float AE_ACC_TO_CRZ_SPEED_CHANGE = 0.001f;
 static float AE_STEEP_HILL = 0.2f;
-#define AE_CRZ_COUNT_STEP(step) (step)
-#define AE_SPEED_CHANGE_IN_FRAME(change) (change)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The player's cruise loop
+// (AE_STATE_PLAYER_CRZ) builds up with m_CrzCount, +1 a frame to AE_CRZ_MODE_FRAMES_TO_MAX_OUT (150), so its pitch and
+// volume rose for 6 s at 25 fps, 1.1 s at 140 and 0.5 s at 300. And the tests that move between the acceleration and
+// cruise loops compare the speed's change in one frame with AE_ACC_TO_CRZ_SPEED_CHANGE, AE_CRZ_TO_ACC_SPEED_CHANGE and
+// AE_ACC_FOR_CRZ_COUNT, which is smaller the shorter the frame, so at high rates a car climbing a hill went to the
+// cruise loop while still gaining speed and seldom came back. Here the count's steps and the speed changes are a time
+// step's, half PC's a frame, so at 25 fps (2.0 of time step) nothing changes
+#define AE_CRZ_COUNT_STEP(step) ((step)*0.5f * CTimer::GetTimeStep())
+#define AE_SPEED_CHANGE_IN_FRAME(change) ((change)*0.5f * CTimer::GetTimeStep())
 static float AE_Z_OVER_SPEED_FREQ_RANGE = 0.15f;
 static float AE_MAX_Z_OVER_SPEED = 0.2f;
 static float AE_MIN_Z_OVER_SPEED = -0.2f;
@@ -755,7 +763,7 @@ CVehicle *CAEVehicleAudioEntity::s_pPlayerAttachedForRadio;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's AEVehicleAudioEntity.cpp has 421 of their 421 values as literals too,
-// and no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// and no name is known for them, so they stay numbers (#4452).
 
 CAEVehicleAudioEntity::CAEVehicleAudioEntity()
 {
@@ -875,7 +883,10 @@ void CAEVehicleAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, float fParam1)
         break;
     case AUDIO_EVENT_BOAT_HIT_WAVE:
         fEventVolume = m_pAudioEventVolumes[AUDIO_EVENT_BOAT_HIT_WAVE];
-        if (CTimer::GetTimeInMilliseconds() < m_TimeSplashLastTriggered + AE_SPLASH_REPEAT_TIME)
+        // A fix of PC's own (#4427, wrapA): PC tests `now < last + repeat`. The game clock is saved and wraps to 0
+        // after 2^32 ms (49.7 days of play), and a boat's last splash from before the wrap held its splashes back
+        // for up to 49.7 days after it. The time since the last splash (unsigned) gives PC's answer below the wrap
+        if (CTimer::GetTimeInMilliseconds() - m_TimeSplashLastTriggered < AE_SPLASH_REPEAT_TIME)
             return;
         if (fParam1 < AE_MIN_WAVE_STRENGTH)
             return;
@@ -1503,6 +1514,14 @@ void CAEVehicleAudioEntity::Initialise(CEntity *pVehicle)
     m_HornVolume = AE_VOLUME_SILENT;
     m_SirenSoundPtr = NULL;
     m_FastSirenSoundPtr = NULL;
+    // A fix of PC's own (#4427, msanA): PC left the horn's and sirens' last-frame states as the vehicle pool slot held
+    // them: off in a slot never used, the previous vehicle's in a reused one. PlayHornOrSiren starts a sound only when
+    // its state turns on, so a police car made with its siren on in the slot of one whose siren was on when it went
+    // had a silent siren until it was switched off and on, and a horn or a bike's bell held in such a slot didn't
+    // sound. They start off, a new slot's state, as the sounds above start as none
+    m_bHornOn = FALSE;
+    m_bSirenOn = FALSE;
+    m_bFastSirenOn = FALSE;
 
     m_CurrentDummyEngineVolume = AE_VOLUME_SILENT;
     m_CurrentDummyEngineFrequency = -1.0f;
@@ -2097,7 +2116,10 @@ Bool8 CAEVehicleAudioEntity::IsAccInhibitedForLowSpeed(cVehicleParams &vp)
 
 Bool8 CAEVehicleAudioEntity::IsAccInhibitedForTime()
 {
-    if (m_TimeBeforeAllowAccelerate < CTimer::GetTimeInMilliseconds())
+    // PC: `end < now`, with 0 before any (#4427, wrapA). Across the game clock's 2^32 wrap (49.7 days of play) an end
+    // from before it stayed above the clock (the engine sound's switch held for up to 49.7 days); the signed
+    // difference is PC's answer for these 2 s ends, and 0 is still past
+    if (m_TimeBeforeAllowAccelerate == 0 || CTimer::HasPassed(m_TimeBeforeAllowAccelerate))
         return true;
     return false;
 }
@@ -2109,7 +2131,8 @@ void CAEVehicleAudioEntity::InhibitAccForTime(UInt32 Time)
 
 Bool8 CAEVehicleAudioEntity::IsCrzInhibitedForTime()
 {
-    if (m_TimeBeforeAllowCruise < CTimer::GetTimeInMilliseconds())
+    // PC: `end < now` (#4427, wrapA, as IsAccInhibitedForTime)
+    if (m_TimeBeforeAllowCruise == 0 || CTimer::HasPassed(m_TimeBeforeAllowCruise))
         return true;
     return false;
 }
@@ -2888,7 +2911,8 @@ Int16 CAEVehicleAudioEntity::RequestNewPlayerCarEngineSound(Int16 SoundType, flo
 
             if (ACStartPercent > 10.0f)
             {
-                m_FramesAgoACLooped = AE_MIN_FRAMES_BETWEEN_AC_LOOPS + 1;
+                // in ms under GTA_FIXES (JustFinishedAccelerationLoop, #4956): past the wait at once, as PC's
+                m_FramesAgoACLooped = AE_MIN_FRAMES_BETWEEN_AC_LOOPS * AC_LOOP_FRAME_MS + 1;
             }
         }
         break;
@@ -3169,7 +3193,7 @@ float CAEVehicleAudioEntity::GetFrequencyForDummyRev(float fRatio, float fFadeRa
         fFrequency *= AE_DROWNING_FREQ_FACTOR;
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA's fFrequency has no location after the drowning multiply, and an exact r15c splice
     // of `return fFrequency * fFadeFreq;` (no store back) reproduces its list and the return row; under cl 13 that
     // form folds the drowning product into the return (fmulp) where PC stores fFrequency first, so the separate
@@ -3847,12 +3871,21 @@ float CAEVehicleAudioEntity::GetVolForPlayerEngineSound(cVehicleParams &vp, Int1
     return Vol;
 }
 
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The acceleration loop's end (a
+// gear change: the audio's gear goes up and CAutomobile::ProcessControl gives the car its gear-change jolt) is taken
+// while the loop plays its last AE_TIME_BEFORE_END_TO_STOP_ACC (120) ms, at most once every
+// AE_MIN_FRAMES_BETWEEN_AC_LOOPS (10) frames. Ten frames are 400 ms at 25 fps, longer than that window, so a loop's
+// end is one gear change; at 140 fps they are 71 ms, and the same end is taken twice, at 300 fps up to four times and
+// uncapped (~3,000 fps) eight times, each a jolt: an Infernus at full throttle pitched at up to 0.84 rad/s uncapped at
+// its change into 4th, against 0.10 at 30 fps. Here m_FramesAgoACLooped counts the game clock's milliseconds since the
+// loop's end, and the wait is AE_MIN_FRAMES_BETWEEN_AC_LOOPS frames of PC's 25 fps, AC_LOOP_FRAME_MS (40) each, so at
+// 25 fps nothing changes
 
 Bool8 CAEVehicleAudioEntity::JustFinishedAccelerationLoop()
 {
-    if (m_FramesAgoACLooped < AE_MIN_FRAMES_BETWEEN_AC_LOOPS)
+    if (m_FramesAgoACLooped < AE_MIN_FRAMES_BETWEEN_AC_LOOPS * AC_LOOP_FRAME_MS)
     {
-        m_FramesAgoACLooped++;
+        m_FramesAgoACLooped += (Int16)CTimer::GetTimeElapsedInMilliseconds();
         return false;
     }
 
@@ -4469,6 +4502,13 @@ float CAEVehicleAudioEntity::GetVehicleNonDriveWheelSkidValue(CVehicle *pVehicle
     return fRatio;
 }
 
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). Each vehicle in the rain counts
+// its frames and starts a raindrop sound (about 0.45 s long) every AE_VEHICLE_RAIN_MAX_COUNT'th (3) frame: 8 a second
+// a car at 25 fps, 100 at 300 fps, hundreds uncapped. With a few cars about the drops took all 300 of the sound
+// manager's sounds, so no other sound could start: in the rain CJ's footsteps went silent (at Grove Street with
+// traffic, 13 of 27 steps were heard at 300 fps and 2 uncapped). Here the count goes up once every 40 ms of the game
+// clock, PC's frame at its 25 fps, so at 25 fps nothing changes
+#define AE_RAIN_HIT_FRAME_MS 40
 
 void CAEVehicleAudioEntity::ProcessRainOnVehicle(cVehicleParams &VehicleParams)
 {
@@ -4484,7 +4524,8 @@ void CAEVehicleAudioEntity::ProcessRainOnVehicle(cVehicleParams &VehicleParams)
     {
         fVolume = AE_RAIN_ON_CAR_OFFSET + fVolume;
 
-        m_nRainHitCount++;
+        if (CTimer::IsNewStep(AE_RAIN_HIT_FRAME_MS))
+            m_nRainHitCount++;
 
         if (m_nRainHitCount >= AE_VEHICLE_RAIN_MAX_COUNT)
         {
@@ -4503,9 +4544,16 @@ void CAEVehicleAudioEntity::ProcessRainOnVehicle(cVehicleParams &VehicleParams)
     }
 }
 
-#define AE_AIRCRAFT_FREQ_STEP 0.0053333323f
-#define AE_HELI_SPIN_UP_FREQ_STEP 0.03
-#define AE_JET_THRUST_VOLUME_DEC 1.0
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The aircraft engines' sound
+// (ProcessPlayerJet/Prop/Heli and their dummy, AI, sea plane and RC versions) moves its pitch towards the one worked out
+// for this frame by at most 0.0053333323 a frame (a heli's rotor still spinning up by 0.03), and a jet's thrust roar fades
+// by 1 dB a frame once the throttle is let go (ProcessGenericJet). Once a frame, so a heli's 10% rise on the throttle
+// took 0.68 s at 25 fps, 0.12 s at 140 and 0.06 s at 300, and the Hydra's thrust fell 20 dB in 0.8 s at 25 fps and
+// 0.08 s at 300. Here they are steps a time step, PC's a frame at 25 fps (2.0 of time step), so at 25 fps nothing
+// changes
+#define AE_AIRCRAFT_FREQ_STEP (0.0026666662f * CTimer::GetTimeStep())
+#define AE_HELI_SPIN_UP_FREQ_STEP (0.015 * CTimer::GetTimeStep())
+#define AE_JET_THRUST_VOLUME_DEC (0.5 * CTimer::GetTimeStep())
 
 void CAEVehicleAudioEntity::ProcessAircraft(cVehicleParams &vp)
 {
@@ -4573,7 +4621,7 @@ void CAEVehicleAudioEntity::ProcessAircraft(cVehicleParams &vp)
     }
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2329).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2329).
 // the ratios' casts are bracketed: each pair is a scheduler node between the fild and the fmul,
 // which then issue a cycle apart, so the bool's `xor eax, eax` goes out ahead of the brake ratio's fmul and its `and`
 // ahead of the accel ratio's fstp, as in the original (14 bytes off without them; bracketing the quotients instead is
@@ -4657,7 +4705,10 @@ void CAEVehicleAudioEntity::ProcessPlayerJet(cVehicleParams &vp)
     }
     if (bEngineShagged)
     {
-        if (CTimer::GetTimeInMilliseconds() > m_nSwapStalledTime)
+        // PC: `now > swap`, with 0 before any (#4427, wrapA): across the game clock's 2^32 wrap (49.7 days of play) a
+        // stalling engine's swap time from before it stayed above the clock and its sound stopped toggling; the
+        // signed difference is PC's answer for these swaps of a few seconds, and 0 is still past
+        if (m_nSwapStalledTime == 0 || CTimer::HasPassed(m_nSwapStalledTime))
         {
             if (m_bSilentStalled)
             {
@@ -4834,7 +4885,10 @@ void CAEVehicleAudioEntity::ProcessPlayerProp(cVehicleParams &vp)
 
     if (bEngineShagged)
     {
-        if (CTimer::GetTimeInMilliseconds() > m_nSwapStalledTime)
+        // PC: `now > swap`, with 0 before any (#4427, wrapA): across the game clock's 2^32 wrap (49.7 days of play) a
+        // stalling engine's swap time from before it stayed above the clock and its sound stopped toggling; the
+        // signed difference is PC's answer for these swaps of a few seconds, and 0 is still past
+        if (m_nSwapStalledTime == 0 || CTimer::HasPassed(m_nSwapStalledTime))
         {
             if (m_bSilentStalled)
             {
@@ -4890,7 +4944,7 @@ void CAEVehicleAudioEntity::ProcessPlayerProp(cVehicleParams &vp)
                       DistantVolume + fStalledVolume, 1.0f);
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2329).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2329).
 // the ratios' casts are bracketed as in ProcessPlayerJet: the scheduler node between the fild and
 // the fmul lets the accel value's store (movsx edx, di; mov [esp+24h], edx) go out ahead of the brake ratio's fmul (6
 // bytes without).
@@ -5075,7 +5129,10 @@ void CAEVehicleAudioEntity::ProcessDummyProp(cVehicleParams &vp)
 
     if (bEngineShagged)
     {
-        if (CTimer::GetTimeInMilliseconds() > m_nSwapStalledTime)
+        // PC: `now > swap`, with 0 before any (#4427, wrapA): across the game clock's 2^32 wrap (49.7 days of play) a
+        // stalling engine's swap time from before it stayed above the clock and its sound stopped toggling; the
+        // signed difference is PC's answer for these swaps of a few seconds, and 0 is still past
+        if (m_nSwapStalledTime == 0 || CTimer::HasPassed(m_nSwapStalledTime))
         {
             if (m_bSilentStalled)
             {
@@ -5500,7 +5557,7 @@ void CAEVehicleAudioEntity::ProcessDummyHeli(cVehicleParams &vp)
 // round float arithmetic is a node there (docs/decompiling.md#the-scheduler), and the original's cut needs six or seven
 // more of them ahead of it than libGTASA's one pair round `xy + 1.0f` gives. Where they are doesn't matter: the brackets
 // round the volume lines' log terms (DistantVolume's form below), the frequency's product and the two normalisations
-// are six (sa_modern#2302).
+// are six (#2302).
 void CAEVehicleAudioEntity::ProcessAIHeli(cVehicleParams &vp)
 {
     CAutomobile *pAutomobile;
@@ -5614,7 +5671,7 @@ void CAEVehicleAudioEntity::ProcessAIHeli(cVehicleParams &vp)
     {
         if (m_PlayerEngineBank == SND_BANK_GENRL_APACHE)
         {
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2302).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2302).
             // the bracket's node puts the frequency's push after AE_DUMMY_APACHE_VOLUME's load
             FrontVolume = (20.0f * CAEAudioUtility::AudioLog10(fSpinNormVol)) + 8.0f;
             PlayAircraftSound(AE_SOUND_AIRCRAFT_FRONT, SND_BANK_SLOT_COP_HELI, SND_GENRL_APACHE_D_APACHEDUMMY,
@@ -6282,10 +6339,16 @@ void CAEVehicleAudioEntity::ProcessVehicleSirenAlarmHorn(cVehicleParams &Vehicle
         {
             UInt32 nTimer = CTimer::GetTimeInMilliseconds();
 
-            if (nTimer > VehicleParams.pVehicle->m_cHorn)
+            // A fix of PC's own (#4427, wrapA): PC restarts the alarm's 750 ms cycle when `now > end` and sounds the
+            // horn while `end < now + 375`. The game clock is saved and wraps to 0 after 2^32 ms (49.7 days of play):
+            // an end from before the wrap stayed above the clock (the alarm silent for up to 49.7 days) and one
+            // overflowing past it gave a horn on for good. The cycle now restarts whenever its end isn't within the
+            // next 750 ms (PC's test for every end it sets, and for the horn's own countdown values m_cHorn also
+            // holds), and the horn sounds in the cycle's last 375 ms, unsigned from now
+            if (VehicleParams.pVehicle->m_cHorn - nTimer - 1 >= 750)
                 VehicleParams.pVehicle->m_cHorn = nTimer + 750;
 
-            bHornOn = VehicleParams.pVehicle->m_cHorn < nTimer + 375;
+            bHornOn = VehicleParams.pVehicle->m_cHorn - nTimer < 375;
         }
         else
         {
@@ -6410,7 +6473,10 @@ void CAEVehicleAudioEntity::PlayHornOrSiren(Bool8 bHornOn, Bool8 bSirenOn, Bool8
         }
         else
         {
-            m_HornVolume = MAX(m_HornVolume - AE_BIKE_BELL_VOLUME_DEC, AE_VOLUME_SILENT);
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The bell rings out by
+            // AE_BIKE_BELL_VOLUME_DEC (1.5 dB) a frame, so it was 20 dB down in 0.56 s at 25 fps, 0.10 s at 140 and
+            // 0.05 s at 300. Here the step is a time step's, half that, so at 25 fps nothing changes
+            m_HornVolume = MAX(m_HornVolume - AE_BIKE_BELL_VOLUME_DEC * 0.5f * CTimer::GetTimeStep(), AE_VOLUME_SILENT);
             if (m_HornSoundPtr)
             {
                 if (m_HornVolume > AE_VOLUME_SILENT)
@@ -6558,7 +6624,7 @@ void CAEVehicleAudioEntity::ProcessBoatEngine(cVehicleParams &VehicleParams)
     if (bPlayer)
         GetAccelAndBrake(VehicleParams);
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3473).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
     // libGTASA's DWARF has no CMaths::Min here (the vmin's rows, 8984-8985, have no inlined call);
     // Android's `fAngle = 1.0f - DotProduct(...);` then `fAngle = MIN(fAngle, 1.0f);` is 474 bytes off, one MIN() 498
     fAngle =
@@ -6943,7 +7009,7 @@ void CAEVehicleAudioEntity::ProcessPlayerTrainBrakes(cVehicleParams &VehiclePara
 
     CTrain *pTrain = (CTrain *)VehicleParams.pVehicle;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA's location list starts fLinearSpeed at a constant 0 from +0x20, which Android's `float
     // fLinearSpeed = 0.0f;` with no else reproduces under r15c; this if/else gives no constant range there. Android's
     // form is 29 bytes off from +0xf under cl 13
@@ -6959,8 +7025,10 @@ void CAEVehicleAudioEntity::ProcessPlayerTrainBrakes(cVehicleParams &VehiclePara
         fLinearSpeed = -fLinearSpeed;
 
     float fRatio = CLAMP(ABS(fLinearSpeed), 0.0f, 1.0f);
-    // Unlike Android's, Brake doesn't start at 0: when the train isn't the player's, it's read uninitialised
-    float Brake;
+    // A fix of PC's own (#4427, fixC): PC's Brake had no start value, and only the STATUS_PLAYER branch below sets it.
+    // A train the player still drives in another status, as STATUS_PLAYER_DISABLED for every frame of his getting out
+    // (CTaskComplexLeaveCar), read it uninitialised for the brake squeal's volume. It starts at 0, as Android's does
+    float Brake = 0.0f;
     float Gas = 0.0f;
 
     if (pTrain->GetStatus() == STATUS_PLAYER)
@@ -7336,13 +7404,18 @@ void CAEVehicleAudioEntity::ProcessDummyHovercraft(cVehicleParams &vp)
     float fFrequency;
     float fVolume;
     float fAngle;
-    float FreqAdd;
+    // A fix of PC's own bug (#4427): Gas, Brake and FreqAdd start at 0, as Android's. PC sets Gas and Brake only for
+    // the player's hovercraft, and FreqAdd only when one of them is above 0, so everywhere else they're read unset:
+    // from fAngle's slot, so a hovercraft that isn't the player's took Gas and Brake from the low 16 bits of fAngle's
+    // float, and its engine's pitch jumped by -0.05 or by fAngle (up to 1.0) as they went positive or not, and the
+    // player's hovercraft with neither pedal down had fAngle (its steering) added to its pitch
+    float FreqAdd = 0.0f;
     Int16 i;
     float fSpinNorm;
 
     CPlane *pPlane;
-    Int16 Gas;
-    Int16 Brake;
+    Int16 Gas = 0;
+    Int16 Brake = 0;
     CPad *pPad = CPad::GetPad(0);
 
     if (m_DummySlot == -1)
@@ -7611,10 +7684,14 @@ void CAEVehicleAudioEntity::ProcessNitro(cVehicleParams &vp)
         if (m_CurrentNitroRatio < 0.0f)
             m_CurrentNitroRatio = fRatio;
 
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The nitro's hiss and roar
+        // follow the throttle by at most AE_NITRO_RATIO_MAX_INC (0.075) up and AE_NITRO_RATIO_MAX_DEC (0.085) down a
+        // frame, so from none to full in 0.48 s at 25 fps, 0.09 s at 140 and 0.04 s at 300. Here the steps are a time
+        // step's, half those, so at 25 fps nothing changes
         if (fRatio >= m_CurrentNitroRatio)
-            fRatio = MIN(fRatio, AE_NITRO_RATIO_MAX_INC + m_CurrentNitroRatio);
+            fRatio = MIN(fRatio, AE_NITRO_RATIO_MAX_INC * 0.5f * CTimer::GetTimeStep() + m_CurrentNitroRatio);
         else
-            fRatio = MAX(fRatio, m_CurrentNitroRatio - AE_NITRO_RATIO_MAX_DEC);
+            fRatio = MAX(fRatio, m_CurrentNitroRatio - AE_NITRO_RATIO_MAX_DEC * 0.5f * CTimer::GetTimeStep());
 
         m_CurrentNitroRatio = fRatio;
 

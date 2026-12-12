@@ -78,7 +78,9 @@ public:
     RpClump *GetClump() { return (RpClump *)m_pRwObject; }
     virtual void SetAnimFile(const char *pName);
     virtual void ConvertAnimFileIndex();
-    virtual int32 GetAnimFileIndex() { return m_animFileIndex; }
+    // an index again once ConvertAnimFileIndex has run (#4471). Only the port has the cast: an added cast here moves the
+    // count-fragile functions (#4439)
+    virtual int32 GetAnimFileIndex() { return (int32)m_animFileIndex; }
     uint32 GetIsAnimated() const { return m_flags & MI_CLUMP_IS_ANIMATED; }
     void SetIsAnimated(uint32 bIsAnimated)
     {

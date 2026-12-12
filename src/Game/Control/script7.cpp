@@ -47,7 +47,7 @@
 #include "../Renderer/Coronas.h"
 // CutsceneMgr.h next to Streaming.h, after Ped.h: the unit parses both itself (build.SHORT_PCH_UNITS), and the
 // original's copy run has Physical.h's SetUsesCollisionRecords (48b540) ahead of CCutsceneMgr::WasCutsceneSkipped and
-// CStreaming::SetMissionDoesntRequireAnimations (48b560, 48b570) (an include fitted to the original's layout, sa_modern#3751 fpa)
+// CStreaming::SetMissionDoesntRequireAnimations (48b560, 48b570) (an include fitted to the original's layout, #3751 fpa)
 #include "../Animation/CutsceneMgr.h"
 #include "../Renderer/Streaming.h"
 #include "../Renderer/mblur.h"
@@ -74,7 +74,7 @@
 // (9 to 14 unused valued ints all match, 8 doesn't). Android's declarations are all here; CMaths::Sqrt(MagnitudeSqr()),
 // a float for the result, the sum written out, 1289 without vecDiff2D, getter swaps and declaration order don't move it.
 //
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the local text buffers' sizes (the lengths
+// The numbers left bare in this file (#4452), Android's literals too: the local text buffers' sizes (the lengths
 // beside them say what they hold), SET_CAR_FORWARD_SPEED's speed over 60 and a heli rotor's full speed (0.22f), the
 // heli heading's quarter turn (90 degrees), the weapon shop corona's full alpha and 0.2f pull towards the camera, BURST_CAR_TYRE's
 // rear wheels (2 and 3) folded onto a bike's two, and FIRE_HUNTER_GUN's 150 ms between shots, its ammo and shells
@@ -109,7 +109,7 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand)
     CAnimBlock *pAnimBlock;
     int32 AnimBlockIndex;
     float fMinHeightAboveTerrain, fLowestFlightHeight;
-    // Named constants (fmb, 2026-11-24; was FAKEMATCH sa_modern#2351's eight unused locals): eight more symbols here turn 1289's
+    // Named constants (fmb, 2026-11-24; was FAKEMATCH #2351's eight unused locals): eight more symbols here turn 1289's
     // two squares round (y's first, as in the original); 8 to 10 match. There were nine until case 1208 set and read
     // AmmoTotal, which libGTASA's location list backs (r1 at the ammo load)
     const float NoGroundZ = SCRIPT_FIND_GROUND_Z;
@@ -651,12 +651,19 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand)
         pPed = CPopulation::AddPed((ePedType)iPedType, iModelIndex, vRopePos, true);
         CTask *pTask = new CTaskComplexUseSwatRope(iRopeID);
         pPed->GetPedIntelligence()->AddTaskPrimary(pTask, false);
+        // -1 when the table is full: PC wrote the record before the array (#4427, see GetVacantSlot)
         const int iVacantSlot = CPedScriptedTaskRecord::GetVacantSlot();
-        CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].Set(pPed, CurrCommand, pTask);
+        if (iVacantSlot >= 0)
+            CPedScriptedTaskRecord::ms_scriptedTasks[iVacantSlot].Set(pPed, CurrCommand, pTask);
         pPed->SetCharCreatedBy(MISSION_CHAR);
         pPed->m_nPedFlags.bAllowMedicsToReviveMe = false;
         pPed->GetPedIntelligence()->AddTaskDefault(
             new CTaskSimpleStandStill(StandStillTime, true, false, StandStillBlendDelta), false);
+        // A fix of PC's own (#4427, msanA): PC cleared the space around TempCoors without setting it here, so around
+        // whatever an earlier command of this function's stack frame left there (or stack garbage): cars and objects
+        // were moved off some other spot, and the swat ped's own spot under the rope wasn't cleared. Android sets it
+        // to the ped's place first, as the other CREATE_ commands do
+        TempCoors = pPed->GetPosition();
         CTheScripts::ClearSpaceForMissionEntity(TempCoors, pPed);
         if (IsThisAMissionScript)
             pPed->m_nFlags.bIsStaticWaitingForCollision = true;
@@ -964,7 +971,12 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand)
     case COMMAND_FIRE_HUNTER_GUN:
         CollectParameters(1);
         pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
-        if (CTimer::GetTimeInMilliseconds() > pVehicle->TimeOfLastShotFired + 150)
+        // A fix of PC's own (#4427, wrapA): PC tests only `now > TimeOfLastShotFired + 150`, so a Hunter that had fired
+        // before the clock wrapped past 2^32 ms (49.7 days) couldn't fire again for 49.7 days. The clock's signed
+        // difference counts too (TimeOfLastShotFired can be ahead, FireFixedMachineGuns' reload); PC's own test still
+        // holds for a vehicle's 0
+        if (CTimer::GetTimeInMilliseconds() > pVehicle->TimeOfLastShotFired + 150 ||
+            CTimer::HasPassed(pVehicle->TimeOfLastShotFired + 150))
         {
             CWeapon tempWeapon(WEAPONTYPE_MINIGUN, 5000);
             CVector vecFirePos = CAutomobile::vecHunterGunPos;

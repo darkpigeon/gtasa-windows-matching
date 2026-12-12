@@ -1,19 +1,26 @@
-// The executable's resources (sa_modern#2746): the device selection dialog osw.cpp's DialogFunc runs when there's more than
+// The executable's resources (#2746): the device selection dialog osw.cpp's DialogFunc runs when there's more than
 // one monitor, and the icon. rc.exe and cvtres.exe of deps/vc7 give the original's .rsrc from this, the data in the
 // order the resources are here. The icon is gta_sa.ico, which build.py copies next to this first.
 #include <windows.h>
 
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_UK
 
-104 DIALOG 0, 0, 186, 90
+// the non-matching builds' where osw.cpp has NONMATCHING (modernlink.py's: build.py's compile_resources(nonmatching=
+// True), #4686): the dialog shows on every start and adds the renderer's list (1003, osw.cpp's RendererList), and
+// under it, hidden until there's one, what the last start's renderer said (1007, osw.cpp's ShowRendererNote, which
+// moves the buttons and grows the dialog by 36 units for it)
+104 DIALOG 0, 0, 186, 114
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTERMOUSE | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Device Selection"
 FONT 8, "MS Sans Serif"
 BEGIN
     COMBOBOX        1000, 7, 25, 172, 33, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     COMBOBOX        1001, 7, 46, 172, 74, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    DEFPUSHBUTTON   "EXIT", 1002, 103, 69, 52, 14
-    DEFPUSHBUTTON   "OK", IDOK, 28, 69, 50, 14
+    LTEXT           "Renderer:", 1006, 7, 64, 60, 8
+    COMBOBOX        1003, 7, 74, 172, 50, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", 1007, 7, 92, 172, 32, NOT WS_VISIBLE
+    DEFPUSHBUTTON   "EXIT", 1002, 103, 93, 52, 14
+    DEFPUSHBUTTON   "OK", IDOK, 28, 93, 50, 14
     LTEXT           "Please select the Device To Use:", 1005, 7, 7, 137, 8
 END
 

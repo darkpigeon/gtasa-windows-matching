@@ -29,7 +29,7 @@ static float BirdOffsetInFlockZ[MAX_NUM_BIRDS] = {0.0f, 0.5f, 1.0f, 0.7f, 2.0f, 
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's birds.cpp has 30 of their 30 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: each bird kind's colours and wing colours with their random part (& 63, & 127),
 // its flap time in ms less 12 (or 6) for each step of its random speed (0 to 30), the creation frame and the 100 ms
 // each bird's flap is offset by
@@ -157,9 +157,14 @@ void CBirds::Update()
     Int32 Type, Bird;
 
     // a new flock at most once every 512 frames, outside interiors and between 6:00 and 22:00
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC tries a new flock once
+    // every 512 frames, so the faster the frame rate, the more often: every 20.5 s at 25 fps, 8.5 at 60, 3.7 at 140
+    // and 1.7 at 300, and the sky filled up (over 600 s at 12:00: 22 flocks and 1.5 birds in the sky on average at
+    // 25 fps, 95 and 3.5 at 140, 169 and 5.0 at 300). Here it's tried on a frame that starts a new
+    // BIRDS_CREATION_INTERVAL_MS (512 of PC's 25 fps frames, 20480 ms) of the game clock, as often as at 25 fps
     if (CGame::currArea == AREA_MAIN_MAP && NumberOfBirds < MAX_NUM_BIRDS &&
         CClock::ms_nGameClockHours < BIRDS_CREATION_END_HOUR && CClock::ms_nGameClockHours > BIRDS_CREATION_START_HOUR &&
-        (CTimer::m_FrameCounter & BIRDS_CREATION_FRAME_MASK) == 6)
+        CTimer::IsNewStep(BIRDS_CREATION_INTERVAL_MS))
     {
         Int32 NumBirdsToBeCreated, Random, Random2;
         float Range, HeightOffset, Angle;
@@ -222,7 +227,7 @@ void CBirds::Update()
 
                 // Android passes these to the constructor, whose arguments cl reads right to left, so CamPosn.y would
                 // be referenced before CamPosn.x and the range test below would square x first; the original squares y
-                // first, which by the symptom of 2026-11-12-1732 (docs/symptoms/README.md)  (5) means x was referenced first: stored one by one
+                // first, which by docs/symptoms/2026-11-12-1732 (5) means x was referenced first: stored one by one
                 CVector CreationCoors;
                 CreationCoors.x = CamPosn.x + Range * CMaths::Sin(Angle);
                 CreationCoors.y = CamPosn.y + Range * CMaths::Cos(Angle);

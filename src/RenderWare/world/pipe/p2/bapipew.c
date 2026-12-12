@@ -4,7 +4,7 @@
 #include <rwcore.h>
 #include <rpworld.h>
 
-/* The number left in this file is a triangle's 3 vertices (gtasa-windows-matching#32) */
+/* The number left in this file is a triangle's 3 vertices (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/pipe/p2/bapipew.c#2 $";

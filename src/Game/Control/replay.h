@@ -2,7 +2,7 @@
 // Android's replay.cpp has no code and no CReplay in its debug info, so everything here is from this binary. Only the
 // names its labels give are used: CReplay's members, CAddressInReplayBuffer, CPacketVehicleUpdate, CPacketNewPed and
 // CPacketPlayerClothes. Members nothing names are field_<offset> here; the other packets' classes are
-// named from their use (sa_modern#3299). Packets are told apart by their first byte.
+// named from their use (#3299). Packets are told apart by their first byte.
 #pragma once
 
 #include "../Core/dma.h"
@@ -10,11 +10,12 @@
 #include "../Core/Pools.h"
 #include "../Maths/Vector.h"
 #include "../Maths/matrix.h"
+#include "../Core/Arch64Serialize.h"
 
 class CPed;
 class CVehicle;
 
-// The numbers left bare in this header (gtasa-windows-matching#32): the packets' paddings, a vector's 3 and a car's 4 wheels (DamageMgr.h's
+// The numbers left bare in this header (#4452): the packets' paddings, a vector's 3 and a car's 4 wheels (DamageMgr.h's
 // MAX_WHEELS), and CPacketPlayerClothes' 10 model and 18 texture keys (clothes.h's CLOTHES_MAX_MODELS and
 // CLOTHES_MAX_TEXTURES); this header includes neither
 
@@ -65,7 +66,7 @@ public:
     void ExtractCar(CVehicle *pVehicle, float Interpolation);
 };
 
-// The packet types this binary's labels don't name, each a class of its own (sa_modern#1062). Real names unknown: the classes and
+// The packet types this binary's labels don't name, each a class of its own (#1062). Real names unknown: the classes and
 // their members are named from their use in RecordThisFrame, which writes them, and PlayBackThisFrameInterpolation,
 // which reads them (they were reached by offset). FindSizeOfPacket gives their sizes.
 
@@ -189,7 +190,11 @@ public:
     uint8 m_nType;  // 0x0: the packet type
     bool8 m_bInRemoteVehicle;  // 0x1: the player's in a remote-controlled vehicle (turns the look-around camera off)
     uint8 _pad2[2];
-    CMatrix m_Matrix;  // 0x4: the camera's matrix
+    // the ports' (#4421): PC's 32-bit CMatrix (Arch64Serialize.h). With 64-bit pointers a CMatrix is 0x50 bytes and
+    // 8-aligned, which put m_vecPlayerCoors at 0x58, past the packet's REPLAY_PACKET_CAMERA_SIZE: the clock and weather
+    // packets recorded after it overwrote it, so the replay's camera looked at a point made of their bytes and
+    // TriggerPlayback loaded the scene around it
+    CMatrixSerialize m_Matrix;
     CVector m_vecPlayerCoors;  // 0x4c: the player's position, which the replay camera looks at
 };
 
@@ -342,6 +347,25 @@ public:
 #define REPLAY_PACKET_TRAIN_SIZE 0x4c  // real name unknown
 #define REPLAY_PACKET_PLAYER_CLOTHES_SIZE 0x78  // real name unknown
 
+// the ports (#4421): each packet's class fills exactly the bytes the recording and playback step over, whatever the
+// pointers' size
+static_assert(sizeof(CPacketVehicleUpdate) == REPLAY_PACKET_VEHICLE_SIZE, "the vehicle packet's size");
+static_assert(sizeof(CPacketBikeUpdate) == REPLAY_PACKET_BIKE_SIZE, "the bike packet's size");
+static_assert(sizeof(CPacketBmxUpdate) == REPLAY_PACKET_BMX_SIZE, "the BMX packet's size");
+static_assert(sizeof(CPacketHeliUpdate) == REPLAY_PACKET_HELI_SIZE, "the helicopter packet's size");
+static_assert(sizeof(CPacketPlaneUpdate) == REPLAY_PACKET_PLANE_SIZE, "the plane packet's size");
+static_assert(sizeof(CPacketTrainUpdate) == REPLAY_PACKET_TRAIN_SIZE, "the train packet's size");
+static_assert(sizeof(CPacketNewPed) == REPLAY_PACKET_NEW_PED_SIZE, "the new ped packet's size");
+static_assert(sizeof(CPacketPedUpdate) == REPLAY_PACKET_PED_UPDATE_SIZE, "the ped packet's size");
+static_assert(sizeof(CPacketCamera) == REPLAY_PACKET_CAMERA_SIZE, "the camera packet's size");
+static_assert(sizeof(CPacketClock) == REPLAY_PACKET_CLOCK_SIZE, "the clock packet's size");
+static_assert(sizeof(CPacketWeather) == REPLAY_PACKET_WEATHER_SIZE, "the weather packet's size");
+static_assert(sizeof(CPacketTimer) == REPLAY_PACKET_TIMER_SIZE, "the timer packet's size");
+static_assert(sizeof(CPacketBulletTrace) == REPLAY_PACKET_BULLET_TRACE_SIZE, "the bullet trace packet's size");
+static_assert(sizeof(CPacketMisc) == REPLAY_PACKET_MISC_SIZE, "the misc packet's size");
+static_assert(sizeof(CPacketDeletedVehicle) == REPLAY_PACKET_DELETED_VEHICLE_SIZE, "the deleted vehicle packet's size");
+static_assert(sizeof(CPacketDeletedPed) == REPLAY_PACKET_DELETED_PED_SIZE, "the deleted ped packet's size");
+static_assert(sizeof(CPacketPlayerClothes) == REPLAY_PACKET_PLAYER_CLOTHES_SIZE, "the player clothes packet's size");
 
 // RecordThisFrame's room: what it counts before the vehicles', peds' and traces' packets, what it adds when it checks
 // the buffer, and the bytes it keeps free at a buffer's end (RecordVehicleDeleted and RecordPedDeleted keep them too)
@@ -411,6 +435,8 @@ public:
 #define REPLAY_LOOK_AROUND_MAX_DIST 15.0f  // real name unknown
 #define REPLAY_LOOK_AROUND_MIN_DIST 3.0f  // real name unknown
 #define REPLAY_LOOK_AROUND_FRAMES 60  // real name unknown
+// the time step of PC's 25 fps frame, what REPLAY_LOOK_AROUND_FRAMES' frames are counted in (#4956)
+#define REPLAY_LOOK_AROUND_FRAME_TIME_STEP 2.0f
 #define REPLAY_LOOK_AROUND_ZOOM_SCALE 2.0f  // real name unknown
 #define REPLAY_LOOK_AROUND_MIN_PITCH 0.1f  // real name unknown
 #define REPLAY_LOOK_AROUND_MAX_PITCH 1.5f  // real name unknown
@@ -444,7 +470,11 @@ public:
     static bool bPlayingBackFromFile;
     static uint8 *pStoredCam;
     static CAddressInReplayBuffer Record;
-    static uint8 Buffers[REPLAY_NUM_BUFFERS][REPLAY_BUFFER_SIZE];
+    // The ports (#4427): 4-aligned, as the packets are. They're read and written in place through their classes
+    // (floats and 32-bit members, 4-byte alignment), at offsets that are multiples of 4, but a uint8 array asks for no
+    // alignment: the i386 port's linker put it at an odd address, so every packet access was misaligned (undefined
+    // behaviour; UBSan's alignment check reported 416 sites in replay.cpp). The packets' bytes are unchanged
+    static __declspec(align(4)) uint8 Buffers[REPLAY_NUM_BUFFERS][REPLAY_BUFFER_SIZE];
     static CPlayerInfo PlayerInfo;
     static int32 m_PedPoolConversion[NUM_PEDS];
     static int32 m_VehiclePoolConversion[NUM_VEHICLES];

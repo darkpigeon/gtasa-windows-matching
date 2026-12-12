@@ -69,14 +69,14 @@ typedef struct
     RwV2d life;
     RwV3d pos;
     float rot[2];
-    float weather[4];  // gtasa-windows-matching#32: the wind's and the rain's ranges (min, max)
+    float weather[4];  // #4452: the wind's and the rain's ranges (min, max)
 } EmissionInfo_t;
 
 typedef struct
 {
     RwV3d pos;
     RwV3d vel;
-    float rot[4];  // gtasa-windows-matching#32: two rotation speed ranges (min, max), as fxEmitter.cpp reads them
+    float rot[4];  // #4452: two rotation speed ranges (min, max), as fxEmitter.cpp reads them
     bool8 hasFloatInfo;
     bool8 hasUnderwaterInfo;
 } MovementInfo_t;

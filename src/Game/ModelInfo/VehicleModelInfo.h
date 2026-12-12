@@ -245,7 +245,7 @@ public:
 
 private:
     CVehicleStructure *m_pStructure;  // 0x5c
-    // The numbers left bare in this header (gtasa-windows-matching#32) are Android's literals too: the colour slots' material lists (49,
+    // The numbers left bare in this header (#4452) are Android's literals too: the colour slots' material lists (49,
     // 33, 17 and 17 entries), the dirt materials' 32 (below) and ms_lightsOn's four lights (the enum ahead of it)
     RpMaterial *m_firstColour[49];  // 0x60
     RpMaterial *m_secondColour[33];  // 0x124
@@ -328,7 +328,9 @@ public:
     virtual void ConvertAnimFileIndex();
     virtual int32 GetAnimFileIndex()
     {
-        return (int32)m_animFileIndex;
+        // an index in a pointer's slot (ConvertAnimFileIndex): a 64-bit port takes it through a pointer-wide integer.
+        // The matching builds keep the one cast, as an added one in a header moves the count-fragile functions
+        return (int32)(s_native)m_animFileIndex;
     }
     int32 GetVehicleClass() const { return m_vehicleType; }
     void GetWheelPosn(int32 num, CVector &posn, bool bSkipTransforms);
@@ -361,7 +363,7 @@ public:
     uint8 GetNumPossibleColours() { return m_numPossibleColours; }
     void ChooseVehicleColour(uint8 &col1, uint8 &col2, uint8 &col3, uint8 &col4, int32 inc);
     // libGTASA's DWARF declares these two (VehicleModelInfo.h:389, 394), as Android's VehicleModelInfo.h does, and no
-    // unit of libGTASA defines them; they pay for the count-fragile units' header moves (sa_modern#3499)
+    // unit of libGTASA defines them; they pay for the count-fragile units' header moves (#3499)
     void AvoidSameVehicleColour(UInt8 *, UInt8 *, UInt8 *, UInt8 *);
     static void UpdateVehicleColour(RpClump *, CVehicleModelInfo *);
     void DisableEnvMap();
@@ -407,11 +409,16 @@ public:
     char *GetCustomCarPlateText();
     // ahead of SetCustomCarPlateDesign, where libGTASA's DWARF declares it after GetCustomCarPlateDesign (:299):
     // script10.cpp's copies run CustomCarPlatingAvailable 46a540, SetCustomCarPlateDesign 46a550
-    bool8 CustomCarPlatingAvailable() { return pCustomPlateMaterial != NULL; }
+    // Fix from SilentPatch (MIT, by Silent): every vehicle makes its own plate (CVehicle::CustomCarPlate_TextureCreate),
+    // so a custom plate's text or design is taken whether or not the model is loaded (PC needs the plate material
+    // SetCarCustomPlate finds once it is, and ignores a script's custom plate before it)
+    bool8 CustomCarPlatingAvailable() { return TRUE; }
     void SetCustomCarPlateDesign(uint8 carplateDesign) { nCarplateDesign = carplateDesign; }
     uint8 GetCustomCarPlateDesign() { return nCarplateDesign; }
     static RpMaterial *HasAlphaMaterialCB(RpMaterial *pMaterial, void *pData);
     static void SetEditableMaterials(RpClump *pClump);
+    // a detached part's (CObject::Render): its atomic's materials, as SetEditableMaterials does a clump's
+    static void SetEditableMaterials(RpAtomic *pAtomic);
     static RpAtomic *SetEditableMaterialsCB(RpAtomic *pAtomic, void *pData);
     void SetAtomicRenderCallbacks();
     void SetVehicleComponentFlags(RwFrame *pFrame, uint32 flags);

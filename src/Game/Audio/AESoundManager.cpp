@@ -8,8 +8,10 @@
 #include "../Core/Timer.h"
 
 static float AE_SLOW_MO_FREQ_SCALING_FACTOR = 0.5f;
+// the Doppler shift's shortest interval (CAESound::SetPosition, #4923): PC's 25 fps frame, 40 ms
+static const UInt32 AE_DOPPLER_MIN_INTERVAL_MS = 40;
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the start percentage's 100.0f (a play time given as a percentage of the
+// The numbers left bare in this file (#4452): the start percentage's 100.0f (a play time given as a percentage of the
 // sound's length), as Android writes it, and in SetPosition's GTA_FIXES Doppler clock the milliseconds a second and the
 // unset frame (0xFFFFFFFF). Named since: the flags PlaySound gets, as AEAudioHardware.h's AE_CHANNEL_* (each getter's 0
 // or 1 times its bit)
@@ -192,6 +194,7 @@ void CAESound::NewVPSLentry()
     SetPhysicallyPlaying(FALSE);
     SetRequestedStopped(FALSE);
     SetAudioHardwareAware(FALSE);
+    m_nPlayTimeFraction = 0;
 
     m_fHeadroom = AEAudioHardware.GetSoundHeadroom(m_SoundID, m_BankSlotID);
 
@@ -261,6 +264,31 @@ void CAESound::SetPosition(CVector position)
 {
     CVector PositionRelativeToCamera;  // unused: libGTASA's DWARF declares it here, with no location
 
+    // A fix of PC's own frame-rate dependence (#4923, GTA_FIXES: docs/decompiling.md). The Doppler shift
+    // (GetRelativePlaybackFrequencyWithDoppler) is the change in distance from the camera between the last two frames
+    // over the change in CTimer's whole milliseconds between them. At PC's frame limiter that's 33-40 ms. With the
+    // limiter off, frames 0-2 ms apart on that clock carry the sound's and the camera's movement over the frame's own
+    // (fractional) time step, so the speed comes out up to twice too high, or not at all when two frames share a
+    // millisecond, and a voice's pitch jumps by up to 1.9 semitones (the 35 m/s clamp) from one frame to the next.
+    // Here the times are the frames' time steps added up (ms_fTimeStepNonClipped, as the positions move by them),
+    // and the reference is kept at least AE_DOPPLER_MIN_INTERVAL_MS old: a frame that long or longer makes the last
+    // frame the reference, as PC does; a shorter one moves the reference along towards the last frame, to that long
+    // ago. At 25 fps nothing changes.
+    // (winA) The steps are added up in integers, in 2^-32 ms. As a double the sum was a float on the Windows fixes
+    // build, whose x87 runs in RenderWare's single precision: past 2^24 ms of play in one session (4.7 hours) it went
+    // in steps of 2 ms and more, and a frame under half a step added nothing, so TimeNow stood still and no sound had
+    // any Doppler shift (from 9 hours at 1000 fps, 37 at 144). A time step times 2^32 is a whole number for any step
+    // from 2^-9 up (the least is 0.01), so every build adds each frame's milliseconds exactly: TimeNow is the sum rounded
+    static UInt32 DopplerClockFrame = 0xFFFFFFFF;
+    static UInt64 DopplerClock = 0;  // 2^-32 ms
+    if (DopplerClockFrame != CTimer::m_FrameCounter)
+    {
+        DopplerClockFrame = CTimer::m_FrameCounter;
+        DopplerClock += (UInt64)((Int64)(CTimer::GetTimeStepNonClipped() * 4294967296.0f) *
+                                 (Int64)(1000.0f / TIMER_STEPS_PER_SECOND));
+    }
+    UInt32 TimeNow = (UInt32)((DopplerClock + 0x80000000) >> 32);
+
     if (m_FramePositionLastUpdated == 0)
     {
         m_PositionLastFrame = position;
@@ -271,20 +299,34 @@ void CAESound::SetPosition(CVector position)
         m_fDistanceFromCameraLastFrame = m_fDistanceFromCamera;
 
         m_FramePositionLastUpdated = CTimer::m_FrameCounter;
-        m_TimeLastPositionUpdated = m_TimePositionUpdated = CTimer::GetTimeInMilliseconds();
+        m_TimeLastPositionUpdated = m_TimePositionUpdated = TimeNow;
     }
     else if (CTimer::m_FrameCounter != m_FramePositionLastUpdated)
     {
-        m_PositionLastFrame = m_Position;
-        m_fDistanceFromCameraLastFrame = m_fDistanceFromCamera;
-        m_TimeLastPositionUpdated = m_TimePositionUpdated;
+        if (TimeNow - m_TimePositionUpdated >= AE_DOPPLER_MIN_INTERVAL_MS ||
+            m_TimePositionUpdated <= m_TimeLastPositionUpdated)
+        {
+            m_PositionLastFrame = m_Position;
+            m_fDistanceFromCameraLastFrame = m_fDistanceFromCamera;
+            m_TimeLastPositionUpdated = m_TimePositionUpdated;
+        }
+        else if (TimeNow - m_TimeLastPositionUpdated > AE_DOPPLER_MIN_INTERVAL_MS)
+        {
+            // the last frame is within the interval, so the new reference time lies between the old one and it
+            UInt32 ReferenceTime = TimeNow - AE_DOPPLER_MIN_INTERVAL_MS;
+            float Share = (float)(ReferenceTime - m_TimeLastPositionUpdated) /
+                          (float)(m_TimePositionUpdated - m_TimeLastPositionUpdated);
+            m_PositionLastFrame += (m_Position - m_PositionLastFrame) * Share;
+            m_fDistanceFromCameraLastFrame += (m_fDistanceFromCamera - m_fDistanceFromCameraLastFrame) * Share;
+            m_TimeLastPositionUpdated = ReferenceTime;
+        }
 
         m_Position = position;
 
         m_fDistanceFromCamera = (position - TheCamera.GetPosition()).Magnitude();
 
         m_FramePositionLastUpdated = CTimer::m_FrameCounter;
-        m_TimePositionUpdated = CTimer::GetTimeInMilliseconds();
+        m_TimePositionUpdated = TimeNow;
     }
     else
     {
@@ -292,7 +334,7 @@ void CAESound::SetPosition(CVector position)
 
         m_fDistanceFromCamera = (position - TheCamera.GetPosition()).Magnitude();
 
-        m_TimePositionUpdated = CTimer::GetTimeInMilliseconds();
+        m_TimePositionUpdated = TimeNow;
     }
 }
 
@@ -421,7 +463,21 @@ void CAESound::UpdatePlayTime(Int16 VirtualChannelSoundLength, Int16 VirtualChan
         return;
     }
 
-    m_nPlayTime = m_nPlayTime + m_RelativePlaybackFrequency * TimeElapsed;
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A virtual sound (one with no
+    // physical channel) moves on by its pitch times the frame's milliseconds, and PC kept only the whole milliseconds
+    // each frame. At frames of 0 or 1 ms (1,000 fps and over) a sound pitched below 1 never moved, so it never ended
+    // and held one of the 300 sounds for good: with traffic in the rain they filled up within about 15 s and no other sound
+    // could start (CJ's footsteps went silent); at 300 fps such a raindrop lasted 590 ms instead of 430. Here the
+    // fraction is kept for the next frame (in 1/65536 ms), so the time is the same at every frame rate; the whole
+    // milliseconds wrap as PC's do. At 25 fps the time is ahead of PC's by the fraction PC dropped, under 1 ms
+    {
+        float fPlayTime = m_nPlayTime + m_nPlayTimeFraction * (1.0f / 65536.0f) +
+                          m_RelativePlaybackFrequency * TimeElapsed;
+        Int32 nWhole = (Int32)fPlayTime;
+        m_nPlayTime = (Int16)nWhole;
+        float fFraction = fPlayTime - nWhole;
+        m_nPlayTimeFraction = fFraction > 0.0f ? (UInt16)(fFraction * 65535.0f) : 0;
+    }
 
     if (m_nPlayTime >= VirtualChannelSoundLength)
     {
@@ -498,7 +554,7 @@ float CAESound::GetRelativePlaybackFrequencyWithDoppler()
     // Android's getters, whose returns are in brackets (AESoundManager.h): the original copies each float argument
     // through the x87 (fld/fstp), as an inline's bracketed return gives, where a bare member is copied with mov.
     // m_fDistanceFromCamera goes through its getter too, and the product is the other way round from Android's. The
-    // product is returned in brackets: inlined in Service, its sa_modern#615 node holds the result's fstp back, so the inlined
+    // product is returned in brackets: inlined in Service, its #615 node holds the result's fstp back, so the inlined
     // GetSlowMoFrequencyScalingFactor's flag test is `test byte ptr [m], 10h` there, as in the original
     return (CAEAudioEnvironment::GetDopplerRelativeFrequency(GetDistanceFromCameraLastFrame(), GetDistanceFromCamera(),
                                                             m_TimeLastPositionUpdated, m_TimePositionUpdated,
@@ -553,7 +609,7 @@ void CAESoundManager::PauseManually(Bool8 On)
 // `test byte ptr [m], 10h`.
 // The start-percentage loop's `GetPlayTime() * m_VirtualChannelSoundLengths[i]` multiplies two walking pointers whose
 // commute ranks are (tv number mod 4) * 4000h; unused locals move tv numbers only by 32, so it takes two float paren
-// nodes anywhere in the function (was FAKEMATCH sa_modern#2340) to put the lengths pointer first, as the original does.
+// nodes anywhere in the function (was FAKEMATCH #2340) to put the lengths pointer first, as the original does.
 // (solo33, 2026-11-14) Android's and the DWARF's m_ListenerVolume in place of GetListenerVolume() at the PlaySound
 // block and both arms of the last loop gives the original's order with no brackets (three paren nodes fewer), but the
 // getter's bracketed return is what copies the volume through the x87 into SetChannelVolume's argument: read directly,
@@ -784,7 +840,7 @@ void CAESoundManager::Service()
             {
                 if (m_PhysicallyPlayingSoundList[NextPotentialPhysicalSlot].m_SoundReference == -1)
                 {
-                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3473).
+                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
                     // libGTASA's DWARF has SetSoundReference inlined only at 1083 and 1315, not
                     // here; Android's member store is 5 bytes off at +143
                     m_PhysicallyPlayingSoundList[NextPotentialPhysicalSlot].SetSoundReference(
@@ -838,19 +894,19 @@ void CAESoundManager::Service()
                     if (pTempSound->GetUnpausable())
                     {
                         AEAudioHardware.SetChannelVolume(m_AudioHardwareHandle, i, pTempSound->GetListenerVolume(), FALSE);
-                        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2340).
+                        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2340).
                         // brackets round this product and the unpaused arm's, for C2's numbering.
-                        // (tvapply, 2026-11-15) sa_modern#2579's late-temp log: the lengths pointer (tv2701 bare) is an unroller
+                        // (tvapply, 2026-11-15) #2579's late-temp log: the lengths pointer (tv2701 bare) is an unroller
                         // induction expression of the start-percentage loop and the sound's (tv2782) a strength
                         // reduction temp of the same loop, always 81 apart, so the original's order needs only the first
                         // to be 3 mod 4: any net +2 (mod 4) late temps anywhere in the function walk. Android's direct
                         // m_SoundReference reads at its three sites are byte-neutral but -1; its pTempSound-first test,
                         // `<< n` flags, mask test for bit 9, stop-loop arm order and timer stores all change the code
-                        // (brsweep, 2026-11-16) sa_modern#2736's counts hold here: any float bracket in the function walk is +1,
+                        // (brsweep, 2026-11-16) #2736's counts hold here: any float bracket in the function walk is +1,
                         // and brackets inside the start-percentage loop, or round a bare local or constant (-100.0f,
                         // 0.0f, freq as an argument, the volume compare's sides) add none. Exact pairs: either of these
                         // two products with a whole-right-hand-side bracket on `float freq` (or round the lone
-                        // GetListenerVolume() call, sa_modern#1692's kind). None is backed: line-diff marks freq's bracket as a
+                        // GetListenerVolume() call, #1692's kind). None is backed: line-diff marks freq's bracket as a
                         // shift of ours alone (1344:73 is 3 columns short of Android's text, 4 of the bracketed one);
                         // this arm has no rows at all (clang tail-merged it into the unpaused arm, orig 1422-1425), and
                         // the unpaused arm's continuation row (1425:63) fits 8 tabs bare as well as 7 and a bracket.
@@ -868,7 +924,7 @@ void CAESoundManager::Service()
                 else
                 {
                     AEAudioHardware.SetChannelVolume(m_AudioHardwareHandle, i, pTempSound->GetListenerVolume(), FALSE);
-                    // see the unpausable arm (was FAKEMATCH sa_modern#2340)
+                    // see the unpausable arm (was FAKEMATCH #2340)
                     AEAudioHardware.SetChannelFrequencyScalingFactor(
                         m_AudioHardwareHandle, i,
                         (pTempSound->GetRelativePlaybackFrequencyWithDoppler() *

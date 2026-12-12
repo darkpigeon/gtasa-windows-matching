@@ -2,17 +2,17 @@
 
 #include <rwcore.h>
 #include <rpcriter.h>
-#include "RenderWare/tool/anim/rtanim.h"
+#include <rtanim.h>
 /* RWERROR: rpdbgerr.h's release one, with the animation toolkit's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/tool/anim/rtanim.c#2 $";
 
-/* The rest of the file is sa_modern#354's: RtAnimAnimationFreeListCreateParams was listed in sa_modern#353 (rpuvanim), but the SDK's
+/* The rest of the file is #354's: RtAnimAnimationFreeListCreateParams was listed in #353 (rpuvanim), but the SDK's
  * rtanim.obj starts with it. */
 
-static RwInt32 _rtAnimAnimationFreeListBlockSize = 128; /* a free list's default block size (gtasa-windows-matching#32) */
+static RwInt32 _rtAnimAnimationFreeListBlockSize = 128; /* a free list's default block size (#4452) */
 static RwInt32 _rtAnimAnimationFreeListPreallocBlocks = 1;
 
 void RtAnimAnimationFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocksToPrealloc)
@@ -284,7 +284,7 @@ RwInt32 RtAnimAnimationStreamGetSize(const RtAnimAnimation *animation)
 {
     RwInt32 size;
 
-    size = sizeof(RwInt32) * 4 + sizeof(RwReal); /* four ints and a real ahead of the key frames (gtasa-windows-matching#32) */
+    size = sizeof(RwInt32) * 4 + sizeof(RwReal); /* four ints and a real ahead of the key frames (#4452) */
     size += animation->interpInfo->keyFrameStreamGetSizeCB(animation);
 
     return size;

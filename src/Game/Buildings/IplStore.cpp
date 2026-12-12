@@ -1,10 +1,10 @@
 #include <new>
 #include "IplStore.h"
-// FAKEMATCH (sa_modern#4829): Pad.h is read here only for its IL (Android's IplStore.cpp doesn't include it). With it, the unit
+// FAKEMATCH (#4829): Pad.h is read here only for its IL (Android's IplStore.cpp doesn't include it). With it, the unit
 // first parses Placeable.h (through CutsceneObject.h) past CVector2D(CVector)'s offset in the maths .pch
 // (build.MATHS_PCH_UNITS), so CSimpleTransform::GetTranslate (404380) comes after it and ahead of CMatrix::GetTranslate
 // (404390), and CPlaceable::GetPosition (4043a0) ahead of GetLodDistanceUnscaled (4043b0), as the original's run has
-// them. None of Android's own include lines does it from here (lk1, sa_modern#4475), and libGTASA's IplStore.cpp has no
+// them. None of Android's own include lines does it from here (lk1, #4475), and libGTASA's IplStore.cpp has no
 // Pad.h in its line table's files, so the tag stays: readable, accepted (fm1, 2026-12-03)
 #include "../Core/Pad.h"
 #include "../Objects/CutsceneObject.h"
@@ -48,11 +48,40 @@
 
 #include <string.h>
 
+// The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
+// used once with no meaning beyond it. Android's IplStore.cpp has 16 of their 16 values as literals too, and no name is
+// known for them, so they stay numbers (#4452).
+
+// the ports' (#4421): a binary IPL's header has PC's 32-bit offsets where CIPLFileBinaryHeader has pointers, so it's
+// read into one field by field, as Android's arm64 build does (its CIPLFileBinaryHeaderSerialize)
+static void ReadBinaryIplHeader(CIPLFileBinaryHeader *pTo, const UInt8 *pFile)
+{
+    void **ppOffsets = &pTo->pMultiBuildings;
+    UInt32 Offset;
+    Int32 i;
+
+    memcpy(pTo, pFile, 12 * sizeof(int16));
+    pFile += 12 * sizeof(int16);
+    memcpy(&Offset, pFile, sizeof(Offset));
+    pTo->pObjectInstances = (CFileObjectInstance *)(u_native)Offset;
+    for (i = 0; i < 7; i++)
+    {
+        memcpy(&Offset, pFile + (1 + i) * sizeof(Offset), sizeof(Offset));
+        ppOffsets[i] = (void *)(u_native)Offset;
+    }
+    memcpy(&Offset, pFile + 8 * sizeof(Offset), sizeof(Offset));
+    pTo->pCarGenerators = (CFileCarGenerator *)(u_native)Offset;
+    for (i = 0; i < 3; i++)
+    {
+        memcpy(&Offset, pFile + (9 + i) * sizeof(Offset), sizeof(Offset));
+        (&pTo->pStuntJumps)[i] = (void *)(u_native)Offset;
+    }
+}
 
 // Android's definitions, with ppEntityIndexArray ahead of numEntityIndexArrays: the original's .bss (8e3ef8-8e3fdc) is
 // the plain ones reversed, entityAreaCode to ms_pPool, then m_onlyBB (8e3fb4), the header constants and gIplPosn.
 // m_onlyBB's `= false` stands for that: under /Yu, a zero-initialised global comes after the plain ones
-// (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *). Android's has no initialiser (K, gtasa-windows-matching#16).
+// (docs/symptoms/2026-11-20-1342-*). Android's has no initialiser (K, #3296).
 CPool<IplDef, IplDef> *CIplStore::ms_pPool;
 bool CIplStore::m_onlyBB = false;
 CQuadTreeNode *CIplStore::ms_pQuadTree;
@@ -207,7 +236,9 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
 
     if (strncmp((char *)pData, "bnry", 4) == 0)
     {
-        CIPLFileBinaryHeader *p_Header = (CIPLFileBinaryHeader *)(pData + 4);
+        CIPLFileBinaryHeader Header;
+        ReadBinaryIplHeader(&Header, pData + 4);
+        CIPLFileBinaryHeader *p_Header = &Header;
 
         if (p_Header->iNumObjectInstance > 0)
         {
@@ -318,7 +349,9 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
 
     if (strncmp((char *)pData, "bnry", 4) == 0)
     {
-        CIPLFileBinaryHeader *p_Header = (CIPLFileBinaryHeader *)(pData + 4);
+        CIPLFileBinaryHeader Header;
+        ReadBinaryIplHeader(&Header, pData + 4);
+        CIPLFileBinaryHeader *p_Header = &Header;
 
         if (p_Header->iNumObjectInstance > 0)
         {

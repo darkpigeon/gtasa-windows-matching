@@ -419,7 +419,7 @@ private:
     static void IsFleePedTask(const CTask *pTask, bool &bIsFleePedTask, bool &bIsFleePlayerTask);
 
 public:
-    // ComputeTaskCategory's results: the DWARF's anonymous enum in the class (TaskTypes.h:482); it pays for the count-fragile units' header moves (sa_modern#3499)
+    // ComputeTaskCategory's results: the DWARF's anonymous enum in the class (TaskTypes.h:482); it pays for the count-fragile units' header moves (#3499)
     enum
     {
         TASK_CATEGORY_NONE,

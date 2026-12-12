@@ -194,12 +194,12 @@ public:
 
 // a link's direction from its byte. In libGTASA's rows the FindLinkPointer, the byte's load and the multiply by 0.01f
 // are all at one column, a macro's, and its own parentheses are the ones cl needs round the product
-// (the symptom of 2026-11-14-1418 (docs/symptoms/README.md) )
-// real name unknown: named as Android's pathfind.h names it (itself invented, sa_modern#2577), 11 characters as the columns give
+// (docs/symptoms/2026-11-14-1418)
+// real name unknown: named as Android's pathfind.h names it (itself invented, #2577), 11 characters as the columns give
 // with the member as the argument in carctrl.cpp, Route.cpp and trafficlights.cpp alike (was UNK_MACRO_422760)
 #define DIRB_TO_FLT(d) ((d) * 0.01f)
 
-// The numbers left bare in this header (gtasa-windows-matching#32) are bit-field widths, as Android's pathfind.h has them
+// The numbers left bare in this header (#4452) are bit-field widths, as Android's pathfind.h has them
 
 // CPathNode ahead of CCarPathLink, as libGTASA's DWARF (pathfind.h:263, :343) and Android's pathfind.h have them, and as
 // the original's copies of their GetCoors come (carctrl.obj 420a10, 420a60)

@@ -2,7 +2,7 @@
 #include "commands.h"
 #include "../Peds/PedType.h"
 #include "../Core/ModelIds.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84ade0-84ae80, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84ade0-84ae80, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #include "cheat.h"
@@ -35,7 +35,7 @@
 #include "../Peds/PlayerPed.h"
 // CutsceneMgr.h ahead of credits.h: the unit parses it itself (build.SHORT_PCH_UNITS), and the original's copy run has
 // CCutsceneMgr::SetProcessingCutscene (489400) after PedIntelligence.h's GetMaxNumPedsInRange (4893f0) and ahead of
-// CCredits::AreCreditsDone (489410) (an include fitted to the original's layout, sa_modern#3751 fpa)
+// CCredits::AreCreditsDone (489410) (an include fitted to the original's layout, #3751 fpa)
 #include "../Animation/CutsceneMgr.h"
 #include "../Renderer/credits.h"
 #include "../Renderer/specialfx.h"
@@ -117,7 +117,7 @@ bool CRunningScript::ThisIsAValidRandomPed(uint32 PedType, Int32 CivilianFlag, I
     return false;
 }
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the local text buffers' sizes, the 4000 m
+// The numbers left bare in this file (#4452), Android's literals too: the local text buffers' sizes, the 4000 m
 // round the player where SET_ALL_CARS_CAN_BE_DAMAGED puts the fires out, the mission pack's missions numbered down
 // from 65535 (an index past 65532), the camera interpolation's 100 percent, and a bike's two wheels
 
@@ -263,6 +263,13 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand)
         CRunningScript *pNewOne;
         Int32 SeekPosition;
 
+        // all the scripts running: this one waits on this command, before the mission is read over the mission space
+        // (CTheScripts::AllScriptsRunning)
+        if (CTheScripts::AllScriptsRunning())
+        {
+            PCPointer -= sizeof(Int16);
+            return 1;
+        }
         CollectParameters(1);
 
         if (CTheScripts::NumberOfExclusiveMissionScripts > 0)
@@ -946,7 +953,7 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand)
         // header's line. The test's `<` is at 4734:25, too early for an init in a `for` header, and its compare at :80,
         // past the index test, as an `&&` puts it (a lone test or a `break` gives the keyword's column). As a `for`
         // with an increment cl would weigh operator- below at 200 (a call); the `while` gives 64 and inlines it, as
-        // the original does (the symptom of 2026-11-14-1150 (docs/symptoms/README.md) *)
+        // the original does (docs/symptoms/2026-11-14-1150-*)
         PickupIndex = 0;
         while (PickupIndex < NUMPICKUPS && !bPickupFound)
         {

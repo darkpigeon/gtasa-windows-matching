@@ -1,7 +1,7 @@
 #include "ModelInfoAccel.h"
 #include "../Core/FileMgr.h"
 #include <string.h>
-// the original's file works out Camera.h's constants at startup (84bd10, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (84bd10, #383)
 #include "../Core/Camera.h"
 
 CModelInfoAccelerator::CModelInfoAccelerator()

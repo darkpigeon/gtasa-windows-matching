@@ -1,7 +1,7 @@
 #include "Task.h"
 #include "TaskTypes.h"
 #include "../Core/Pools.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (851db0-851e50, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (851db0-851e50, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 

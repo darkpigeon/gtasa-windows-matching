@@ -5,9 +5,9 @@
 // for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup (84d5f0)
 #include "../Core/Camera.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: Update looks again every 16 frames (on frame
+// The numbers left bare in this file (#4452) are Android's literals too: Update looks again every 16 frames (on frame
 // 6 of them) or once the camera has moved 20 metres. Named since: the zones' arrays and the active zones' limits
-// (audiozones.h, numH's sa_modern#5280)
+// (audiozones.h, numH's #5280)
 
 CAudioSphere CAudioZones::m_aSpheres[NUM_AUDIO_SPHERES];
 CAudioBox CAudioZones::m_aBoxes[NUM_AUDIO_BOXES];

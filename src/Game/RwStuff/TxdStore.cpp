@@ -4,7 +4,7 @@
 
 #include "../Core/KeyGen.h"
 #include "../Renderer/Streaming.h"
-// the original's file works out Camera.h's constants at startup (8556c0, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (8556c0, #383)
 #include "../Core/Camera.h"
 
 #define rwID_TXDPARENTPLUGIN 0x0253F2F5
@@ -144,7 +144,7 @@ int32 CTxdStore::FindTxdSlotFromHashKey(const int32 hashKey)
 
 bool CTxdStore::LoadTxd(int32 index, const char *pFilename)
 {
-    char path[260];  // gtasa-windows-matching#32: Windows' MAX_PATH as a literal (Android's LoadTxd is empty)
+    char path[260];  // #4452: Windows' MAX_PATH as a literal (Android's LoadTxd is empty)
     RwStream *pStream;
 
     sprintf(path, "%s", pFilename);

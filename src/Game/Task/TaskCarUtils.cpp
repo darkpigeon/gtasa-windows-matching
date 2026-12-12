@@ -54,7 +54,7 @@ CVector CCarEnterExit::ms_vecPedBedRAnimOffset;
 CVector CCarEnterExit::ms_vecPedDeskAnimOffset;
 CVector CCarEnterExit::ms_vecPedChairAnimOffset;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the angle tolerances as fractions of PI, the
+// The numbers left bare in this file (#4452) are Android's literals too: the angle tolerances as fractions of PI, the
 // quick drag-out's animation offset (its first key frame's, written out), the 600 ms line-up blend and the tuning floats
 
 // The door flags are CVehicle's m_nGettingInFlags/m_nGettingOutFlags bits, one per door: LF 1, LR 2, RF 4, RR 8. With
@@ -276,7 +276,7 @@ bool CCarEnterExit::IsRoomForPedToLeaveCar(const CVehicle &vehicle, const int iD
 
     // the call's result is kept in bHit and tested after the col point's z is read: the original loads ZFloor before
     // its test (and pops it again with fstp st(0) on the return-false path), which cl only does in that statement
-    // order; testing the call straight in the if (Android) loads it after the test, 152-249 bytes off (sa_modern#713)
+    // order; testing the call straight in the if (Android) loads it after the test, 152-249 bytes off (#713)
     bool bHit = CWorld::ProcessVerticalLine(ExitPoint, CAR_EXIT_TEST_HEIGHT, TestColPoint, TestEntity, true, false,
                                             false, true, false, false, NULL);
     ZCeiling = TestColPoint.GetPosition().z;
@@ -364,7 +364,11 @@ CVector CCarEnterExit::GetPositionToOpenCarDoor(const CVehicle &vehicle, const i
     }
     else
     {
-        if (vehicle.pHandling->AnimGroup == ANIM_VEH_VAN && (iDoor == CAR_DOOR_LR || iDoor == CAR_DOOR_RR))
+        // Fix from SilentPatch (MIT, by Silent, contributed by B1ack_Wh1te): a van's rear doors are lined up for with
+        // no seat offset, as CTaskUtilityLineUpPedWithCar::GetLocalPositionToOpenCarDoor (bIsVan) has them, so the
+        // ped doesn't jump sideways when the animation starts. PC compared the handling's animation group, which counts
+        // from ANIM_VEH_STD, with 101, ANIM_VEH_VAN's own number, which no vehicle's group is
+        if (vehicle.pHandling->AnimGroup + ANIM_VEH_STD == ANIM_VEH_VAN && (iDoor == CAR_DOOR_LR || iDoor == CAR_DOOR_RR))
             fWideVehicleXBlendOffset = 0.0f;
         else
             fWideVehicleXBlendOffset = vehicle.pHandling->fSeatOffsetDist;
@@ -515,8 +519,8 @@ bool CCarEnterExit::IsCarQuickJackPossible(const CVehicle &vehicle, const int iD
 {
     if (iDoor == CAR_DOOR_LF && vehicle.GetBaseVehicleType() == VEHICLE_TYPE_CAR &&
         !vehicle.IsDoorMissing(CAR_DOOR_LF) && vehicle.IsDoorClosed(CAR_DOOR_LF) && vehicle.CanPedOpenLocks(&ped) &&
-        // A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#1038), accepted as class K by the
-        // maintainer (gtasa-windows-matching#16, 2026-11-20).
+        // A stand-in for text neither binary can recover (was FAKEMATCH #1038), accepted as class K by the
+        // maintainer (#3296, 2026-11-20).
         // The original only loads the byte of m_nVehicleFlags at 0x429 here, the test of whichever
         // bit it was being optimised away with the branch; bIsVan is a guess that gives the same load
         vehicle.pDriver && vehicle.pDriver->GetCharCreatedBy() != MISSION_CHAR && !vehicle.m_nVehicleFlags.bIsVan)
@@ -761,6 +765,15 @@ int CCarEnterExit::ComputePassengerIndexFromCarDoor(const CVehicle &vehicle, con
     return -1;
 }
 
+// A fix of PC's own read (#4427, ubF; GTA_FIXES: the wiki's Fixes page): PC reads
+// pPassengers[ComputePassengerIndexFromCarDoor(...)] with the index -1 for a door with no passenger seat (the driver's
+// door, a bike's or tandem seat's front ones, or 0 for "any seat"). That's undefined, though in PC's CVehicle the
+// pointer before pPassengers is pDriver, so PC gets the driver. This gives the same ped by name
+CPed *CCarEnterExit::ComputePassengerFromCarDoor(const CVehicle &vehicle, const int iDoor)
+{
+    const int iPassengerIndex = ComputePassengerIndexFromCarDoor(vehicle, iDoor);
+    return iPassengerIndex >= 0 ? vehicle.pPassengers[iPassengerIndex] : vehicle.pDriver;
+}
 
 bool CCarEnterExit::IsPlayerToQuitCarEnter(const CPed &ped, const CVehicle &vehicle, const int iEnterCarStartTime,
                                            CTask *pSubTask)
@@ -791,7 +804,7 @@ bool CCarEnterExit::IsPlayerToQuitCarEnter(const CPed &ped, const CVehicle &vehi
         case CTaskTypes::TASK_SIMPLE_CAR_SET_PED_OUT:
         case CTaskTypes::TASK_SIMPLE_WAIT_UNTIL_PED_OUT_CAR:
             // through m_pMat: the original has no copy of CMatrix's const GetRight, which the const vehicle's
-            // GetMatrix() would call (sa_modern#3901); so in GetNearestCarDoor
+            // GetMatrix() would call (#3901); so in GetNearestCarDoor
             if (DotProduct(ped.GetPosition() - vehicle.GetPosition(), vehicle.m_pMat->GetRight()) > 0.0f)
                 fTaskHeading = (PI / 2.0f) + vehicle.GetHeading();
             else
@@ -980,7 +993,7 @@ void CCarEnterExit::SetAnimOffsetForEnterOrExitVehicle()
     CAnimManager::AddAnimBlockRef(intHouseIndex);
 
     // each offset is how far the animation moves the ped: its last key frame's translation less its first's
-    // RV (gtasa-windows-matching#16): libGTASA inlines GetAnimSequence(int) at all five reads (1796, 2006, 2022, 2038, 2054). PC calls
+    // RV (#3296): libGTASA inlines GetAnimSequence(int) at all five reads (1796, 2006, 2022, 2038, 2054). PC calls
     // GetAnimSequences(): with GetAnimSequence(0) this function's bytes stay the same, but the unit no longer emits
     // its copy of GetAnimSequences (4d1350), which the exe places from it (set, rvn3, 2026-11-21)
     CAnimBlendStaticAssociation *pAnim = CAnimManager::GetAnimAssociation(ANIM_STD_PED, ANIM_STD_GET_UP);
@@ -1144,7 +1157,7 @@ CTaskUtilityLineUpPedWithCar::~CTaskUtilityLineUpPedWithCar()
 //   source order, with the position's z CSE'd from fSidePos; nothing there backs a reordered statement.
 // - On the draft, fOriginalHeight copied as an int (to add ranges to the water pointer's use block) is 10/3 on the
 //   plain getter, unchanged, and an int local for it changes code (83/67).
-// (hd49, 2026-11-18) Unchanged (1/1), notes. The liveness lead (sa_modern#3261: the tested pointer kept live across a later
+// (hd49, 2026-11-18) Unchanged (1/1), notes. The liveness lead (#3261: the tested pointer kept live across a later
 // call turned a toy's zero stores into immediates) doesn't reach this store. In small cl 13 cases at the game's flags:
 // - With one zero (`if (!m) { o->x = h; o->y = h; o->z = 0; } else *o = m->right;`, m a parameter) the zero is an
 //   immediate while m is read nowhere else, and m's register once m is used after the join (`call(); use(m);` or
@@ -1507,11 +1520,11 @@ CTaskUtilityLineUpPedWithCar::~CTaskUtilityLineUpPedWithCar()
 // original's). No equivalent code makes z live there: a bool or a float flag that moves the bike store after the
 // test is threaded before colouring (z is still dropped alone). Exact requirement: z empties in the same pick as x
 // and y. That needs the water pointer (prio 9, order 596) picked before that byte constant (tv0, prio 13), or the
-// constant's prio at or below 9. Volatile copies in the water block leave the water pointer at 9. Copy per arm (sa_modern#3015's
+// constant's prio at or below 9. Volatile copies in the water block leave the water pointer at 9. Copy per arm (#3015's
 // form) with one arm's copy written from the fields: vecOffset 37 refs, but vecRoadHeight 39, so the order is still
 // wrong.
 // (s1f, 2026-11-17) Unchanged (54), notes. Both priorities of the s1e requirement come from code that is already the
-// original's, byte for byte (per-block priority hook, rule of sa_modern#2451): the byte constant is the exception state 4
+// original's, byte for byte (per-block priority hook, rule of #2451): the byte constant is the exception state 4
 // (`mov ebx, 4` before matCar's first call, `mov [state], bl` after matNew's destructor), prio 13 = 7 (its dword store's
 // block, 7 ranges) + 7 (its byte store's block, 7 ranges) - 1 (a block it lives through, 1 range); the water pointer
 // is prio 9 = 4 + 4 + 4 (its two defs, the null and non-null GetPosition arms, and its use after GetHeightAboveRoad,
@@ -1521,9 +1534,9 @@ CTaskUtilityLineUpPedWithCar::~CTaskUtilityLineUpPedWithCar()
 // from: constant-first tests at six sites (the copy's m_nZFlag test, the gravity test, both bike tests, the boat
 // test) and `vecOffset.z < m_fGroundZCoord` (58); fOriginalHeight declared ahead of fSidePos (71) or of fMinHeight
 // (65); the call arm first, `if (m_nZFlag != 2)` (71). The copy written as one `?:` puts z in x and y's drop but costs
-// 176. A `goto` and label at the join (sa_modern#3038's form) adds no block: a label with one predecessor, or one both arms
+// 176. A `goto` and label at the join (#3038's form) adds no block: a label with one predecessor, or one both arms
 // reach, merges, and the GetPosition arm reaches the copy block first in every form, so B81's end kill stays. The
-// function is over 100 blocks (x and y's 5-range drop takes the group path, with no per-range walk), so sa_modern#3038's
+// function is over 100 blocks (x and y's 5-range drop takes the group path, with no per-range walk), so #3038's
 // block gate is no obstacle here. With Android's `= vecOffset` and the probe, the only differences left in the copies
 // are stack offsets.
 // (s1d, 2026-11-17) Unchanged (54), notes. Why z's piece weighs 0 with Android's `= vecOffset` (constsplit's split
@@ -1641,7 +1654,7 @@ CTaskUtilityLineUpPedWithCar::~CTaskUtilityLineUpPedWithCar()
 // 3000, tied with bIsUpsideDown, fXBlend and vecRoadHeight as the original's slots need), so bIsUpsideDown and the
 // slots below move by 12; and registers still differ after the rewritten bytes (6518a9: `mov ecx, [esp+48h]; push
 // ecx` here, `mov eax, [esp+3Ch]; push eax` in the original). Not kept.
-// (dupetail, 2026-11-15) sa_modern#2551's lever (cl colours before it merges tails) read against the tie: pAnim's range runs
+// (dupetail, 2026-11-15) #2551's lever (cl colours before it merges tails) read against the tie: pAnim's range runs
 // from `if (pAnim)` to GetLocalPositionToOpenCarDoor's argument and pays -n in about 110 blocks it spans
 // unreferenced, tv1778 lives in blk67 alone, so any change has to take ranges off pAnim's spanned blocks. Writing a
 // join out goes the wrong way: `m_fGroundZCoord = vecRoadHeight.z;` in each water/boat/else arm 30 -> 27 (each copy
@@ -1674,12 +1687,12 @@ CTaskUtilityLineUpPedWithCar::~CTaskUtilityLineUpPedWithCar()
 // (ddiff, 2026-11-13) Android's fCurrTime, fTimeStep and four bBlend flags change nothing. `CMatrix Matrix; Matrix =
 // pVehicle->GetMatrix();` (Android: `CMatrix Matrix(...)`) gives 81 -> 48 normalised instructions but more stack
 // offsets (355 -> 400): a count effect, like the 18-to-27-locals hit.
-// Matches (hd55), with one FAKEMATCH part tagged in the body: the switch's two arms (sa_modern#3284; three before). (f6513)
+// Matches (hd55), with one FAKEMATCH part tagged in the body: the switch's two arms (#3284; three before). (f6513)
 // libGTASA's rows put the GETIN and GETOUT branches' translate copies on two lines each (x and y at 2721/2767, z at
 // 2723/2769): r15c gives exactly those rows for `matNew.tx = vecOffset.x;` and so on, one statement a line, where
-// Android's `matNew.GetTranslate() = vecOffset;` gives one. Written so, they replace the GETOUT tail's split (sa_modern#3281)
-// and the six-int locals pad (sa_modern#3285), and CRAWLOUT's fZBlend store is Android's float store again (hd38's integer
-// store, sa_modern#3283, isn't needed since the file's later renumbering). The notes below are the draft's history.
+// Android's `matNew.GetTranslate() = vecOffset;` gives one. Written so, they replace the GETOUT tail's split (#3281)
+// and the six-int locals pad (#3285), and CRAWLOUT's fZBlend store is Android's float store again (hd38's integer
+// store, #3283, isn't needed since the file's later renumbering). The notes below are the draft's history.
 // From Android's. Every block lines up with the original's, but cl gives this ebp and pAnim ebx where the original has
 // them the other way round (and so uses ebx for the inlined ComputeCriticalBlendTime's group and the exception state 4,
 // and reloads pPed into esi in the GETOUT branch), which shifts the code from there on by the longer [ebp] forms. The
@@ -1843,7 +1856,7 @@ bool CTaskUtilityLineUpPedWithCar::ProcessPed(CPed *pPed, CVehicle *pVehicle, CA
             fXBlend = 1.0f;
             fZBlend = 0.0f;
             break;
-        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#3284).
+        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3284).
         // Two arms with the same body where Android has one; the cross-jumper merges them, but the
         // frame counts each arm's references first, which puts fXBlend's slot below vecOffset's (one arm: 71 off)
         case ANIM_VEH_PULLOUT_LHS:
@@ -1982,7 +1995,10 @@ bool CTaskUtilityLineUpPedWithCar::ProcessPed(CPed *pPed, CVehicle *pVehicle, CA
     else if (m_nZFlag == 0)
         vecOffset.z = m_fGroundZCoord + fZBlend * (vecOffset.z - m_fGroundZCoord);
 
-    if (CTimer::GetTimeInMilliseconds() < m_iBlendTime)
+    // A fix of PC's own (#4427, wrapA): PC tests `now < m_iBlendTime`, so once the game clock (saved with the game)
+    // wrapped to 0 after 2^32 ms (49.7 days) a line-up started just before the wrap blended on for 49.7 days, and one
+    // whose end overflowed snapped. CTimer::HasReachedOrUnset takes the clock's signed difference
+    if (!CTimer::HasReachedOrUnset((uint32)m_iBlendTime))
     {
         CVector vecDiffToBlend;
         float fDesiredHeading = CGeneral::LimitRadianAngle(pPed->m_fDesiredHeading);
@@ -2272,7 +2288,13 @@ CVector CTaskUtilityLineUpPedWithCar::GetLocalPositionToOpenCarDoor(CVehicle *pV
         break;
     case CAR_WINDSCREEN:
         vecLocalSeatPosition = pModelInfo->GetFrontSeatPosn();
-        vecPositionToRunAnim = vecAnimationOffset + vecLocalSeatPosition;
+        // Fix from SilentPatch (MIT, by Silent, contributed by B1ack_Wh1te): CJ jumping on a bike from the front stays
+        // at the seat's height. CCarEnterExit::GetPositionToOpenCarDoor, where he lines up for it, takes the
+        // animation's offset's height off the seat's (it negates the offset's z), but this, which keeps him lined up
+        // while the animation plays, added it, so he was pulled that far the other way and sank into the bike
+        vecPositionToRunAnim.x = vecAnimationOffset.x + vecLocalSeatPosition.x;
+        vecPositionToRunAnim.y = vecAnimationOffset.y + vecLocalSeatPosition.y;
+        vecPositionToRunAnim.z = vecLocalSeatPosition.z - vecAnimationOffset.z;
         break;
     default:
         vecLocalSeatPosition = pModelInfo->GetFrontSeatPosn();

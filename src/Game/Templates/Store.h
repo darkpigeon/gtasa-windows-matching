@@ -23,7 +23,7 @@ private:
 // the class). cl 13 writes a class template's after-class members out after the in-class ones of every instance, and
 // so does the original: ModelInfo.cpp's ten ForAllItemsUsed copies (4c6020-4c61d0) follow all ten stores' constructors,
 // Init, GetNextItem and SetItemsUsed. It costs +3 symbol numbers in every reader: inside every count-fragile room but
-// PedGroup.cpp's, which the declarations Events.h's queues give back pay for (sa_modern#3750)
+// PedGroup.cpp's, which the declarations Events.h's queues give back pay for (#3750)
 template <typename T, int SIZE>
 inline void CStore<T, SIZE>::ForAllItemsUsed(void (T::*func)())
 {

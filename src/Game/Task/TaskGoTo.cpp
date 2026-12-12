@@ -71,12 +71,12 @@ const float g_VehicleAtRestSqr = 0.015625f;
 const float CTaskSimpleGoTo::ms_fTargetRadius = 0.5f;
 
 // a cosine ease from 1 down to 0 over s in [0, 1] (placeholder name), as both CalcBlendRatio functions write it.
-// Its own parentheses are what they need, as written out once cl factors it into (Cos(s * PI) + 1.0f) * 0.5f (sa_modern#998)
+// Its own parentheses are what they need, as written out once cl factors it into (Cos(s * PI) + 1.0f) * 0.5f (#998)
 #define UNK_MACRO_66E710(s) ((CMaths::Cos((s) * PI) * 0.5f) + 0.5f)
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TaskGoTo.cpp has 23 of their 23 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CTaskSimpleGoTo::CTaskSimpleGoTo(const int iMoveState, const CVector &vTarget, const float fTargetRadius)
     : CTaskSimple(),
@@ -160,6 +160,12 @@ CTaskSimpleGoToPoint::CTaskSimpleGoToPoint(const int iMoveState, const CVector &
       m_bSuccessful(false),
       m_bDontCompleteThisFrame(false)
 {
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC leaves m_vLastPedPos as the task pool's slot
+    // held it (Android's constructor too), and ProcessPed's first frame reads it: a task that must overshoot its
+    // target (a point route's, as CTaskComplexWalkRoundCar's round a car) counted the target as passed when the slot's
+    // old bytes put the "last" position on its far side, so the ped took the next point at once and cut the corner,
+    // walking into the car. It starts at the target, so nothing is passed on the first frame
+    m_vLastPedPos = vTarget;
 }
 
 CTaskSimpleGoToPoint::~CTaskSimpleGoToPoint()
@@ -422,7 +428,12 @@ CTaskComplexGoToPointAndStandStill::CTaskComplexGoToPointAndStandStill(const int
       m_bTrackingEntity(false),
       m_bWasSuccessful(false)
 {
-    SetTarget(vTarget, fTargetRadius, fSlowDownDistance);
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). SetTarget only stores a target that differs
+    // from the one held, and here it tests the members this constructor hasn't set: what the task pool's slot held.
+    // When the slot's last task had the same target and slow-down distance (a ped given the same point again), the
+    // store was skipped, so the task kept the old task's radius (SetTarget's radius test compares the member with
+    // itself) and its m_bNewTarget bit. A new task stores its target
+    SetTarget(vTarget, fTargetRadius, fSlowDownDistance, true);
     if (m_bStopExactly)
     {
         m_bMustOverShootTarget = false;
@@ -506,7 +517,13 @@ CTask *CTaskComplexGoToPointAndStandStill::CreateSubTask(int iSubTaskType, CPed 
         if (m_bStopExactly && m_pSubTask && m_pSubTask->GetTaskType() == CTaskTypes::TASK_SIMPLE_GO_TO_POINT)
         {
             float fDist = DotProduct(m_vTarget - pPed->GetPosition(), pPed->m_pMat->GetForward());
-            if (pPed->m_extractedVelocity.y < GOTO_STOP_MIN_EXTRACTED_SPEED)
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The ped's extracted
+            // velocity is how far its walk moved it this frame, and PC's floor for it is 0.01 a frame: a walk's 0.06 at
+            // 25 fps is 0.005 at 300, so from about 150 fps (a run's from about 400) the ped was taken as stopped and
+            // blended to its idle at once, 0.4 m short of the point, where at 25 fps it slows into it. Two greeting
+            // peds stopped 1.8 m apart, not 1.0, and fine-tuned the rest for 1.4 s. Here the floor is 0.005 a time
+            // step, PC's 0.01 at its 25 fps
+            if (pPed->m_extractedVelocity.y < GOTO_STOP_MIN_EXTRACTED_SPEED_PER_TIME_STEP * CTimer::GetTimeStep())
                 fDist = 8.0f;
             else
             {
@@ -632,7 +649,9 @@ CTaskComplexGoToPointAiming::CTaskComplexGoToPointAiming(const int iMoveState, c
 {
     if (m_pAimEntity)
         REGREF(m_pAimEntity, &m_pAimEntity);
-    SetTarget(vecMovePos, fTargetRadius, fSlowDownDistance, false);
+    // A fix of PC's own bug (#4427, GTA_FIXES): SetTarget would test the slot's old members, as in
+    // CTaskComplexGoToPointAndStandStill's constructor. A new task stores its target
+    SetTarget(vecMovePos, fTargetRadius, fSlowDownDistance, true);
 }
 
 CTaskComplexGoToPointAiming::~CTaskComplexGoToPointAiming()
@@ -729,7 +748,12 @@ CTask *CTaskComplexGoToPointAiming::ControlSubTask(CPed *pPed)
                         new CTaskSimpleUseGun(m_pAimEntity, m_vecAimPos, GCOMMAND_AIM, 1, false));
                 else if (pPed->GetPedIntelligence()->GetTaskUseGun())
                 {
+                    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC draws the
+                    // one in 64 chance of a fire command every frame, so a ped running while shooting fired 0.35 rounds
+                    // a second at 25 fps, 1.3 at 140 and 1.7 at 300. Here the chance is drawn once every 40 ms of the
+                    // game clock, PC's frame at its 25 fps
                     if (GetTaskType() == CTaskTypes::TASK_COMPLEX_GO_TO_POINT_SHOOTING &&
+                        CTimer::IsNewStep(GOTO_SHOOTING_FIRE_CHANCE_STEP_MS) &&
                         (CGeneral::GetRandomNumber() & GOTO_SHOOTING_FIRE_CHANCE_MASK) == 0)
                         ((CTaskSimpleUseGun *)pPed->GetPedIntelligence()->GetTaskSecondaryAttack())
                             ->ControlGun(pPed, m_pAimEntity, GCOMMAND_FIRE);
@@ -1364,6 +1388,11 @@ CTaskComplexFollowNodeRoute::CTaskComplexFollowNodeRoute(const int iMoveState, c
 {
     if (m_bUseBlending)
     {
+        // A fix of PC's own (#4427, msanA): PC set the two other blending flags here but not m_bWillSlowDown, which
+        // only CalcGoToTaskType sets (for a go-to-point subtask). So ControlSubTask read the task pool slot's old bit
+        // while the first subtask was another (leaving a car, a stand-still): set, the ped worked out a slow-down blend
+        // and could switch to a slowed go-to-point-fine before its route started. It starts unset, as its siblings
+        m_bWillSlowDown = false;
         m_bSlowingDown = false;
         m_bSpeedingUp = false;
         m_SpeedDecreaseDistance = 0.0f;
@@ -1458,7 +1487,7 @@ int CTaskComplexFollowNodeRoute::GetRouteSize()
 
 // (s24, 2026-11-13) Matches with ch21's form: the index clamp's two GetSize() reads through a reference local,
 // the later Get(index) reads left on the member. The local supplies the C2 temporaries the reloaded route needs to
-// be the lea's base (the symptom of 2026-11-13-1316 (docs/decompiling.md; listed in docs/symptoms/README.md)*). Android has no such local: was FAKEMATCH sa_modern#2264,
+// be the lea's base (docs/symptoms/2026-11-13-1316-a-reference-local-*). Android has no such local: was FAKEMATCH #2264,
 // whose body lists every form tried before (index shapes, accessors, probes, parentheses and statement searches).
 int CTaskComplexFollowNodeRoute::CalcGoToTaskType(CPed *pPed, int iSubTaskType)
 {
@@ -1468,7 +1497,7 @@ int CTaskComplexFollowNodeRoute::CalcGoToTaskType(CPed *pPed, int iSubTaskType)
     m_SpeedIncreaseAmt = m_SpeedDecreaseAmt;
     if (m_iMoveState > PEDMOVE_WALK)
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2264).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2264).
         // a reference local Android lacks, for the operand order of vec_to_next's lea
         const CPointRoute &route = *m_pPointRoute;
         int index = m_iProgress;
@@ -2308,7 +2337,7 @@ const int CTaskComplexAvoidOtherPedWhileWandering::ms_iPeriod = 200;
 // libGTASA's DWARF declares vecNext and vecLast at the function's top (3468, with distSqNext/distSqLast on 3469) and
 // inlines GetCoors, GetPosition and operator- on one line in each block (3473, 3483), MagnitudeSqr on the next. As
 // named locals, cl numbers the two vectors ahead of the difference's temporaries, and both MagnitudeSqr() sums come
-// out z, y, x as in the original (a vDiff in each block summed the last one z, x, y: the symptom of 2026-11-11-1511 (docs/symptoms/README.md) ).
+// out z, y, x as in the original (a vDiff in each block summed the last one z, x, y: docs/symptoms/2026-11-11-1511).
 float CTaskComplexWanderGang::GetDistanceSqToNode(CPed *pPed)
 {
     CVector vecNext, vecLast;
@@ -2841,7 +2870,12 @@ void CTaskComplexWanderStandard::ScanForStuff(CPed *pPed)
 {
     if (!m_timer.IsSet())
         m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iScanPeriod);
-    if (CTimer::GetTimeInMilliseconds() >= (uint32)m_iMinNextScanTime && m_timer.IsOutOfTime())
+    // A fix of PC's own (#4427, wrapA): PC tests `now >= (uint32)m_iMinNextScanTime` here and the cop's, criminal's
+    // and prostitute's scan times the same way below, so once the game clock (saved with the game) wrapped to 0 after
+    // 2^32 ms (49.7 days) a time from before the wrap stayed ahead of it: a wandering ped stopped scanning (for gang
+    // mates, chat partners, criminals, cars to steal, punters) while it lived, and one that overflowed scanned at once.
+    // CTimer::HasReachedOrUnset takes the clock's signed difference
+    if (CTimer::HasReachedOrUnset((uint32)m_iMinNextScanTime) && m_timer.IsOutOfTime())
     {
         m_timer.AddTime(ms_iScanPeriod);
         if (!LookForGangMembers(pPed) && !LookForChatPartners(pPed))
@@ -3075,12 +3109,12 @@ void CTaskComplexWanderCop::ScanForStuff(CPed *pPed)
     if (m_pSubTask->GetTaskType() != CTaskTypes::TASK_COMPLEX_POLICE_PURSUIT && m_timer.IsOutOfTime())
     {
         m_timer.AddTime(ms_iScanPeriod);
-        if (CTimer::GetTimeInMilliseconds() >= (uint32)m_iMinNextCrimeScanTime)
+        if (CTimer::HasReachedOrUnset((uint32)m_iMinNextCrimeScanTime))  // PC: now >= time (#4427)
         {
             LookForCarAlarms(pPed);
             LookForStolenCopCars(pPed);
         }
-        if (CTimer::GetTimeInMilliseconds() >= (uint32)m_iMinNextCriminalScanTime)
+        if (CTimer::HasReachedOrUnset((uint32)m_iMinNextCriminalScanTime))  // PC: now >= time (#4427)
             LookForCriminals(pPed);
     }
 }
@@ -3158,7 +3192,7 @@ void CTaskComplexWanderCriminal::ScanForStuff(CPed *pPed)
     if (m_timer.IsOutOfTime())
     {
         m_timer.AddTime(ms_iScanPeriod);
-        if (CTimer::GetTimeInMilliseconds() >= (uint32)m_iMinNextStealCarScanTime)
+        if (CTimer::HasReachedOrUnset((uint32)m_iMinNextStealCarScanTime))  // PC: now >= time (#4427)
             LookForCarsToSteal(pPed);
     }
 }
@@ -3219,7 +3253,7 @@ CTask *CTaskComplexWanderProstitute::CreateFirstSubTask(CPed *pPed)
 void CTaskComplexWanderProstitute::ScanForStuff(CPed *pPed)
 {
     CTaskComplexWanderStandard::ScanForStuff(pPed);
-    if (CTimer::GetTimeInMilliseconds() > m_iTimeToNextScanForPunters)
+    if (CTimer::HasPassedOrUnset(m_iTimeToNextScanForPunters))  // PC: now > time (#4427)
     {
         m_iTimeToNextScanForPunters = CTimer::GetTimeInMilliseconds() + ms_iPunterScanFreq;
         CPedIntelligence *pPedAI = pPed->GetPedIntelligence();
@@ -3692,7 +3726,7 @@ CTask *CTaskComplexFollowPatrolRoute::CreateSubTask(const int iTaskType)
     }
     case CTaskTypes::TASK_COMPLEX_FOLLOW_NODE_ROUTE:
         // one return, as libGTASA's epilogue on 6357's row has it: Android's `!= 0` block, with the empty route's
-        // NULL store, the same value p already holds, as its else (class U, as the gtasa-windows-matching#16 ruling on sa_modern#3418's arms: an
+        // NULL store, the same value p already holds, as its else (class U, as the #3296 ruling on #3418's arms: an
         // r15c splice gives libGTASA's code and location lists with it and without it, and it has no row); cl needs
         // it, without it the block is 11 bytes off
         if (m_pRoute->GetSize() != 0)
@@ -4039,6 +4073,12 @@ CTaskSimpleSlideToCoord::CTaskSimpleSlideToCoord(const CVector &vPos, const floa
       m_bRunningAnim(false),
       m_bFirstTime(true)
 {
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). This constructor, unlike the one with an anim
+    // below, leaves m_iTimer as the task pool's slot held it (Android's too), and ProcessPed starts the 2 s timeout
+    // only from -1. So the slide ended on its first frame when the old value was below the game clock (the ped wasn't
+    // moved or turned to the spot), and had no timeout when it was above it (a ped that couldn't reach the spot slid
+    // on until something aborted the task). It starts at -1, as the other constructor's does
+    m_iTimer = -1;
 }
 
 const float CTaskSimpleSlideToCoord::ms_fPosAccuracy = 0.05f;
@@ -4117,7 +4157,9 @@ bool CTaskSimpleSlideToCoord::ProcessPed(CPed *pPed)
         pPed->m_extractedVelocity.y = 0.0f;
     }
 
-    if ((uint32)m_iTimer < CTimer::GetTimeInMilliseconds())
+    // PC: (uint32)m_iTimer < now (#4427, wrapA): a timeout from before the game clock's wrap past 2^32 ms never ended
+    // the slide. -1 (no timeout yet, while the anim runs) is never past, as in PC's test
+    if (m_iTimer != -1 && CTimer::HasPassedOrUnset((uint32)m_iTimer))
         return true;
 
     if (bFinishedAnim && f2 < ms_fPosAccuracy * ms_fPosAccuracy)
@@ -4156,7 +4198,7 @@ bool CTaskComplexInvestigateDisturbance::MakeAbortable(CPed *pPed, const int iPr
 CTask *CTaskComplexInvestigateDisturbance::CreateNextSubTask(CPed *pPed)
 {
     // libGTASA has one return (its epilogue on 7007's row) and p (6976), NULL before the switch. The scratch-head
-    // case and the default are sa_modern#3418's form (class U): an r15c splice of Android's text with them gives libGTASA's
+    // case and the default are #3418's form (class U): an r15c splice of Android's text with them gives libGTASA's
     // code, location lists and scopes, and their stores have no row; cl needs both (without them the initialiser
     // stays live in edi across GetTaskType)
     CTask *p = NULL;

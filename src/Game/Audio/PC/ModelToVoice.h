@@ -9,7 +9,7 @@
 #define NUM_SPECIAL_PED_VOICES 45  // real name unknown
 #define SPECIAL_PED_VOICE_NAME_LENGTH 20  // real name unknown
 extern char gSpecialPedVoiceNameLookup[NUM_SPECIAL_PED_VOICES][SPECIAL_PED_VOICE_NAME_LENGTH];
-// gtasa-windows-matching#32: the tables' other sizes are Android's literals: a special ped's 3 columns, gModelVoiceLookup's 5, and the
+// #4452: the tables' other sizes are Android's literals: a special ped's 3 columns, gModelVoiceLookup's 5, and the
 // 360 global speech contexts of 8 columns (SPEECH_LOOKUP_REPEAT_TIME's row, below, is the last)
 extern Int16 gSpecialPedVoiceLookup[NUM_SPECIAL_PED_VOICES][3];
 extern short gModelVoiceLookup[1][5];

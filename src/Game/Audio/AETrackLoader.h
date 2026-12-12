@@ -61,7 +61,7 @@ public:
     bool Initialise();
     CAEDataStream *GetDataStream(unsigned int TrackID);
     // the copies at 4d8380 and 4d8390, which CAEAudioHardware's IsStreamingFromDVD and GetDVDDriveLetter call; PC
-    // only, and nothing names them, so the names follow sa_modern#3299's rule and need no tag (sa_modern#2977)
+    // only, and nothing names them, so the names follow #3299's rule and need no tag (#2977)
     // real name unknown: named after CAEAudioHardware::IsStreamingFromDVD, which returns it (was sub_4D8380)
     bool IsStreamingFromDVD() { return m_bStreamsOnDvd; }
     // real name unknown: named after CAEAudioHardware::GetDVDDriveLetter, which returns it (was sub_4D8390)

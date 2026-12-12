@@ -97,7 +97,7 @@ const int CTaskComplexProstituteSolicit::ms_iShagFreqFast = 120;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TaskGangs.cpp has 55 of their 55 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 CTaskComplexGangLeader::CTaskComplexGangLeader(CPedGroup *pPedGroup)
     : CTaskComplex()
@@ -336,6 +336,12 @@ void CTaskComplexGangLeader::ScanForStuff(CPed *pPed)
     if (m_scanTimer.IsSet() && !m_scanTimer.IsOutOfTime())
         return;
 
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): the leader's scan for a car to
+    // lean on (5 in 100) or a gang ped to recruit (1 in 100) was rolled every frame until one found something, so the
+    // higher the frame rate the sooner a gang leaned on a car or took a lone member in. Here the roll is made once
+    // every 40 ms of the game clock, PC's frame at its 25 fps (and a follower's leave roll the same)
+    if (!CTimer::IsNewStep(GANG_ROLL_FRAME_MS))
+        return;
     int32 randNum = CGeneral::GetRandomNumberInRange(0, 100);
     if (randNum < GANG_SCAN_LEAN_ROLL)
     {
@@ -521,6 +527,10 @@ void CTaskComplexGangLeader::DoGangAbuseSpeech(CPed *pPed1, CPed *pPed2)
             pPed1->Say(CONTEXT_GLOBAL_ABUSE_TRIAD, 0, 1.0f, false, false, false);
         else if (pPed2->GetPedType() == PEDTYPE_GANG8)
             pPed1->Say(CONTEXT_GLOBAL_ABUSE_GANG_VLA, 0, 1.0f, false, false, false);
+        // Fix from SilentPatch (MIT, by Silent): the taunt at the Vagos (PEDTYPE_GANG3), which the gangs have lines for
+        // (CONTEXT_GNG_ABUSE_GANG_LSV) and PC left out of this chain
+        else if (pPed2->GetPedType() == PEDTYPE_GANG3)
+            pPed1->Say(CONTEXT_GLOBAL_ABUSE_GANG_LSV, 0, 1.0f, false, false, false);
     }
 }
 
@@ -539,6 +549,10 @@ void CTaskComplexGangLeader::DoGangAttackSpeech(CPed *pPed1, CPed *pPed2)
             pPed1->Say(CONTEXT_GLOBAL_ATTACK_GANG_LSV, 0, 1.0f, false, false, false);
         else if (pPed2->GetPedType() == PEDTYPE_GANG8)
             pPed1->Say(CONTEXT_GLOBAL_ATTACK_GANG_VLA, 0, 1.0f, false, false, false);
+        // Fix from SilentPatch (MIT, by Silent): the test above lets the player through, but no case had a line for
+        // him: a gang member attacking CJ now taunts him (CONTEXT_GLOBAL_ATTACK_PLAYER)
+        else if (pPed2->IsPlayer())
+            pPed1->Say(CONTEXT_GLOBAL_ATTACK_PLAYER, 0, 1.0f, false, false, false);
     }
 }
 
@@ -875,7 +889,13 @@ CTask *CTaskComplexGangFollower::ControlSubTask(CPed *pPed)
     {
         if (m_pPedGroup->GetGroupMembership()->CountMembers() > GANG_FOLLOWER_MIN_MEMBERS_TO_LEAVE)
         {
-            if (CGeneral::GetRandomNumberInRange(0, GANG_FOLLOWER_LEAVE_ROLLS) == GANG_FOLLOWER_LEAVE_ROLL)
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A follower of a random
+            // gang group of more than three drew its 1 in 2000 chance of leaving every frame, so groups shed members
+            // far faster at high frame rates: a follower left after 106 s on average at 25 fps, 16 s at 140, 10 s at
+            // 300 and 3.5 s uncapped (to be taken back in by the leader's scan, greeting and all). Here the chance is
+            // drawn once every 40 ms of the game clock, PC's frame at its 25 fps
+            if (CTimer::IsNewStep(GANG_ROLL_FRAME_MS) &&
+                CGeneral::GetRandomNumberInRange(0, GANG_FOLLOWER_LEAVE_ROLLS) == GANG_FOLLOWER_LEAVE_ROLL)
                 m_leaveGroup = true;
         }
     }
@@ -1353,6 +1373,14 @@ CTask *CTaskComplexTrackEntity::CreateFirstSubTask(CPed *pPed)
         else
             m_moveBlendRatio = 3.0f;
     }
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC leaves m_distToTargetSq as the task pool's
+    // slot held it (Android's constructor too) until ControlSubTask's CalcTargetPos, but the parent reads it first:
+    // CTaskGangHassleVehicle::ControlSubTask runs ahead of this task's on the frame after it's made, and takes
+    // GetDistToTargetSq as the ped's distance from his place by the car. An old 0 put him in reach of the car wherever
+    // he stood: he went to aligning at once, and the look at the driver (a range of 2 m) was rolled from afar. The
+    // distance is measured here, as CalcTargetPos measures it, where the ped is first known
+    if (m_pEntity)
+        CalcTargetPos(pPed);
     return CreateNextSubTask(pPed);
 }
 
@@ -1435,7 +1463,8 @@ void CTaskComplexTrackEntity::CalcTargetPos(CPed *pPed)
 
 // The target blend ratio grows with the distance to the target: a fraction that is 0 up to IDLE_DIST, 0.5 at RUN_DIST
 // and 1 from SPRINT_DIST on, square-rooted and scaled to the 0..3 move blend range (capped at running unless
-// m_useSprint). The move ratio rises towards it by at most BLEND_UP_AMOUNT a call, and drops to it at once.
+// m_useSprint). The move ratio rises towards it by at most BLEND_UP_AMOUNT_PER_TIME_STEP a time step (PC: BLEND_UP_AMOUNT
+// a call, once a frame), and drops to it at once.
 void CTaskComplexTrackEntity::CalcMoveRatio(CPed *pPed)
 {
     static const float IDLE_DIST = 0.2f;
@@ -1446,7 +1475,8 @@ void CTaskComplexTrackEntity::CalcMoveRatio(CPed *pPed)
     static const float SPRINT_DIST_SQ = SPRINT_DIST * SPRINT_DIST;
     static const float OO_SPRINT_TO_RUN_DIST = 1.0f / (SPRINT_DIST - RUN_DIST);
     static const float OO_RUN_TO_IDLE_DIST = 1.0f / (RUN_DIST - IDLE_DIST);
-    static const float BLEND_UP_AMOUNT = 0.2f;
+    // PC's 0.2 a frame, half of it a time step (#4956)
+    static const float BLEND_UP_AMOUNT_PER_TIME_STEP = 0.1f;
 
     if (m_distToTargetSq < IDLE_DIST_SQ)
         m_targetBlendRatio = 0.0f;
@@ -1466,9 +1496,15 @@ void CTaskComplexTrackEntity::CalcMoveRatio(CPed *pPed)
             m_targetBlendRatio = 2.0f;
     }
 
+    // A fix of PC's own frame-rate dependence (#4956, the wiki's Fixes page). PC raised the move ratio by at most 0.2 a
+    // call, and ControlSubTask calls this once a frame, so a tracking ped got up to a sprint faster the higher the frame
+    // rate: a gang member walking up to the player's car (CTaskGangHassleVehicle, this task's only user) from 12 m was
+    // 2 m from him at 2.21 s at 25 fps and 1.96 s uncapped. Now it's 0.2 per 25 fps frame of time step, so at 25 fps
+    // nothing changes
+    const float blendUp = BLEND_UP_AMOUNT_PER_TIME_STEP * CTimer::GetTimeStep();
     float diff = m_targetBlendRatio - m_moveBlendRatio;
-    if (diff > BLEND_UP_AMOUNT)
-        m_moveBlendRatio += BLEND_UP_AMOUNT;
+    if (diff > blendUp)
+        m_moveBlendRatio += blendUp;
     else
         m_moveBlendRatio = m_targetBlendRatio;
 }
@@ -3056,7 +3092,7 @@ CTask *CTaskComplexProstituteSolicit::CreateNextSubTask(CPed *pPed)
 }
 
 // From Android's, with three forms the asm shows: the original calls CPedIntelligence::GetNearbyPeds out of line before
-// the scan loop (sa_modern#1045's form, the index inside the loop), and CMaths::Min and Max for the shake's force (404330,
+// the scan loop (#1045's form, the index inside the loop), and CMaths::Min and Max for the shake's force (404330,
 // 420800); the force's product is multiplied at its push; and the audio test is `and ebp, 0FFFFh; cmp ebp, 0FFh`,
 // `(iRand & 0xffff) < 255` and not a 16-bit compare.
 CTask *CTaskComplexProstituteSolicit::ControlSubTask(CPed *pPed)
@@ -3084,9 +3120,11 @@ CTask *CTaskComplexProstituteSolicit::ControlSubTask(CPed *pPed)
             if (m_iShagTimeLeft > 0)
                 return m_pSubTask;
 
-            CAEPedSpeechAudioEntity::SetCJMood(MOOD_WR, PROSTITUTE_CJ_MOOD_TIME, -1, -1, -1);
-
+            // Fix from SilentPatch (MIT, by Silent): CJ's comment after sex is picked in his own mood, then the
+            // wisecracking (WR) one is set. PC set WR first, so the comment always came from the WR lines only
             m_pPunterPed->Say(CONTEXT_GLOBAL_AFTER_SEX, 0, 1.0f, false, false, false);
+
+            CAEPedSpeechAudioEntity::SetCJMood(MOOD_WR, PROSTITUTE_CJ_MOOD_TIME, -1, -1, -1);
 
             m_iShagTimeLeft = 0;
         }
@@ -3145,7 +3183,10 @@ CTask *CTaskComplexProstituteSolicit::ControlSubTask(CPed *pPed)
 
         CWanted *pWanted = FindPlayerWanted();
 
-        if (iTimeInMs > m_iNextTimeToScanForPeds)
+        // PC: now > m_iNextTimeToScanForPeds (#4427, wrapA): a scan time from before the game clock's wrap past
+        // 2^32 ms (49.7 days; it is saved with the game) stopped the prostitute's look-out scans for 49.7 days.
+        // CTimer::HasPassedOrUnset takes the clock's signed difference
+        if (CTimer::HasPassedOrUnset((uint32)m_iNextTimeToScanForPeds))
         {
             m_bPedsNearby = false;
             m_bPedsReallyNear = false;
@@ -3216,7 +3257,10 @@ CTask *CTaskComplexProstituteSolicit::ControlSubTask(CPed *pPed)
             }
 
             bool bPadQuitPressed = Pads[0].GetAccelerate() || Pads[0].GetBrake();
-            uint32 iRand = CGeneral::GetRandomNumber();
+            // Fix from SilentPatch (MIT, by Silent): the tests below take iRand to go to 0x7fffffff, as the PS2's
+            // rand() did. PC's stops at 0x7fff, so `iRand > 0x7fffffff / 8` never held and the prostitute's sounds
+            // were never played (and `iRand < 0x7fffffff / 4` always held)
+            uint32 iRand = CGeneral::GetRandomNumber31();
             bool bInterrupted = false;
 
             if (m_bCopNearby && pWanted && pWanted->GetWantedLevel() < WANTED_LEVEL1)
@@ -3286,7 +3330,7 @@ CTask *CTaskComplexProstituteSolicit::ControlSubTask(CPed *pPed)
                         CMaths::Max(CMaths::Min(PROSTITUTE_BOUNCE_MAX_FORCE, fVehicleMass / PROSTITUTE_BOUNCE_MASS_DIV),
                                     fPunterMass);
 
-                    // each arm subtracts, where Android selects the vector (sa_modern#2754): libGTASA's offset loads and
+                    // each arm subtracts, where Android selects the vector (#2754): libGTASA's offset loads and
                     // subtractions (51c264-51c274) have no rows of their own, as r15c gives this form (clang sinks the
                     // two arms' copies into one with a merged location); Android's select gives each its own row. The
                     // columns agree: the product at 5291:13 and the test at 5293:7 put `fRand * fForceVal` and the

@@ -68,7 +68,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's EventHandler.cpp has 57 of their 57 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 // The bare ints are the responses' task arguments: durations and look-at times in milliseconds (ducks, pauses, hands
 // up, kills, chases), random chances out of 1000 or 1024, blood counts and the havoc caused, each used once and
 // written as literals by Android too. The ducks' 0xe0ff and 0x967f are PC's, where Android has 0xffff (see
@@ -898,18 +898,16 @@ void CEventHandler::ComputeDraggedOutCarResponse(CEvent *pEvent, CTask *pTaskAct
         }
         else
         {
-            // original bug: pDraggingPed is NULL on this branch, and both of its uses below read through it
             CTaskComplexSequence *pSeq = new CTaskComplexSequence();
             m_pTaskEventResponse = pSeq;
             if ((CGeneral::GetRandomNumber() & 1023) > 512)
             {
-                float fHeading =
-                    CGeneral::GetRadianAngleBetweenPoints(pDraggingPed->GetPosition().x, pDraggingPed->GetPosition().y,
-                                                          m_pPed->GetPosition().x, m_pPed->GetPosition().y);
-                fHeading = CGeneral::LimitRadianAngle(fHeading);
-                pSeq->AddTask(new CTaskSimpleAchieveHeading(fHeading,
-                                                            CTaskSimpleAchieveHeading::ms_fHeadingChangeRateFrac,
-                                                            CTaskSimpleAchieveHeading::ms_fHeadingTolerance));
+                // This branch is for an event with no dragging ped, yet PC turned the ped to face the dragger first and
+                // read its position through the null pointer. The ped shakes its fist where it stands now; the rest is
+                // PC's (CTaskComplexDragPedFromCar below takes a null target and ends at once). The stock game never
+                // gets here: CEventDraggedOutCar::AffectsPed refuses the event once its dragging ped is gone, so it is
+                // never handled. Code that computes the response for such an event directly
+                // (CEventHandler::ComputeEventResponseTask) crashed PC half the time.
                 pSeq->AddTask(new CTaskSimpleShakeFist());
             }
             else
@@ -1678,9 +1676,9 @@ void CEventHandler::ComputePedCollisionWithPlayerResponse(CEvent *pEvent, CTask 
         }
     }
 
-    // A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#1233), accepted as class K by the
+    // A stand-in for text neither binary can recover (was FAKEMATCH #1233), accepted as class K by the
 
-    // maintainer (gtasa-windows-matching#16, 2026-11-20).
+    // maintainer (#3296, 2026-11-20).
     // The original's EH info has one more unwind state than its code uses, a new the compiler
     // removed after the last evasive step; this dead block (pPersonalityResponse is always NULL) is a guess at it
     if (pPersonalityResponse)
@@ -2694,6 +2692,9 @@ void CEventHandler::ComputeDeadPedResponse(CEvent *pEvent, CTask *pTaskActive, C
 // the min-avoid branch out after the shake-fist block. The test is `> 0` round the rest (`test ah, 41h; jne`), as
 // `<= 0` gives `jnp`. VC10 is 4 bytes off Steam's 4ca0b0 (certain), in bCanPedSeeCar's dot product, where Steam loads
 // the forward vector's x before the difference's as it does for y and z.
+// the step the chances of reacting to a car a ped can't see and to the player's horn are drawn in (#4956): PC's 25 fps
+// frame, 40 ms
+#define VEHICLE_COLLISION_RESPONSE_ROLL_MS 40
 void CEventHandler::ComputeVehiclePotentialCollisionResponse(CEvent *pEvent, CTask *pTaskActive,
                                                              CTask *pTaskActiveSimplest)
 {
@@ -2825,7 +2826,15 @@ void CEventHandler::ComputeVehiclePotentialCollisionResponse(CEvent *pEvent, CTa
             }
             else
             {
-                if (randNum > fNoAvoidChance && pVehicle->m_cHorn <= 0)
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The car adds this
+                // event every frame, and a ped that can't see it gets out of the way with a 1 in 10 chance (1 in 20
+                // for a slower car), drawn again every frame: in the last second before a car at 80 km/h hit them, 9%
+                // of peds standing with their back to it never moved at 25 fps and none at 60 or above, and 84% were
+                // hit at 25 fps, 55% at 140. Here the chance is drawn once every 40 ms of the game clock, PC's frame
+                // at its 25 fps: on the other frames the ped doesn't react
+                if ((randNum > fNoAvoidChance ||
+                     !CTimer::IsNewStep(VEHICLE_COLLISION_RESPONSE_ROLL_MS)) &&
+                    pVehicle->m_cHorn <= 0)
                 {
                     m_pTaskEventResponse = NULL;
                 }
@@ -2843,7 +2852,12 @@ void CEventHandler::ComputeVehiclePotentialCollisionResponse(CEvent *pEvent, CTa
     else if (pVehicle->GetStatus() == STATUS_PLAYER && m_pPed->GetCharCreatedBy() == RANDOM_CHAR)
     {
         CEvent *pExistingEvent = m_pPed->GetPedIntelligence()->GetCurrentEvent();
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). While the player sounds
+        // the horn within 7 m, a ped draws a 1 in 10 chance of turning to shake a fist or fleeing every frame: a 0.1 s
+        // tap got a reaction from 21% of peds at 25 fps, 75% at 140 and all of them uncapped. Here the chance is drawn
+        // once every 40 ms of the game clock, PC's frame at its 25 fps
         if (pVehicle->m_cHorn > 0 &&
+            CTimer::IsNewStep(VEHICLE_COLLISION_RESPONSE_ROLL_MS) &&
             (pExistingEvent == NULL || pExistingEvent->GetEventType() != CEventTypes::EVENT_POTENTIAL_GET_RUN_OVER))
         {
             int r = CGeneral::GetRandomNumberInRange(0, 1000);
@@ -3114,8 +3128,10 @@ void CEventHandler::ComputePedToFleeResponse(CEvent *pEvent, CTask *pTaskActive,
     if (pPedToFlee)
     {
         m_pPed->Say(CONTEXT_GLOBAL_CRIMINAL_PLEAD, 0, 1.0f, false, false, false);
+        // Fix from SilentPatch (MIT, by Silent; contributed to it by iFarbod): the criminal flees without screaming, so
+        // his plea above is heard. PC's flee screamed (bScream true), and the scream took the ped's speech instead
         m_pTaskEventResponse = new CTaskComplexSmartFleeEntity(
-            pPedToFlee, true, 100.0f, -1, CTaskComplexSmartFleeEntity::ms_iEntityPosCheckPeriod,
+            pPedToFlee, false, 100.0f, -1, CTaskComplexSmartFleeEntity::ms_iEntityPosCheckPeriod,
             CTaskComplexSmartFleeEntity::ms_fEntityPosChangeThreshold);
     }
 }
@@ -3509,13 +3525,13 @@ void CEventHandler::ComputeVehicleToStealResponse(CEvent *pEvent, CTask *pTaskAc
 
 // Its two task pointer loads follow the symbol number of the "CompPotPedCollResp" literal (first seen here) mod 64: 9
 // buckets out of 64 (55-63) swap them. At /J, with GlobalSpeechContexts.h included as Android's file has it, 5 more
-// symbols ahead of it (any header this file reads) or 49 fewer still matched (the symptom of 2026-11-12-1349 (docs/symptoms/README.md) *,
-// the symptom of 2026-11-12-2326 (docs/symptoms/README.md) *). By crU's cwprobe on main 85dc4753c after sa_modern#3777 the literal is at 20 mod 64: 34 more
+// symbols ahead of it (any header this file reads) or 49 fewer still matched (docs/symptoms/2026-11-12-1349-*,
+// docs/symptoms/2026-11-12-2326-*). By crU's cwprobe on main 85dc4753c after #3777 the literal is at 20 mod 64: 34 more
 // or 20 fewer still match (cwprobe prints -20..+32, its cap)
-// Count-fragile (sa_modern#1157): the two loads flip when this unit's count of new symbols changes. The total of every header's
+// Count-fragile (#1157): the two loads flip when this unit's count of new symbols changes. The total of every header's
 // additions decides it, mod 64 (all shifts but 27-35 kept it on 2026-11-19, all but 35-43 by crU's cwprobe on main
-// 85dc4753c after sa_modern#3777), so count what a header change costs this file before making it:
-// docs/decompiling.md (symptom 2026-11-19-1136, listed in docs/symptoms/README.md)
+// 85dc4753c after #3777), so count what a header change costs this file before making it:
+// docs/symptoms/2026-11-19-1136-count-fragile-functions-follow-a-units-total-new-symbols-mod-64.md
 void CEventHandler::ComputePotentialPedCollideResponse(CEvent *pEvent, CTask *pTaskActive, CTask *pTaskActiveSimplest)
 {
     const CEventPotentialWalkIntoPed *pEventWalkIntoPed = (const CEventPotentialWalkIntoPed *)pEvent;

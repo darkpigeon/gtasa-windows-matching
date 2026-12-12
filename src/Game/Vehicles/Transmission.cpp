@@ -18,7 +18,7 @@ float TRANSMISSION_NITROS_INERTIA_MULT = 0.5f;
 const float CHANGE_DOWN_RATIO = 0.42f;
 const float CHANGE_UP_RATIO = 0.6667f;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the reverse and first gears' -0.01f change
+// The numbers left bare in this file (#4452) are Android's literals too: the reverse and first gears' -0.01f change
 // speeds (just below standing still), the simple car's gear boosts (4.5f in reverse, 5, 4 or 3 times the gear's share
 // squared with HF_1GEAR_BOOST, HF_2GEAR_BOOST or neither), the 0.4f acceleration scale, the 0.1f engine force with no
 // drive wheel down and the inertia's 0.1f floor. Named since: nFasterCheat's values (Transmission.h)
@@ -89,18 +89,30 @@ void cTransmission::DisplayGearRatios()
     }
 }
 
-// (x87ks, 2026-11-15) The x87 stack allocator's verdict (sa_modern#2481) decides the gear chain. A float def weighs +2, a read
+// (x87ks, 2026-11-15) The x87 stack allocator's verdict (#2481) decides the gear chain. A float def weighs +2, a read
 // 0, a death on an edge -1 (C2 107a43c3). fScale's last web gets a def in every arm that writes its final value: Android's
 // `fScale = 1.0f + k * fMult * fMult;` in each flag arm (its line table's merged rows) gives five, weight 10, so it is
 // tried before fMult (four defs less the nitros arm's edge, 7). fMult = 1.0f written ahead of fScale's constant in the
 // first two arms is then refused by the "above" rule (fScale is defined while it's live): its def is stored with mov imm
 // where it stands and reloaded at the arm's end, while the third arm's 1.0f, after fScale's, is the kept piece's fld.
 // With a single `fScale += 1.0f` after the flag arms (weight 6) fMult was tried first and fScale spilled instead.
-// fMult holds the gear fraction in the third arm, as the DWARF has it (sa_modern#2521).
+// fMult holds the gear fraction in the third arm, as the DWARF has it (#2521).
 // The product keeps the original's order of factors only as one statement per factor (or fully parenthesised): cl
 // reorders a plain chain. Android clamps fVal with a CLAMP of its own; Maths.h's CLAMP, a MAX of a MIN with the
 // comparisons constant first, gives the original's clamp.
 
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A car's engine inertia takes the
+// drive force down by how far the revs rose since the last frame, and the force is then smoothed, keeping
+// TRANSMISSION_SMOOTHER_FRAC (0.85) of the last frame's, both once a frame. At high frame rates the revs rise less a
+// frame and the smoothing follows the force sooner, so the inertia all but goes: an Infernus at full throttle had 0.76
+// of its force in 2nd at 25 fps, 0.95 at 140 and 0.996 uncapped, and reached 100 km/h in 2.64 s at 25 fps, 2.33 at
+// 60, 2.21 at 140 and 2.11 uncapped. Here the inertia takes the revs' rise over a 25 fps frame
+// (ENGINE_INERTIA_FRAME_TIME_STEP, 2.0 of time step) at this frame's rate, and the smoothing keeps
+// TRANSMISSION_SMOOTHER_FRAC_PER_TIME_STEP (the square root of 0.85) a time step, so at 25 fps nothing changes. Bikes
+// pass no revs and are unchanged
+#define ENGINE_INERTIA_FRAME_TIME_STEP 2.0f  // PC's 25 fps frame in time steps
+// sqrt(0.85) to float's nearest, whose square is 0.85f exactly, so that at 25 fps the smoothing is PC's to the bit
+#define TRANSMISSION_SMOOTHER_FRAC_PER_TIME_STEP 0.92195445f  // sqrt(0.85): 0.85 a 25 fps frame
 
 float cTransmission::CalculateDriveAcceleration(const float &fThrottleSetting, uint8 &nCurrentGear,
                                                 float &fGearChangeCount, const float &v, float *pEngineRevs,
@@ -208,7 +220,9 @@ float cTransmission::CalculateDriveAcceleration(const float &fThrottleSetting, u
                     (m_GearRatio[nCurrentGear].fChangeUpVelocity - m_GearRatio[nCurrentGear].fChangeDownVelocity);
             }
 
-            fVal = fNewRevs - *pEngineRevs;
+            // the revs' change over a 25 fps frame at this frame's rate of change (CTimer's floor keeps the time
+            // step above 0)
+            fVal = (fNewRevs - *pEngineRevs) * (ENGINE_INERTIA_FRAME_TIME_STEP / CTimer::GetTimeStep());
 
             if (nFasterCheat == TRANSMISSION_CHEAT_AI)
                 fVal *= TRANSMISSION_AI_CHEAT_INERTIA_MULT;
@@ -217,7 +231,10 @@ float cTransmission::CalculateDriveAcceleration(const float &fThrottleSetting, u
 
             fVal = CLAMP(1.0f - fVal * m_fEngineInertia, 0.1f, 1.0f);
 
-            fVal = (1.0f - TRANSMISSION_SMOOTHER_FRAC) * fVal + TRANSMISSION_SMOOTHER_FRAC * *pEngineForce;
+            {
+                float fKeep = CMaths::Pow(TRANSMISSION_SMOOTHER_FRAC_PER_TIME_STEP, CTimer::GetTimeStep());
+                fVal = (1.0f - fKeep) * fVal + fKeep * *pEngineForce;
+            }
 
             fAcceleration *= fVal;
 

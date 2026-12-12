@@ -30,7 +30,7 @@ class CVector;
 #define SOUND_FORCED_FRONT 0x1000
 
 // CAESoundManager::AreSoundsPlayingInBankSlot's result: libGTASA's DWARF has it as an anonymous enum (AESoundManager.h:50),
-// ahead of CAESound (86). Its 4 symbols are paid by declarations libGTASA declares and no libGTASA unit defines (sa_modern#3499)
+// ahead of CAESound (86). Its 4 symbols are paid by declarations libGTASA declares and no libGTASA unit defines (#3499)
 enum
 {
     AE_SOUND_NOT_PLAYING,
@@ -70,6 +70,9 @@ public:
     Bool16 m_bRequestedStopped;
     float m_fHeadroom;
     Int16 m_nLength;
+    // the play time's fraction of a millisecond, in 1/65536 (UpdatePlayTime, #4956): in the tail padding, so the
+    // structure's size is PC's
+    UInt16 m_nPlayTimeFraction;
     CAESound() { m_pPhysicalEntity = NULL; }
     CAESound(Int16, Int16, CAEAudioEntity *, CVector, float, float, float, float, UInt8, UInt16, float);
     CAESound(CAESound &);
@@ -88,9 +91,9 @@ public:
     CEntity *GetpPhysicalEntity() { return m_pPhysicalEntity; }
     void RegisterWithPhysicalEntity(CEntity *pPhysicalEntity);
     void UnregisterWithPhysicalEntity();
-    // Accepted as the original's: UB, a bracket libGTASA's columns can't see (maintainer, 2026-11-20, gtasa-windows-matching#16; in place
-    // of sa_modern#2713's local copy, crY sa_modern#3807). CalculateVolume reads both getters as Android has it (libGTASA inlines them on
-    // its lines 742-743), and only bracketed, as sa_modern#2068 and sa_modern#2242 gave the header's other float getters, do they give
+    // Accepted as the original's: UB, a bracket libGTASA's columns can't see (maintainer, 2026-11-20, #3296; in place
+    // of #2713's local copy, crY #3807). CalculateVolume reads both getters as Android has it (libGTASA inlines them on
+    // its lines 742-743), and only bracketed, as #2068 and #2242 gave the header's other float getters, do they give
     // its code.
     // Nothing backs the bracket itself: libGTASA's rows put each getter's member at AESoundManager.h:131:35 and 134:35,
     // and its header's text isn't known, so they can't tell `return (x)` from `return x` (aud23)

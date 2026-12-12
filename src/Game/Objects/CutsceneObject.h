@@ -35,6 +35,7 @@ public:
     void AttachToBone(CCutsceneObject *pObj, uint32 boneIndex)
     {
         m_pObj = pObj;
+        m_pFrame = NULL;  // 64-bit: the whole union, so m_pFrame reads the bone's index as PC's 32-bit union does
         m_boneIndex = boneIndex;
     }
     bool IsAttachedToMatrix() { return m_pFrame != NULL; }

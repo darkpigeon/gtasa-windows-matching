@@ -8,14 +8,14 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/comm
    PC's comes from the asm, with the SDK header's structures and the SDK object's names, following Android's where the
    two agree.
 
-   The bare 3s are the channels (gtasa-windows-matching#32): a box's corners and origins (col0, col1, origin, suborigin) and the cut arrays
+   The bare 3s are the channels (#4452): a box's corners and origins (col0, col1, origin, suborigin) and the cut arrays
    are indexed 0-3 for red, green, blue and alpha, written out a channel a line as the original's are, and
    FindBestCut's channel argument counts the same way. 255.99f takes a channel mean in [0, 1] to 0-255 without
    reaching 256, 255 clamps it, image depths (4, 8, 32) are bits a pixel, and 0xf0 keeps the first of a byte's two
    packed 4-bit pixels */
 
 /* The channels a colour box and an origin have: red, green, blue and alpha (rwcore.h's _rwPalQuantRGBABox has col0[4]
-   and col1[4]) (gtasa-windows-matching#32) */
+   and col1[4]) (#4452) */
 #define RWPALQUANT_NUMCHANNELS 4 /* real name unknown */
 
 typedef RwUInt32 OctantMap;
@@ -127,7 +127,7 @@ static _rwPalQuantOctNode *AllocateToLeaf(RwPalQuant *pq, _rwPalQuantOctNode *ro
     return AllocateToLeaf(pq, root->Branch.dir[Octs & (RWPALQUANT_NUMBRANCHES - 1)], Octs >> RWPALQUANT_BRANCHBITS, depth - 1);
 }
 
-/* The helpers are all static, as in the SDK's object (sa_modern#1649); FindBestCut also needs addvolume's body ahead of it, see
+/* The helpers are all static, as in the SDK's object (#1649); FindBestCut also needs addvolume's body ahead of it, see
    there */
 static void addvolume(_rwPalQuantOctNode *root, RwInt32 *origin, RwInt32 depth, _rwPalQuantRGBABox *region,
                _rwPalQuantLeafNode *volume);
@@ -644,11 +644,11 @@ nCut(_rwPalQuantOctNode *root, _rwPalQuantLeafNode *whole, _rwPalQuantRGBABox *s
     return FALSE;
 }
 
-/* (rword, 2026-11-13) Not the function order (sa_modern#2285). VC6 emits a static only after its first caller, depth first in
-   definition order (the symptom of 2026-11-13-1535 (docs/symptoms/README.md) *), so the object comes out in the binary's order with
+/* (rword, 2026-11-13) Not the function order (#2285). VC6 emits a static only after its first caller, depth first in
+   definition order (docs/symptoms/2026-11-13-1535-*), so the object comes out in the binary's order with
    LeafAddPixel defined ahead of AllocateToLeaf, RepresentativeColor ahead of assignindex and CountLeafs after
    CalcNodeWeights. In that order every matched function still matches and the four drafts are unchanged (1110, 2,
-   398 and 919 bytes). The file is in that order since ord9 (2026-11-25, sa_modern#3750) */
+   398 and 919 bytes). The file is in that order since ord9 (2026-11-25, #3750) */
 /* (solo73, 2026-11-14) libGTASA's _rwPalQuantResolvePalette is another algorithm (nVar, nCut, nVol and nAssign inlined,
    uniquecols and next locals), so its rows and DWARF don't apply here */
 /* Picks at most maxcols colours: every leaf's, if there are few enough, or else the means of maxcols boxes cut out of
@@ -766,11 +766,11 @@ static RwUInt8 GetIndex(_rwPalQuantOctNode *root, OctantMap Octs, RwInt32 depth)
     return result;
 }
 
-/* (rword, 2026-11-13) Not the function order (sa_modern#2285). VC6 emits a static only after its first caller, depth first in
-   definition order (the symptom of 2026-11-13-1535 (docs/symptoms/README.md) *), so the object comes out in the binary's order with
+/* (rword, 2026-11-13) Not the function order (#2285). VC6 emits a static only after its first caller, depth first in
+   definition order (docs/symptoms/2026-11-13-1535-*), so the object comes out in the binary's order with
    LeafAddPixel defined ahead of AllocateToLeaf, RepresentativeColor ahead of assignindex and CountLeafs after
    CalcNodeWeights. In that order every matched function still matches and the four drafts are unchanged (1110, 2,
-   398 and 919 bytes). The file is in that order since ord9 (2026-11-25, sa_modern#3750) */
+   398 and 919 bytes). The file is in that order since ord9 (2026-11-25, #3750) */
 /* (solo73, 2026-11-14) Matches. libGTASA's line table has no macro here: each packed loop is written out, with the
    for body a block (color at 968 and 1005 in its DWARF), and each arm of the x & 1 test two statements on two lines,
    an `&=` and an `|=` whose operation and store share one column (977:43 and 978:43, 983:43 and 984:43, with
@@ -782,7 +782,7 @@ static RwUInt8 GetIndex(_rwPalQuantOctNode *root, OctantMap Octs, RwInt32 depth)
    From Android's _rwPalQuantMatchImage with PC's QuantDepth: GetIndex is inlined one level; the shift is worked out
    with mov edx, 8 / sub edx, edi from QuantDepth loaded for each pixel (GetOctAdr's int cs gives that), and x and
    dstLinePixels are kept in the slots of dstPacked and dstdepth. Compiled in the matching build for GetIndex, the
-   static only it calls (sa_modern#1649) */
+   static only it calls (#1649) */
 void RwPalQuantMatchImage(RwUInt8 *dstpixels, RwInt32 dststride, RwInt32 dstdepth, RwBool dstPacked, RwPalQuant *pq,
                           RwImage *img)
 {

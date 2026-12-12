@@ -1,6 +1,6 @@
 #include "Accident.h"
 #include "../Peds/Ped.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84ea60-84eb00, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84ea60-84eb00, #383)
 #include "../Vehicles/handlingMgr.h"
 #include <float.h>
 

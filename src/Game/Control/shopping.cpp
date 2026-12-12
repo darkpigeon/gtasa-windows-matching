@@ -24,7 +24,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: GetChangingStatIndex's indices into
+// The numbers left bare in this file (#4452) are Android's literals too: GetChangingStatIndex's indices into
 // GetStatFromChangingStatIndex's table, `strncmp`'s 7 letters of "section", LoadShop's 32-character section name, the
 // clothes' respect and sex appeal changed in tens, and Las Vegas's prices 20% up (gPriceMultipliers by level)
 

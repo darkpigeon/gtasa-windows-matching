@@ -53,7 +53,7 @@ public:
     static eLevelName currLevel;
     static uint8 bMissionPackGame;
     static int32 currArea;
-    static char aDatFile[32];  // gtasa-windows-matching#32: the level's .dat file name, as Android has it
+    static char aDatFile[32];  // #4452: the level's .dat file name, as Android has it
     static RwMatrix *m_pWorkingMatrix1;
     static RwMatrix *m_pWorkingMatrix2;
     static bool InitialiseOnceBeforeRW();

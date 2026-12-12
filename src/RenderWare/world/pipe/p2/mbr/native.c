@@ -1,6 +1,7 @@
 /* Direct3D 9's C interfaces (the DirectX 9 SDK's), first as in d3d9dxttex.c */
-#include "../../../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include <rwcore.h>
+#include <stdint.h>
 #include <rpworld.h>
 /* RWERROR: rpdbgerr.h's release one, with the world plugin's ID from this folder's rpplugin.h */
 #include <rpdbgerr.h>
@@ -162,7 +163,9 @@ RwStream *_rpGeometryNativeWrite(RwStream *stream, const RpGeometry *geometry)
         numMeshes = resEntryHeader->numMeshes;
         while (numMeshes--)
         {
-            instancedData->material = _rpMaterialListGetMaterial(&geometry->matList, (RwInt32)instancedData->material);
+            /* the ports' (#4835): the material's index, kept in the pointer, back through a pointer-sized integer */
+            instancedData->material =
+                _rpMaterialListGetMaterial(&geometry->matList, (RwInt32)(intptr_t)instancedData->material);
             instancedData++;
         }
     }
@@ -406,7 +409,9 @@ RpGeometry *_rpGeometryNativeRead(RwStream *stream, RpGeometry *geometry)
         numMeshes = resEntryHeader->numMeshes;
         while (numMeshes--)
         {
-            instancedData->material = _rpMaterialListGetMaterial(&geometry->matList, (RwInt32)instancedData->material);
+            /* the ports' (#4835): the material's index, kept in the pointer, back through a pointer-sized integer */
+            instancedData->material =
+                _rpMaterialListGetMaterial(&geometry->matList, (RwInt32)(intptr_t)instancedData->material);
             instancedData++;
         }
 
@@ -593,7 +598,9 @@ RwStream *_rpWorldSectorNativeWrite(RwStream *stream, const RpWorldSector *secto
         numMeshes = resEntryHeader->numMeshes;
         while (numMeshes--)
         {
-            instancedData->material = _rpMaterialListGetMaterial(&world->matList, (RwInt32)instancedData->material);
+            /* the ports' (#4835): the material's index, kept in the pointer, back through a pointer-sized integer */
+            instancedData->material =
+                _rpMaterialListGetMaterial(&world->matList, (RwInt32)(intptr_t)instancedData->material);
             instancedData++;
         }
     }
@@ -822,7 +829,9 @@ RpWorldSector *_rpWorldSectorNativeRead(RwStream *stream, RpWorldSector *sector)
         numMeshes = resEntryHeader->numMeshes;
         while (numMeshes--)
         {
-            instancedData->material = _rpMaterialListGetMaterial(&world->matList, (RwInt32)instancedData->material);
+            /* the ports' (#4835): the material's index, kept in the pointer, back through a pointer-sized integer */
+            instancedData->material =
+                _rpMaterialListGetMaterial(&world->matList, (RwInt32)(intptr_t)instancedData->material);
             instancedData++;
         }
 

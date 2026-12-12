@@ -34,6 +34,8 @@ struct HeliSearchLight
 #define NUM_HELI_SWAT_ROPES 4  // real name unknown
 #define HELI_SWAT_ROPE_TIME 170  // real name unknown
 #define HELI_SWAT_ROPE_LIFE_TIME 20000  // real name unknown
+// the step SendDownSwat's chance is drawn in (#4956): PC's 25 fps frame, 40 ms
+#define HELI_SWAT_FRAME_MS 40
 #define NUM_HELI_SEARCHLIGHT_SAMPLES 6  // real name unknown
 #define HELI_SEARCHLIGHT_SAMPLE_TIME 1000  // real name unknown
 // the search light: full brightness up to HELI_SEARCHLIGHT_FULL_RANGE from the heli, fading out by

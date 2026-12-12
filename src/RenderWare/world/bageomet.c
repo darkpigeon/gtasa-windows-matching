@@ -565,9 +565,9 @@ const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallB
     return NULL;
 }
 
-/* (rwtag, 2026-11-15) MATCHES (0 against rpworld.lib's bageomet.obj) with the two volatile reads tagged FAKEMATCH sa_modern#2666:
+/* (rwtag, 2026-11-15) MATCHES (0 against rpworld.lib's bageomet.obj) with the two volatile reads tagged FAKEMATCH #2666:
    the tests read numVerts through a volatile copy, which ends its register range there (the SDK object's split). */
-/* (rwworld, 2026-11-15) VC6 colour log (sa_modern#2535's kit): numVerts' range over the tests and the sizes (pass 2, prio -14:
+/* (rwworld, 2026-11-15) VC6 colour log (#2535's kit): numVerts' range over the tests and the sizes (pass 2, prio -14:
    +4 and +2 for the two tests, -26 live through b2-b12, +4 and +6 for the two size uses) is coloured in edx, the only
    register free across it. The SDK object instead splits it (eax for the tests, memory for the sizes), which happens
    when no register is free, so in the original a range live in the texture-set blocks took edx first: its
@@ -617,7 +617,7 @@ const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallB
    28 left without a register: weight <= 0 (6 now: 2 for each of its four uses less 2), or edx taken by a range
    coloured ahead of it that overlaps b0-b15. The function's code is the SDK object's everywhere else, so no statement
    with code of its own fits; none found */
-/* (rwnat, 2026-11-15) What the two volatile reads (sa_modern#2666) did, from the spill hook (sa_modern#2677's rule). Plain, the
+/* (rwnat, 2026-11-15) What the two volatile reads (#2666) did, from the spill hook (#2677's rule). Plain, the
    piece of numVerts over the tests and the sizes (4 uses less the entry load: weight 6, prio -14, free: edx) and
    numTriangles' piece over its test and size (weight 2, prio -26, free: edx) are both coloured edx, so the constant
    1 of `numTexCoordSets > 1` (`mov edx, 1; cmp edx, ebp` in the SDK object; weight 2, prio -25) is dropped. With the
@@ -630,7 +630,7 @@ const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry, RpMeshCallB
    with its operands swapped. No SDK macro adds a register-only use of 1 there */
 /* (lev, 2026-11-21) Re-measured on main 2abe17a76: the plain reads give the SDK object's bytes, so both volatile reads
    are gone (whole-file try-func, each alone and both). What moved the colouring since rwnat isn't traced; the later
-   changes to this file and its headers (sa_modern#3394's TKList globals, sa_modern#3325's enums) are where to look */
+   changes to this file and its headers (#3394's TKList globals, #3325's enums) are where to look */
 RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles, RwUInt32 format)
 {
     RpGeometry *geometry;
@@ -763,7 +763,7 @@ RpGeometry *_rpGeometryAddRef(RpGeometry *geometry)
 }
 
 /* Static, as in the SDK's object, which inlines it into RpGeometryDestroy and calls it from RpGeometryStreamRead's
-   last three failures, which is why it has a copy (sa_modern#756) */
+   last three failures, which is why it has a copy (#756) */
 static RwBool GeometryAnnihilate(RpGeometry *geometry)
 {
     geometry->refCount++;
@@ -1050,7 +1050,7 @@ const RpGeometry *RpGeometryStreamWrite(const RpGeometry *geometry, RwStream *st
 #include "bamateri.h"
 
 /* Accepted as the original's: RW, libGTASA's RenderWare build isn't PC's SDK objects
-   (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3467).
+   (maintainer, 2026-11-20, #3296; was FAKEMATCH #3467).
    Stream is copied to a local, which libGTASA's DWARF doesn't have (it lists the parameter stream
    and no copy): the original keeps version in stream's argument slot, and without the copy the function is 0x554 bytes against 0x540. Each
    failure's RpGeometryDestroy is expanded, and GeometryAnnihilate inside it at the first nine and called at the last

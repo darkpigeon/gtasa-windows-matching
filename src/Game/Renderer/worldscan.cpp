@@ -1,5 +1,5 @@
 #include "worldscan.h"
-// the original's file works out Camera.h's MIN_HORIZONTAL_ACCEL at startup (855550, sa_modern#383)
+// the original's file works out Camera.h's MIN_HORIZONTAL_ACCEL at startup (855550, #383)
 #include "../Core/Camera.h"
 #include "../Core/General.h"
 #include "../Maths/Maths.h"
@@ -16,17 +16,17 @@ float CalcNewDeltaVal(RwV2d *pStartPoint, RwV2d *pEndPoint)
     return (pEndPoint->x - pStartPoint->x) / (pEndPoint->y - pStartPoint->y);
 }
 
-// Matched (asm13, 2026-11-16) with brackets round the i == iHighestY arm's Floor argument (was FAKEMATCH sa_modern#2749): the
+// Matched (asm13, 2026-11-16) with brackets round the i == iHighestY arm's Floor argument (was FAKEMATCH #2749): the
 // bracket's pseudo-instruction stops that arm's sunk match at its fsub, so the outer else's two arms merge first and
 // this copy keeps its own fld/fsub, sharing only from `sub esp, 8` on, as near4 below found the original does.
 // (asm12, 2026-11-16) SecuROM patched one instruction here, `mov byte ptr [esp+38h], 0` at 72caf4 (a `jmp` to its stub
 // in the cracked exe, tools/securom/rewritten.csv 72caf4-72caf9), and this draft already gives our base's restored bytes for
-// it; a patched function is cl's everywhere else (sa_modern#2526), so the sunk-merge order below is the source's (no
+// it; a patched function is cl's everywhere else (#2526), so the sunk-merge order below is the source's (no
 // --equivalent).
 // (asm5, 2026-11-15) Gotos don't delay the i == iHighestY arm's sunk: its copy ending in `goto` a label after the
 // outer else, or the copy written after the outer else and reached by a goto, all give 485 bytes (order regs keeps
 // the copy right after the loop).
-// (asm3, 2026-11-15) An invented debug reader as sa_modern#2550's shared statement (`bool bDebug = false;` and `if (bDebug)
+// (asm3, 2026-11-15) An invented debug reader as #2550's shared statement (`bool bDebug = false;` and `if (bDebug)
 // HitFunc(tempLeftValue, i);`) after the i == iHighestY arm's if/else, in its else arm, after the outer else's, or two
 // of those: all 485 bytes as before, so the flag folds before cross-jumping and leaves no join.
 // (steamdr, 2026-11-15) VC10 against Steam's 75f180 (a likely pair) from this text: 1 byte, after the edge copies Steam
@@ -34,7 +34,7 @@ float CalcNewDeltaVal(RwV2d *pStartPoint, RwV2d *pEndPoint)
 // (fresh2, 2026-11-15) line-diff (libGTASA rows) has the four nested `if (delta test) { if (temp test) ... }` blocks
 // (the two before the loop and the two after each edge's walk) as one `if (delta test && temp test)` line each, as
 // Android writes them. They now are, and the code is the same (4 masked). The last difference is still the order of the
-// two `merge sunk`s, and the late layout pass (sa_modern#2602) does nothing in ours (no pull, move or copy line). sa_modern#2550's lever
+// two `merge sunk`s, and the late layout pass (#2602) does nothing in ours (no pull, move or copy line). #2550's lever
 // (a shared statement after an inner if/else delays that arm's `sunk` by a pass) is the only known way to swap two sunk
 // merges, so the i == iHighestY branch's `sunk` would have to wait for the outer else's. A dead statement there
 // (`difference = 0.0f;`, `left = left;`) leaves no block and changes nothing, and the branch has no natural shared

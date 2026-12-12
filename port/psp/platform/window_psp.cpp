@@ -1,0 +1,333 @@
+// The PSP's "window layer" (platform.h, as sa_modern's Linux port has it on SDL2): the screen's one video mode, the
+// HOME menu's exit and the power switch's suspend as events, and the PSP's controls as a PlayStation 2 pad on PC's
+// DirectInput pad code (pads.h, dinput_pads.cpp), which osw.cpp's CapturePad reads as on PC. The screen itself (the
+// GE's frame buffers) is the renderer's: renderer/rwpsp_device.cpp.
+//
+// The controls (docs/psp-port.md#controls). The PSP has the PS2 pad's face buttons, L, R, Start, Select, the d-pad and
+// one analog stick; what it lacks (L2, R2, L3, R3, the right stick) is reached with L held, as in Liberty City Stories
+// and Vice City Stories (and reVC-psp's skel/psp/psp.cpp):
+//   - L + stick: the right stick (the camera on foot; in a vehicle, left/right/down look left, right and behind, as
+//     PC's L2, R2 and both, up the right stick's up: hydraulics, a turret's elevation); the left stick is still then
+//   - L + d-pad left/right: L2/R2 (the previous and next weapon on foot; look left and right in a vehicle)
+//   - L + d-pad down: L3 (crouch, the horn); L + d-pad up: R3 (look behind, a sub-mission)
+//   - L on its own (pressed and let go with nothing else): L1, for two frames (the action button, the conversations)
+//   - the d-pad otherwise is the d-pad (the conversations' yes and no, the group's orders, the radio)
+#include "platform.h"
+#include "psptune.h"
+
+#include <pspctrl.h>
+#include <pspdebug.h>
+#include <pspdisplay.h>
+#include <pspkernel.h>
+#include <psppower.h>
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+// osw_psp.cpp's: 0 the menus (the pad is plain), 1 on foot, 2 in a vehicle
+int PspPadContext();
+
+namespace {
+
+volatile bool quitRequested;
+volatile int suspendEvent;  // 1 suspended, 2 resumed, 0 nothing new
+bool shownSuspend;
+
+int ExitCallback(int, int, void *)
+{
+    quitRequested = true;
+    return 0;
+}
+
+int PowerCallback(int, int flags, void *)
+{
+    if (flags & PSP_POWER_CB_SUSPENDING)
+        suspendEvent = 1;
+    else if (flags & PSP_POWER_CB_RESUME_COMPLETE)
+        suspendEvent = 2;
+    return 0;
+}
+
+int CallbackThread(SceSize, void *)
+{
+    int cb = sceKernelCreateCallback("Exit Callback", ExitCallback, NULL);
+    sceKernelRegisterExitCallback(cb);
+    int power = sceKernelCreateCallback("Power Callback", PowerCallback, NULL);
+    scePowerRegisterCallback(-1, power);
+    sceKernelSleepThreadCB();
+    return 0;
+}
+
+// ---- the pad ----
+
+// PC's PlayStation 2 adapter numbering (pads.h): 0 circle, 1 cross, 2 square, 3 triangle, 4 L2, 5 R2, 6 L1, 7 R1,
+// 8 select, 9 L3, 10 R3, 11 start, 12-15 the d-pad's up, right, down, left
+enum
+{
+    B_CIRCLE, B_CROSS, B_SQUARE, B_TRIANGLE, B_L2, B_R2, B_L1, B_R1, B_SELECT, B_L3, B_R3, B_START,
+    B_UP, B_RIGHT, B_DOWN, B_LEFT, B_COUNT
+};
+
+struct PadMapper
+{
+    bool lDown;         // L is held
+    bool lUsed;         // something was done with it since it was pressed (so its release isn't an L1)
+    int l1Frames;       // frames of L1 left from a tap
+    unsigned lastSample;
+
+    void Map(const SceCtrlData &pad, PortPadState *state)
+    {
+        unsigned b = pad.Buttons;
+        int context = PspPadContext();
+        int sx = ((int)pad.Lx - 128) * 256, sy = ((int)pad.Ly - 128) * 256;
+        if (sx > 32767) sx = 32767;
+        if (sy > 32767) sy = 32767;
+        bool l = (b & PSP_CTRL_LTRIGGER) != 0;
+
+        unsigned char *bt = state->buttons;
+        if (b & PSP_CTRL_CIRCLE) bt[B_CIRCLE] = 0x80;
+        if (b & PSP_CTRL_CROSS) bt[B_CROSS] = 0x80;
+        if (b & PSP_CTRL_SQUARE) bt[B_SQUARE] = 0x80;
+        if (b & PSP_CTRL_TRIANGLE) bt[B_TRIANGLE] = 0x80;
+        if (b & PSP_CTRL_RTRIGGER) bt[B_R1] = 0x80;
+        if (b & PSP_CTRL_SELECT) bt[B_SELECT] = 0x80;
+        if (b & PSP_CTRL_START) bt[B_START] = 0x80;
+
+        if (context == 0) {
+            // the menus: the pad as it is, L is L1
+            if (l) bt[B_L1] = 0x80;
+            if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;
+            if (b & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
+            if (b & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
+            if (b & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
+            state->axes[PORT_PAD_AXIS_X] = sx;
+            state->axes[PORT_PAD_AXIS_Y] = sy;
+            lDown = lUsed = false;
+            l1Frames = 0;
+            return;
+        }
+
+        if (l && !lDown) {
+            lDown = true;
+            lUsed = false;
+        }
+        if (l) {
+            const int dead = 32767 * 3 / 10;
+            bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
+            if (stick) {
+                lUsed = true;
+                if (context == 2) {
+                    // a vehicle: left, right, behind as L2, R2 and both; up is the right stick's
+                    if (sy > dead && sy > (sx < 0 ? -sx : sx))
+                        bt[B_L2] = bt[B_R2] = 0x80;
+                    else if (sx < -dead)
+                        bt[B_L2] = 0x80;
+                    else if (sx > dead)
+                        bt[B_R2] = 0x80;
+                    else
+                        state->axes[PORT_PAD_AXIS_RZ] = sy;
+                } else {
+                    // on foot: the camera
+                    state->axes[PORT_PAD_AXIS_Z] = sx;
+                    state->axes[PORT_PAD_AXIS_RZ] = sy;
+                }
+            }
+            if (b & PSP_CTRL_LEFT) { bt[B_L2] = 0x80; lUsed = true; }
+            if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; }
+            if (b & PSP_CTRL_DOWN) { bt[B_L3] = 0x80; lUsed = true; }
+            if (b & PSP_CTRL_UP) { bt[B_R3] = 0x80; lUsed = true; }
+            if (b & (PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_RTRIGGER))
+                lUsed = true;
+            // with the stick taken, the left stick stays still
+        } else {
+            if (lDown && !lUsed)
+                l1Frames = 2;
+            lDown = false;
+            state->axes[PORT_PAD_AXIS_X] = sx;
+            state->axes[PORT_PAD_AXIS_Y] = sy;
+            if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;
+            if (b & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
+            if (b & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
+            if (b & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
+        }
+        if (l1Frames > 0) {
+            bt[B_L1] = 0x80;
+            // one frame's sample counts once (CapturePad may read twice a frame)
+            if (pad.TimeStamp != lastSample)
+                l1Frames--;
+        }
+        lastSample = pad.TimeStamp;
+    }
+};
+
+PadMapper mapper;
+SceCtrlData lastPad;
+unsigned lastPadFrame = ~0u;
+
+}  // namespace
+
+// ---- the window layer ----
+
+bool PortWindowInitialise()
+{
+    SceUID thread = sceKernelCreateThread("callbacks", CallbackThread, 0x11, 0x1000, PSP_THREAD_ATTR_USER, NULL);
+    if (thread >= 0)
+        sceKernelStartThread(thread, 0, NULL);
+    sceCtrlSetSamplingCycle(0);
+    sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
+    return true;
+}
+
+void PortWindowShutdown() {}
+
+int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes)
+{
+    if (maxModes < 1)
+        return 0;
+    modes[0].width = 480;
+    modes[0].height = 272;
+    modes[0].depth = 32;
+    modes[0].fullScreen = true;
+    modes[0].refreshRate = 60;
+    return 1;
+}
+
+bool PortWindowGetDesktopSize(int *width, int *height)
+{
+    *width = 480;
+    *height = 272;
+    return true;
+}
+
+void PortWindowSetVideoMode(const PortVideoMode &) {}
+void *PortWindowCreate(const char *, int, int, bool) { return (void *)1; }
+void PortWindowShow() {}
+void PortWindowDestroy() {}
+void PortWindowSetTitle(const char *) {}
+void PortWindowKeepAlive(const char *) {}
+void PortWindowWarpMouse(int, int) {}
+void PortWindowShowCursor(bool) {}
+void PortWindowGetMouseState(PortMouseState *state) { memset(state, 0, sizeof(*state)); }
+void PortWindowSetRelativeMouse(bool) {}
+void PortWindowHoldMouse(bool) {}
+bool PortWindowIsShiftDown(bool) { return false; }
+PortKeyboardLayout PortWindowKeyboardLayout() { return PORT_LAYOUT_OTHER; }
+int PortWindowRefreshRate() { return 60; }
+bool PortWindowIsHeadless() { return false; }
+
+void PortWindowGetDrawableSize(int *width, int *height)
+{
+    *width = 480;
+    *height = 272;
+}
+
+bool PortWindowPollEvent(PortEvent *event)
+{
+    memset(event, 0, sizeof(*event));
+    if (quitRequested) {
+        quitRequested = false;
+        event->type = PORT_EVENT_QUIT;
+        return true;
+    }
+    int what = suspendEvent;
+    if (what) {
+        suspendEvent = 0;
+        // the suspend's loss of focus, and the resume's gain: the audio stops and the game's clocks leave the time out
+        if (what == 1 && !shownSuspend) {
+            shownSuspend = true;
+            event->type = PORT_EVENT_FOCUS;
+            event->down = false;
+            return true;
+        }
+        if (what == 2 && shownSuspend) {
+            shownSuspend = false;
+            event->type = PORT_EVENT_FOCUS;
+            event->down = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+// A message: in the log, and on the screen for a few seconds when it's an error (the game ends after it)
+void PortWindowMessageBox(bool error, const char *title, const char *text)
+{
+    pspLog("%s: %s: %s\n", error ? "error" : "warning", title ? title : "", text ? text : "");
+    pspLogFlush();
+    if (!error)
+        return;
+    pspDebugScreenInit();
+    pspDebugScreenSetXY(0, 2);
+    pspDebugScreenPrintf("%s\n\n%s\n\nThe game ends in 10 seconds.", title ? title : "", text ? text : "");
+    sceKernelDelayThread(10 * 1000 * 1000);
+}
+
+int PortWindowAsk(const char *title, const char *text, const char *const *, int)
+{
+    PortWindowMessageBox(false, title, text);
+    return 0;
+}
+
+// ---- the pad: one, the PSP's ----
+
+int PortPadEnumerate() { return 1; }
+
+bool PortPadGetInfo(int pad, PortPadInfo *info)
+{
+    if (pad != 0)
+        return false;
+    memset(info, 0, sizeof(*info));
+    snprintf(info->name, sizeof(info->name), "PSP");
+    info->vendor = 0x054c;  // Sony
+    info->product = 0x0001;
+    info->axes = 1u << PORT_PAD_AXIS_X | 1u << PORT_PAD_AXIS_Y | 1u << PORT_PAD_AXIS_Z | 1u << PORT_PAD_AXIS_RZ;
+    info->buttons = B_COUNT;
+    info->povs = 0;
+    info->gameController = true;
+    return true;
+}
+
+bool PortPadGetState(int pad, PortPadState *state)
+{
+    memset(state, 0, sizeof(*state));
+    state->pov = 0xffffffffu;
+    if (pad != 0)
+        return false;
+    SceCtrlData data;
+    sceCtrlPeekBufferPositive(&data, 1);
+    mapper.Map(data, state);
+    return true;
+}
+
+void PortPadRumble(int, unsigned short, unsigned short, unsigned) {}
+int PortPadFamily(int pad) { return pad == 0 ? PORT_PAD_FAMILY_PS3 : PORT_PAD_FAMILY_NONE; }
+
+int PortPadButtonOf(int pad, int button)
+{
+    static const int labels[B_COUNT] = {
+        PORT_PAD_BUTTON_B,            PORT_PAD_BUTTON_A,           PORT_PAD_BUTTON_X,           PORT_PAD_BUTTON_Y,
+        PORT_PAD_BUTTON_LEFTTRIGGER,  PORT_PAD_BUTTON_RIGHTTRIGGER, PORT_PAD_BUTTON_LEFTSHOULDER,
+        PORT_PAD_BUTTON_RIGHTSHOULDER, PORT_PAD_BUTTON_BACK,        PORT_PAD_BUTTON_LEFTSTICK,
+        PORT_PAD_BUTTON_RIGHTSTICK,   PORT_PAD_BUTTON_START,        PORT_PAD_BUTTON_DPAD_UP,
+        PORT_PAD_BUTTON_DPAD_RIGHT,   PORT_PAD_BUTTON_DPAD_DOWN,    PORT_PAD_BUTTON_DPAD_LEFT,
+    };
+    if (pad != 0 || button < 0 || button >= B_COUNT)
+        return PORT_PAD_BUTTON_NONE;
+    return labels[button];
+}
+
+bool PortPadsActive() { return true; }
+void PortPadsClose() {}
+void PortPadsSetVirtualOnly(bool) {}
+
+// ---- what the Linux port's diagnostics and watchdogs are, here: the log ----
+
+void PortWaitNote(const char *, const void *) {}
+void PortHangBeat() {}
+void PortHangWaitForUser(bool) {}
+
+void PortDescribeAddress(const void *address, char *text, unsigned size)
+{
+    snprintf(text, size, "%p", address);
+}

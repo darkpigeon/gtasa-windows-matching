@@ -3,7 +3,7 @@
 #include "../Core/General.h"
 #include "../Effects/fx.h"
 #include "../Maths/Maths.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (850800-8508a0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (850800-8508a0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
@@ -161,7 +161,7 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
         else
         {
             int32 alpha = CMaths::Floor((farFadeLimit - dist) / GRASS_FAR_FADE_DIST * srcAlpha);
-            // gtasa-windows-matching#32: the alpha and intensity clamp to a byte's 255
+            // #4452: the alpha and intensity clamp to a byte's 255
             alpha = CMaths::Min(alpha, 255.0f);
             alpha = CMaths::Max(alpha, 0.0f);
             PCcolour.alpha = alpha;
@@ -209,7 +209,7 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
             pRwMatrix->at.z *= scaleZ;
 
             const float variationBend = pCurrTriPlant->wind_bend_var;
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3136).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3136).
             // the bracket round the product makes the left factor the bigger operand, so it's computed
             // first as the original's; with Android's text both are the same size and the hashes put the right first
             const float bending = (1.0f + (variationBend * CGeneral::GetRandomNumberInRange(0.0f, 1.0f))) *

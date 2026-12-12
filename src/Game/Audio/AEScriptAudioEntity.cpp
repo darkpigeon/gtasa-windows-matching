@@ -23,9 +23,14 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's AEScriptAudioEntity.cpp has 48 of their 49 values as literals too, and
-// no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// no name is known for them, so they stay numbers (#4452).
 
-#define AE_MINI_GAME_SOUND_STEP(step) (step)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). UpdateParameters moves the
+// mini-game loops by fixed steps each time it runs, which is once a frame for each mission slot the sound isn't in
+// (four times a frame): the roulette wheel's spin-down 0.1 dB and 0.001 of pitch, the gym bike's and treadmill's loop
+// in and out 0.1 dB. So a gym bike's whirr faded out in 1.8 s at 25 fps, 0.32 s at 140 and 0.15 s at 300. Here each
+// step is a time step's, half PC's, so at 25 fps (2.0 of time step) nothing changes
+#define AE_MINI_GAME_SOUND_STEP(step) ((step)*0.5f * CTimer::GetTimeStep())
 
 void CAEScriptAudioEntity::AddAudioEvent(tAudioEvent AudioEvent)
 {
@@ -104,7 +109,7 @@ void CAEScriptAudioEntity::Reset()
 
 void CAEScriptAudioEntity::PreloadMissionAudio(UInt8 Slot, tAudioEvent ScriptSlotAudioEvent)
 {
-    // A range check where Android tests Slot >= 4 alone (sa_modern#646): the Slot < 0 half folds away (Slot is unsigned), but
+    // A range check where Android tests Slot >= 4 alone (#646): the Slot < 0 half folds away (Slot is unsigned), but
     // the test's second level lowers the logging compiler's guess of how often the code below runs, and
     // IsMissionAudioSampleFinished's call scores weighted=84 against inlT=74 and stays a call, as in the original
     // (67 without it, which inlines)
@@ -319,20 +324,24 @@ void CAEScriptAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
         {
             CurrentTimeMs = CTimer::GetTimeInMilliseconds();
 
-            // how long each loop plays on after its last trigger, in milliseconds: one-off times, no names known
+            // how long each loop plays on after its last trigger, in milliseconds: one-off times, no names known.
+            // A fix of PC's own (#4427, wrapA): PC tests `now > last + time`. The game clock is saved and wraps to 0
+            // after 2^32 ms (49.7 days of play), and a loop triggered within its time before the wrap overflowed the
+            // sum and was cut every frame. Each test below takes the time since the last trigger (unsigned): PC's
+            // answer below the wrap, and right across it
             switch (pSound->GetAudioEvent())
             {
             case SOUND_DUAL_THRUST:
             case SOUND_BEE_BUZZ:
             case SOUND_TEMPEST_SHIELD_GLOW:
-                if (CurrentTimeMs > m_nLastMiniGameLoopTriggerTimeMs + 300)
+                if ((UInt32)CurrentTimeMs - m_nLastMiniGameLoopTriggerTimeMs > 300)
                 {
                     pSound->StopSoundAndForget();
                     m_nLastMiniGameLoopTriggerTimeMs = 0;
                 }
                 break;
             case SOUND_ROULETTE_SPIN:
-                if (CurrentTimeMs > m_nLastMiniGameLoopTriggerTimeMs + 4500)
+                if ((UInt32)CurrentTimeMs - m_nLastMiniGameLoopTriggerTimeMs > 4500)
                 {
                     fOldEmittedVolume = pSound->GetEmittedVolume();
                     if (fOldEmittedVolume > -40.0f)
@@ -348,7 +357,7 @@ void CAEScriptAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
                         pSound->SetRelativeFrequency(MAX(0.0f, fOldFrequencyScaling - AE_MINI_GAME_SOUND_STEP(0.001f)));
                 }
 
-                if (CurrentTimeMs > m_nLastMiniGameLoopTriggerTimeMs + 4800 && !m_bMiniGameOneShotTriggered)
+                if ((UInt32)CurrentTimeMs - m_nLastMiniGameLoopTriggerTimeMs > 4800 && !m_bMiniGameOneShotTriggered)
                 {
                     PlayMissionBankSound(
                         SOUND_ROULETTE_BALL_BOUNCING, vNull, NULL,
@@ -359,7 +368,7 @@ void CAEScriptAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
                 }
                 break;
             case AUDIO_EVENT_CRANE_WINCH_MOVE:
-                if (CurrentTimeMs > m_nLastMiniGameLoopTriggerTimeMs + 300)
+                if ((UInt32)CurrentTimeMs - m_nLastMiniGameLoopTriggerTimeMs > 300)
                 {
                     pSound->StopSoundAndForget();
                     m_nLastMiniGameLoopTriggerTimeMs = 0;
@@ -419,7 +428,7 @@ void CAEScriptAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
                 }
                 break;
             case SOUND_SWEETS_HORN:
-                if (CurrentTimeMs > m_nLastMiniGameLoopTriggerTimeMs + 500)
+                if ((UInt32)CurrentTimeMs - m_nLastMiniGameLoopTriggerTimeMs > 500)
                 {
                     pSound->StopSoundAndForget();
                     m_nLastMiniGameLoopTriggerTimeMs = 0;

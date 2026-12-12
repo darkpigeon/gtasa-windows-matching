@@ -44,7 +44,7 @@ CVector CRange3D::GetRandomPointInRange()
 // uprights) with a blank line between, one CDebug::DebugLine3D call a line
 void CRange3D::DebugShowRange(int32 nColour)
 {
-    // FAKEMATCH (gtasa-windows-matching#18): a guessed dead block (the edges' text and the `if (0)` alike) that only holds the function in
+    // FAKEMATCH (#4216): a guessed dead block (the edges' text and the `if (0)` alike) that only holds the function in
     // cl's second pass; the PC binary shows no code of it, and the bytes are the same without it. The `if (0)` stands
     // in for whatever compiled the calls out on PC, since DebugLine3D can't be an empty inline (Debug.h)
     if (0)

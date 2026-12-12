@@ -2,11 +2,13 @@
 #include "../common/barwtyp.h"
 #include "d3d9raster.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* The numbers left in this file: MXCSR's flush-to-zero bit (0x8000), the matrix free list's 15 entries a block and
    16-byte alignment, the depth buffer's 16 or 32 bits a pixel, a D3DMATRIX's row 3 (the position), the vertex
-   declaration cache's growth by 16 and a frustum's 6 planes (gtasa-windows-matching#32) */
+   declaration cache's growth by 16 and a frustum's 6 planes (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d9device.c#3 $";
@@ -63,7 +65,6 @@ void __cdecl _mm_setcsr(unsigned int csr);
 #pragma intrinsic(_mm_getcsr, _mm_setcsr)
 
 /* From the rest of the driver and RenderWare's core */
-#include "../common/baprocfp.h"
 #include "d3d9vertexbuffer.h"
 #include "d3d92drend.h"
 #include "d3d9convrt.h"
@@ -71,10 +72,9 @@ void __cdecl _mm_setcsr(unsigned int csr);
 #include "../common/cpuext.h"
 #include "../../src/plcore/bamatrix.h"
 #include "../../src/plcore/bavector.h"
-#include "../common/x86matml.h"
-#include "../common/x86matvc.h"
 #include "../common/ssematml.h"
 #include "nodeD3D9SubmitNoLight.h"
+#include "../common/portcpu.h"
 
 /* Defined further down */
 RwBool _rwD3D9CameraBeginUpdate(void *out, void *cameraIn, RwInt32 in);
@@ -229,6 +229,9 @@ static RwBool D3D9DeviceSystemStandards(void *out, void *inOut, RwInt32 numStand
 static RwInt32 D3D9FormatDepth(D3DFORMAT format);
 static RwInt32 D3D9FormatRasterFormat(D3DFORMAT format);
 static void D3D9CreateDisplayModesList(void);
+static void D3D9SmoothCreate(void);
+static void D3D9SmoothRelease(void);
+static void D3D9SmoothDeletePixelShader(void);
 
 /* rwDEVICESYSTEMOPEN, START, CLOSE and FOCUS are helpers like D3D9DeviceSystemStop and D3D9DeviceSystemStandards, which
    the SDK's object has out of line; these four are inlined into D3D9System, so it has no copy of them and their names
@@ -374,6 +377,9 @@ D3D9DeviceSystemStart(void *out __RWUNUSED__, void *inOut __RWUNUSED__, RwInt32 
 
     CurrentDepthStencilSurface = NULL;
     memset(CurrentRenderSurface, 0, sizeof(CurrentRenderSurface));
+
+    /* Smooth Gradients' 16-bit target (#5614) */
+    D3D9SmoothCreate();
 
     D3D9ClearCacheShaders();
     D3D9ClearCacheMatrix();
@@ -566,44 +572,12 @@ D3D9System(RwInt32 request, void *out, void *inOut, RwInt32 in)
         return TRUE;
 
     case rwDEVICESYSTEMFINALIZESTART:
-        _rwProcessorInitialize();
-
-        if (_rwD3D9CPUSupportsSSE)
-        {
-            RwUInt32 mxcsr;
-
-            /* Flush to zero, in inline asm as in D3D9DeviceSystemStop: VC6 narrows any C or of 8000h to `or ah, 80h`,
-               so the original's dword `or eax, 8000h` can only be the assembler's (sa_modern#993) */
-            __asm
-            {
-                stmxcsr mxcsr
-                mov eax, mxcsr
-                or eax, 8000h
-                mov mxcsr, eax
-                ldmxcsr mxcsr
-            }
-        }
-
-        _rwMatrixSetMultFn(_rwIntelx86AsmMatrixMultiply);
-
-        if (_rwD3D9CPUSupportsSSE)
-        {
-            if (_rwD3D9CPUSupportsSSE2 && !_rwD3D9CPUSupports3DNow)
-            {
-                _rwVectorSetMultFn(_rwIntelSSEP4V3dTransformPoint, _rwIntelSSEP4V3dTransformPoints,
-                                   _rwIntelSSEP4V3dTransformVector, _rwIntelSSEP4V3dTransformVectors);
-            }
-            else
-            {
-                _rwVectorSetMultFn(_rwIntelSSEV3dTransformPoint, _rwIntelSSEV3dTransformPoints,
-                                   _rwIntelSSEV3dTransformVector, _rwIntelSSEV3dTransformVectors);
-            }
-        }
-        else
-        {
-            _rwVectorSetMultFn(_rwIntelx86AsmV3dTransformPoint, _rwIntelx86AsmV3dTransformPoints,
-                               _rwIntelx86AsmV3dTransformVector, _rwIntelx86AsmV3dTransformVectors);
-        }
+        /* the ports' (#4472): no x87 control word to set (their floats are SSE's), no assembler for baprocfp.asm,
+           x86matml.asm and x86matvc.asm, and no inline asm for ssematml.c: flush to zero by the MXCSR intrinsics, and
+           bamatrix.c's and bavector.c's own C multiplies (NULL picks them) */
+        _rwPortSetMXCSR(_rwPortGetMXCSR() | 0x8000); /* MXCSR's flush-to-zero bit */
+        _rwMatrixSetMultFn(NULL);
+        _rwVectorSetMultFn(NULL, NULL, NULL, NULL);
 
         return TRUE;
 
@@ -924,25 +898,8 @@ D3D9DeviceSystemStop(void *out __RWUNUSED__, void *inOut __RWUNUSED__, RwInt32 i
         NumDisplayModes = 0;
     }
 
-    _rwProcessorRelease();
-
-    if (_rwD3D9CPUSupportsSSE)
-    {
-        RwUInt32 mxcsr;
-
-        /* Flush to zero off, in inline asm (sa_modern#993). VC6 narrows every C and of this mask to a byte one: `and ah, 7Fh`
-           on a local between two __asm statements, written `&= ~0x8000` or `& 0xFFFF7FFF`, through a copy, on a
-           parameter or on a global alike (and ch, 7Fh with the mask signed; a volatile local doesn't help), so the
-           original's dword `and eax, 0FFFF7FFFh` is the assembler's, not the code generator's */
-        __asm
-        {
-            stmxcsr mxcsr
-            mov eax, mxcsr
-            and eax, 0FFFF7FFFh
-            mov mxcsr, eax
-            ldmxcsr mxcsr
-        }
-    }
+    /* the ports' (#4472): flush to zero off, by the MXCSR intrinsics (no x87 control word to put back) */
+    _rwPortSetMXCSR(_rwPortGetMXCSR() & ~0x8000u); /* MXCSR's flush-to-zero bit */
 
     for (n = 0; n < MAX_TRANSFORMS; n++)
     {
@@ -997,6 +954,9 @@ D3D9DeviceSystemStop(void *out __RWUNUSED__, void *inOut __RWUNUSED__, RwInt32 i
 
     NumVertexDeclarations = 0;
     MaxVertexDeclarations = 0;
+
+    D3D9SmoothRelease(); /* Smooth Gradients' (#5614) */
+    D3D9SmoothDeletePixelShader();
 
     _rwD3D9RasterClose();
     _rwD3D9VertexBufferManagerClose();
@@ -1229,6 +1189,449 @@ D3D9CreateDisplayModesList(void)
     }
 }
 
+/* ---- Smooth Gradients (#5614, docs/linux-port.md#smooth-gradients) ----
+
+   Not PC's: Display Setup > Advanced's row (Frontend_PC.cpp's PortSmoothGradients), on by default; off leaves this
+   driver as PC's. On, the camera draws into a 16-bit target (D3DFMT_A16B16G16R16, unorm: it clamps at every write as
+   PC's 8-bit back buffer does) of the back buffer's size and samples, which is _RwD3D9RenderSurface while it's on, so
+   everything that drew to the back buffer or copied from it (the post effects' StretchRects into the camera textures,
+   which are 16-bit too: d3d9raster.c) does so at 16 bits; and the swap draws it into the real back buffer through a
+   pixel shader that dithers it by up to one level (SmoothPixelShaderCode), before the device's gamma ramp, which is
+   PC's brightness, as it was. The row is read at each flip, and a change is taken there with the device reset that
+   a new present interval takes (_rwD3D9RasterShowRaster), so it shows at the next frame. A device without such
+   render targets (blending into them included), or without them at the back buffer's multisampling, keeps PC's
+   8-bit frame: the dither alone would change nothing there, since D3D9's ramp is the adapter's */
+extern int PortSmoothGradients(void);
+RwBool _rwD3D9SmoothOpaqueRaster(const RwRaster *topRaster); /* d3d9raster.c's */
+
+/* fxc 10.1 /T ps_2_0 /O3 of:
+     sampler2D scene : register(s0);
+     float Noise(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
+     float4 main(float2 uv : TEXCOORD0, float2 position : TEXCOORD1) : COLOR
+     {
+         float n = Noise(position) + Noise(position + float2(47.0, 17.0)) - 1.0;
+         return float4(tex2D(scene, uv).rgb + n / 255.0, 1.0);
+     }
+   (the ports' PortSmoothOutput, port/linux/renderer/glue/smooth_glsl.h, without their 16-bit gamma ramp) */
+static const RwUInt32 SmoothPixelShaderCode[] = {
+    0xffff0200, 0x001ffffe, 0x42415443, 0x0000001c, 0x0000004f, 0xffff0200,
+    0x00000001, 0x0000001c, 0x00008100, 0x00000048, 0x00000030, 0x00000003,
+    0x00020001, 0x00000038, 0x00000000, 0x6e656373, 0xabab0065, 0x000c0004,
+    0x00010001, 0x00000001, 0x00000000, 0x325f7370, 0x4d00305f, 0x6f726369,
+    0x74666f73, 0x29522820, 0x534c4820, 0x6853204c, 0x72656461, 0x6d6f4320,
+    0x656c6970, 0x30312072, 0xab00312e, 0x05000051, 0xa00f0000, 0x3d897143,
+    0x3bbf4590, 0x00000000, 0x4253ee82, 0x05000051, 0xa00f0001, 0x423c0000,
+    0x41880000, 0xbf800000, 0x3b808081, 0x0200001f, 0x80000000, 0xb0030000,
+    0x0200001f, 0x80000000, 0xb0030001, 0x0200001f, 0x90000000, 0xa00f0800,
+    0x03000042, 0x800f0000, 0xb0e40000, 0xa0e40800, 0x03000002, 0x80030001,
+    0xb0e40001, 0xa0e40001, 0x0400005a, 0x80080000, 0x80e40001, 0xa0e40000,
+    0xa0aa0000, 0x02000013, 0x80080000, 0x80ff0000, 0x03000005, 0x80080000,
+    0x80ff0000, 0xa0ff0000, 0x02000013, 0x80080000, 0x80ff0000, 0x0400005a,
+    0x80010001, 0xb0e40001, 0xa0e40000, 0xa0aa0000, 0x02000013, 0x80010001,
+    0x80000001, 0x03000005, 0x80010001, 0x80000001, 0xa0ff0000, 0x02000013,
+    0x80010001, 0x80000001, 0x03000002, 0x80080000, 0x80ff0000, 0x80000001,
+    0x03000002, 0x80080000, 0x80ff0000, 0xa0aa0001, 0x04000004, 0x80070000,
+    0x80ff0000, 0xa0ff0001, 0x80e40000, 0x02000001, 0x80080000, 0xa1aa0001,
+    0x02000001, 0x800f0800, 0x80e40000, 0x0000ffff,
+};
+
+RwBool _rwD3D9SmoothGradients = FALSE; /* the 16-bit target is in use: camera textures are made 16-bit (d3d9raster.c) */
+static RwBool SmoothWanted = FALSE; /* the row's state the device was last restored with */
+static LPDIRECT3DSURFACE9 SmoothSwapSurface = NULL; /* the swap chain's back buffer (not referenced, as RW keeps it) */
+static LPDIRECT3DTEXTURE9 SmoothTexture = NULL; /* the 16-bit frame the swap samples */
+static LPDIRECT3DSURFACE9 SmoothSurface = NULL; /* drawn to: SmoothTexture's level 0, or a multisampled target */
+static LPDIRECT3DSURFACE9 SmoothResolve = NULL; /* SmoothTexture's level 0, when SmoothSurface is multisampled */
+static void *SmoothPixelShader = NULL;
+static void *SmoothAlphaPixelShader = NULL;
+
+/* ps_2_0, by hand: def c0, 1, 1, 1, 1; mov oC0, c0. What D3D9SmoothFillAlpha writes */
+static const RwUInt32 SmoothAlphaPixelShaderCode[] = {0xffff0200, 0x05000051, 0xa00f0000, 0x3f800000, 0x3f800000,
+                                                       0x3f800000, 0x3f800000, 0x02000001, 0x800f0800, 0xa0e40000,
+                                                       0x0000ffff};
+
+/* whether the device draws to, blends into and samples A16B16G16R16 render targets, multisampled as the back buffer */
+static RwBool
+D3D9SmoothSupported(void)
+{
+    D3DFORMAT adapterFormat = _RwD3D9AdapterInformation.mode.Format;
+
+    if (FAILED(IDirect3D9_CheckDeviceFormat(_RwDirect3DObject, _RwD3DAdapterIndex, _RwD3DAdapterType, adapterFormat,
+                                            D3DUSAGE_RENDERTARGET | D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING,
+                                            D3DRTYPE_TEXTURE, D3DFMT_A16B16G16R16)))
+    {
+        return FALSE;
+    }
+
+    if (Present.MultiSampleType != D3DMULTISAMPLE_NONE &&
+        FAILED(IDirect3D9_CheckDeviceMultiSampleType(_RwDirect3DObject, _RwD3DAdapterIndex, _RwD3DAdapterType,
+                                                     D3DFMT_A16B16G16R16, Present.Windowed, Present.MultiSampleType,
+                                                     NULL)))
+    {
+        return FALSE;
+    }
+
+    /* PC's back buffer stores alpha (A8R8G8B8), as the 16-bit target does: with an X8R8G8B8 one, whose alpha reads as
+       1 in the post effects' copies of it, the frame is PC's 8 bits */
+    return (_RwD3D9DeviceCaps.PixelShaderVersion & 0xffff) >= 0x0200 && Present.BackBufferFormat == D3DFMT_A8R8G8B8;
+}
+
+/* after the device's back buffer is known (_RwD3D9RenderSurface, at the start and each restore): the 16-bit target
+   made and taken as RW's render surface, if the row is on and the device has it */
+static void
+D3D9SmoothCreate(void)
+{
+    D3DSURFACE_DESC desc;
+    static RwBool traced = FALSE;
+    static RwBool tracedSupport = FALSE;
+    RwBool supported;
+
+    SmoothSwapSurface = _RwD3D9RenderSurface;
+    _rwD3D9SmoothGradients = FALSE;
+    SmoothWanted = PortSmoothGradients() != 0;
+
+    supported = D3D9SmoothSupported();
+    if (!tracedSupport && getenv("GTASA_PORT_TRACE"))
+    {
+        tracedSupport = TRUE;
+        fprintf(stderr, "renderer: smooth gradients can have %s\n",
+                supported ? "16-bit targets and dither" : "nothing (no A16B16G16R16 targets that blend)");
+    }
+
+    if (!SmoothWanted || !supported || _RwD3D9RenderSurface == NULL)
+    {
+        if (getenv("GTASA_PORT_TRACE") && traced != SmoothWanted)
+        {
+            fprintf(stderr, "renderer: smooth gradients %s\n",
+                    SmoothWanted ? "on, but the device has no 16-bit targets: PC's 8 bits" : "off: 8-bit targets");
+        }
+        traced = SmoothWanted;
+        return;
+    }
+
+    IDirect3DSurface9_GetDesc(_RwD3D9RenderSurface, &desc);
+
+    if (FAILED(IDirect3DDevice9_CreateTexture(_RwD3DDevice, desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET,
+                                              D3DFMT_A16B16G16R16, D3DPOOL_DEFAULT, &SmoothTexture, NULL)))
+    {
+        SmoothTexture = NULL;
+        return;
+    }
+
+    if (desc.MultiSampleType != D3DMULTISAMPLE_NONE)
+    {
+        IDirect3DTexture9_GetSurfaceLevel(SmoothTexture, 0, &SmoothResolve);
+
+        if (FAILED(IDirect3DDevice9_CreateRenderTarget(_RwD3DDevice, desc.Width, desc.Height, D3DFMT_A16B16G16R16,
+                                                       desc.MultiSampleType, desc.MultiSampleQuality, FALSE,
+                                                       &SmoothSurface, NULL)))
+        {
+            SmoothSurface = NULL;
+        }
+    }
+    else
+    {
+        IDirect3DTexture9_GetSurfaceLevel(SmoothTexture, 0, &SmoothSurface);
+    }
+
+    if (SmoothPixelShader == NULL)
+    {
+        RwD3D9CreatePixelShader(SmoothPixelShaderCode, &SmoothPixelShader);
+    }
+
+    if (SmoothAlphaPixelShader == NULL)
+    {
+        RwD3D9CreatePixelShader(SmoothAlphaPixelShaderCode, &SmoothAlphaPixelShader);
+    }
+
+    if (SmoothSurface == NULL || SmoothPixelShader == NULL || SmoothAlphaPixelShader == NULL)
+    {
+        if (SmoothResolve != NULL)
+        {
+            IDirect3DSurface9_Release(SmoothResolve);
+            SmoothResolve = NULL;
+        }
+
+        if (SmoothSurface != NULL)
+        {
+            IDirect3DSurface9_Release(SmoothSurface);
+            SmoothSurface = NULL;
+        }
+
+        IDirect3DTexture9_Release(SmoothTexture);
+        SmoothTexture = NULL;
+        return;
+    }
+
+    /* black, as a new back buffer is */
+    IDirect3DDevice9_ColorFill(_RwD3DDevice, SmoothResolve != NULL ? SmoothResolve : SmoothSurface, NULL, 0);
+    if (SmoothResolve != NULL)
+    {
+        IDirect3DDevice9_StretchRect(_RwD3DDevice, SmoothResolve, NULL, SmoothSurface, NULL, D3DTEXF_NONE);
+    }
+
+    _RwD3D9RenderSurface = SmoothSurface;
+    _rwD3D9SetRenderTarget(0, SmoothSurface);
+    _rwD3D9SmoothGradients = TRUE;
+
+    if (getenv("GTASA_PORT_TRACE") && traced != SmoothWanted)
+    {
+        fprintf(stderr, "renderer: smooth gradients on: 16-bit targets (A16B16G16R16), the swap dithered\n");
+    }
+    traced = SmoothWanted;
+}
+
+/* before the device's video memory goes (a reset, the end): RW's render surface the back buffer again */
+static void
+D3D9SmoothRelease(void)
+{
+    if (SmoothTexture == NULL)
+    {
+        return;
+    }
+
+    _RwD3D9RenderSurface = SmoothSwapSurface;
+    _rwD3D9SetRenderTarget(0, SmoothSwapSurface);
+
+    if (SmoothResolve != NULL)
+    {
+        IDirect3DSurface9_Release(SmoothResolve);
+        SmoothResolve = NULL;
+    }
+
+    IDirect3DSurface9_Release(SmoothSurface);
+    SmoothSurface = NULL;
+    IDirect3DTexture9_Release(SmoothTexture);
+    SmoothTexture = NULL;
+    _rwD3D9SmoothGradients = FALSE;
+}
+
+static void
+D3D9SmoothDeletePixelShader(void)
+{
+    if (SmoothPixelShader != NULL)
+    {
+        RwD3D9DeletePixelShader(SmoothPixelShader);
+        SmoothPixelShader = NULL;
+    }
+
+    if (SmoothAlphaPixelShader != NULL)
+    {
+        RwD3D9DeletePixelShader(SmoothAlphaPixelShader);
+        SmoothAlphaPixelShader = NULL;
+    }
+}
+
+/* A camera texture of PC's X8R8G8B8 made 16-bit (d3d9raster.c) has an alpha channel PC's hasn't: PC's reads as 1 when
+   it's sampled (the colour filter's SRCALPHA blend takes it), where the copy of the back buffer into it brings the back
+   buffer's alpha. After a copy into it, or a camera's drawing into it, its alpha is set to 1 here (the colour
+   untouched), so it's sampled as PC's is. The device's state and RW's caches are put back as they were */
+void
+_rwD3D9SmoothFillAlpha(LPDIRECT3DSURFACE9 surface)
+{
+    static const RwUInt32 states[] = {D3DRS_ZENABLE,         D3DRS_ZWRITEENABLE, D3DRS_ALPHABLENDENABLE,
+                                      D3DRS_ALPHATESTENABLE, D3DRS_FOGENABLE,    D3DRS_CULLMODE,
+                                      D3DRS_STENCILENABLE,   D3DRS_SCISSORTESTENABLE, D3DRS_COLORWRITEENABLE};
+    static const RwUInt32 values[] = {FALSE, FALSE, FALSE, FALSE, FALSE, D3DCULL_NONE, FALSE, FALSE,
+                                      D3DCOLORWRITEENABLE_ALPHA};
+    RwUInt32 saved[sizeof(states) / sizeof(states[0])];
+    LPDIRECT3DSURFACE9 savedTarget = CurrentRenderSurface[0];
+    D3DVIEWPORT9 savedViewport, viewport;
+    D3DSURFACE_DESC desc;
+    RwBool began = FALSE;
+    RwUInt32 n;
+    struct
+    {
+        float x, y, z, rhw;
+    } quad[4];
+
+    if (SmoothAlphaPixelShader == NULL || surface == NULL)
+    {
+        return;
+    }
+
+    IDirect3DSurface9_GetDesc(surface, &desc);
+    IDirect3DDevice9_GetViewport(_RwD3DDevice, &savedViewport);
+
+    if (!InsideScene)
+    {
+        if (FAILED(IDirect3DDevice9_BeginScene(_RwD3DDevice)))
+        {
+            return;
+        }
+
+        began = TRUE;
+    }
+
+    _rwD3D9SetRenderTarget(0, surface);
+
+    viewport.X = 0;
+    viewport.Y = 0;
+    viewport.Width = desc.Width;
+    viewport.Height = desc.Height;
+    viewport.MinZ = 0.0f;
+    viewport.MaxZ = 1.0f;
+    IDirect3DDevice9_SetViewport(_RwD3DDevice, &viewport);
+
+    for (n = 0; n < sizeof(states) / sizeof(states[0]); n++)
+    {
+        RwD3D9GetRenderState(states[n], &saved[n]);
+        RwD3D9SetRenderState(states[n], values[n]);
+    }
+
+    _rwD3D9SetVertexShader(NULL);
+    _rwD3D9SetPixelShader(SmoothAlphaPixelShader);
+    _rwD3D9SetFVF(D3DFVF_XYZRHW);
+
+    for (n = 0; n < 4; n++)
+    {
+        quad[n].x = ((n & 1) ? (float)desc.Width : 0.0f) - 0.5f;
+        quad[n].y = ((n & 2) ? (float)desc.Height : 0.0f) - 0.5f;
+        quad[n].z = 0.0f;
+        quad[n].rhw = 1.0f;
+    }
+
+    _rwD3D9DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
+
+    for (n = 0; n < sizeof(states) / sizeof(states[0]); n++)
+    {
+        RwD3D9SetRenderState(states[n], saved[n]);
+    }
+
+    /* RW's next draw sets its own shaders and vertex format again */
+    _rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
+    _rwD3D9LastPixelShaderUsed = (void *)0xffffffff;
+    _rwD3D9LastFVFUsed = 0xffffffff;
+    _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
+
+    if (savedTarget != NULL)
+    {
+        _rwD3D9SetRenderTarget(0, savedTarget);
+    }
+
+    IDirect3DDevice9_SetViewport(_RwD3DDevice, &savedViewport);
+
+    if (began)
+    {
+        IDirect3DDevice9_EndScene(_RwD3DDevice);
+    }
+}
+
+/* the multisampled 16-bit target resolved into its texture, for a read of its pixels (d3d9raster.c's lock): the
+   surface that has them, not multisampled */
+LPDIRECT3DSURFACE9
+_rwD3D9SmoothReadableSurface(LPDIRECT3DSURFACE9 surface)
+{
+    if (surface == SmoothSurface && SmoothResolve != NULL)
+    {
+        IDirect3DDevice9_StretchRect(_RwD3DDevice, SmoothSurface, NULL, SmoothResolve, NULL, D3DTEXF_NONE);
+        return SmoothResolve;
+    }
+
+    return surface;
+}
+
+/* the swap's pass: the 16-bit frame into the back buffer through the dither, with RW's cached states put back as they
+   were (its own caches decide what it sets next) */
+static void
+D3D9SmoothPresent(void)
+{
+    static const RwUInt32 states[] = {D3DRS_ZENABLE,       D3DRS_ZWRITEENABLE,      D3DRS_ALPHABLENDENABLE,
+                                      D3DRS_ALPHATESTENABLE, D3DRS_FOGENABLE,       D3DRS_CULLMODE,
+                                      D3DRS_STENCILENABLE, D3DRS_SCISSORTESTENABLE, D3DRS_COLORWRITEENABLE,
+                                      D3DRS_SRGBWRITEENABLE};
+    static const RwUInt32 values[] = {FALSE, FALSE, FALSE, FALSE, FALSE, D3DCULL_NONE, FALSE, FALSE, 0xf, FALSE};
+    static const RwUInt32 samplerStates[] = {D3DSAMP_ADDRESSU, D3DSAMP_ADDRESSV, D3DSAMP_MINFILTER, D3DSAMP_MAGFILTER,
+                                             D3DSAMP_MIPFILTER};
+    static const RwUInt32 samplerValues[] = {D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, D3DTEXF_POINT, D3DTEXF_POINT,
+                                             D3DTEXF_NONE};
+    RwUInt32 saved[sizeof(states) / sizeof(states[0])];
+    RwUInt32 savedSampler[sizeof(samplerStates) / sizeof(samplerStates[0])];
+    D3DSURFACE_DESC desc;
+    D3DVIEWPORT9 viewport;
+    RwUInt32 n;
+    struct
+    {
+        float x, y, z, rhw;
+        float u, v;
+        float px, py;
+    } quad[4];
+
+    IDirect3DSurface9_GetDesc(SmoothSwapSurface, &desc);
+
+    if (FAILED(IDirect3DDevice9_BeginScene(_RwD3DDevice)))
+    {
+        return;
+    }
+
+    if (SmoothResolve != NULL)
+    {
+        IDirect3DDevice9_StretchRect(_RwD3DDevice, SmoothSurface, NULL, SmoothResolve, NULL, D3DTEXF_NONE);
+    }
+
+    _rwD3D9SetRenderTarget(0, SmoothSwapSurface);
+
+    viewport.X = 0;
+    viewport.Y = 0;
+    viewport.Width = desc.Width;
+    viewport.Height = desc.Height;
+    viewport.MinZ = 0.0f;
+    viewport.MaxZ = 1.0f;
+    IDirect3DDevice9_SetViewport(_RwD3DDevice, &viewport);
+
+    for (n = 0; n < sizeof(states) / sizeof(states[0]); n++)
+    {
+        RwD3D9GetRenderState(states[n], &saved[n]);
+        RwD3D9SetRenderState(states[n], values[n]);
+    }
+
+    for (n = 0; n < sizeof(samplerStates) / sizeof(samplerStates[0]); n++)
+    {
+        RwD3D9GetSamplerState(0, samplerStates[n], &savedSampler[n]);
+        RwD3D9SetSamplerState(0, samplerStates[n], samplerValues[n]);
+    }
+
+    _rwD3D9RenderStateForgetTexture(0);
+    IDirect3DDevice9_SetTexture(_RwD3DDevice, 0, (LPDIRECT3DBASETEXTURE9)SmoothTexture);
+    _rwD3D9SetVertexShader(NULL);
+    _rwD3D9SetPixelShader(SmoothPixelShader);
+    _rwD3D9SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX2);
+
+    /* pixel centres on texel centres (D3D9's half-pixel offset); the second coordinates are the pixel's window
+       position at its centre, for the dither's noise */
+    for (n = 0; n < 4; n++)
+    {
+        const RwBool right = (n & 1) != 0, bottom = (n & 2) != 0;
+
+        quad[n].x = (right ? (float)desc.Width : 0.0f) - 0.5f;
+        quad[n].y = (bottom ? (float)desc.Height : 0.0f) - 0.5f;
+        quad[n].z = 0.0f;
+        quad[n].rhw = 1.0f;
+        quad[n].u = right ? 1.0f : 0.0f;
+        quad[n].v = bottom ? 1.0f : 0.0f;
+        quad[n].px = right ? (float)desc.Width : 0.0f;
+        quad[n].py = bottom ? (float)desc.Height : 0.0f;
+    }
+
+    _rwD3D9DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
+
+    IDirect3DDevice9_SetTexture(_RwD3DDevice, 0, NULL);
+    _rwD3D9SetPixelShader(NULL);
+
+    for (n = 0; n < sizeof(states) / sizeof(states[0]); n++)
+    {
+        RwD3D9SetRenderState(states[n], saved[n]);
+    }
+
+    for (n = 0; n < sizeof(samplerStates) / sizeof(samplerStates[0]); n++)
+    {
+        RwD3D9SetSamplerState(0, samplerStates[n], savedSampler[n]);
+    }
+
+    IDirect3DDevice9_EndScene(_RwD3DDevice);
+
+    _rwD3D9SetRenderTarget(0, SmoothSurface);
+}
+
 static RwBool
 D3D9DeviceReleaseVideoMemory(void)
 {
@@ -1252,6 +1655,8 @@ D3D9DeviceReleaseVideoMemory(void)
     IDirect3DDevice9_SetPixelShader(_RwD3DDevice, NULL);
     IDirect3DDevice9_SetVertexDeclaration(_RwD3DDevice, NULL);
     IDirect3DDevice9_SetVertexShader(_RwD3DDevice, NULL);
+
+    D3D9SmoothRelease(); /* Smooth Gradients' 16-bit target (#5614): the back buffer is RW's render surface again */
 
     _rwD3D9SetRenderTarget(0, _RwD3D9RenderSurface);
 
@@ -1283,6 +1688,9 @@ D3D9RestoreVideoMemory(void)
 
     IDirect3DDevice9_GetDepthStencilSurface(_RwD3DDevice, &_RwD3D9DepthStencilSurface);
     IDirect3DSurface9_Release(_RwD3D9DepthStencilSurface);
+
+    /* Smooth Gradients' 16-bit target (#5614), before the camera textures, which take its format from it */
+    D3D9SmoothCreate();
 
     if (_rxD3D9VideoMemoryRasterListRestore() && _rwD3D9DynamicVertexBufferRestore())
     {
@@ -2034,7 +2442,7 @@ _rwD3D9CameraBeginUpdate(void *out __RWUNUSED__, void *cameraIn, RwInt32 in __RW
     D3DVIEWPORT9 viewport;
     RECT rect;
 
-    _rwProcessorForceSinglePrecision();
+    /* the ports' (#4472): their floats are SSE's, single precision without an x87 control word */
 
     dgGGlobals.curCamera = camera;
 
@@ -2333,6 +2741,19 @@ _rwD3D9CameraEndUpdate(void *out __RWUNUSED__, void *inOut __RWUNUSED__, RwInt32
         NeedToCopyFromBackBuffer = FALSE;
     }
 
+    /* Smooth Gradients' 16-bit stand-in for an X8R8G8B8 camera texture (#5614): its alpha 1 again after the camera's
+       drawing, as PC's reads */
+    if (rasExt->swapChain == NULL && !rasExt->cube && _rwD3D9SmoothOpaqueRaster(topRaster))
+    {
+        LPDIRECT3DSURFACE9 surface;
+
+        if (SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel((LPDIRECT3DTEXTURE9)rasExt->texture, 0, &surface)))
+        {
+            _rwD3D9SmoothFillAlpha(surface);
+            IDirect3DSurface9_Release(surface);
+        }
+    }
+
     dgGGlobals.curCamera = NULL;
 
     return TRUE;
@@ -2378,6 +2799,12 @@ _rwD3D9RasterShowRaster(void *raster, void *inOut __RWUNUSED__, RwInt32 flags)
 
     rasExt = RASTEREXTFROMRASTER(((RwRaster *)raster)->parent);
 
+    /* Smooth Gradients' 16-bit frame into the back buffer, dithered (#5614) */
+    if (SmoothTexture != NULL && rasExt->swapChain == NULL)
+    {
+        D3D9SmoothPresent();
+    }
+
     if (rasExt->swapChain != NULL)
     {
         hr = IDirect3DSwapChain9_Present(rasExt->swapChain, NULL, NULL, NULL, NULL, 0);
@@ -2400,6 +2827,16 @@ _rwD3D9RasterShowRaster(void *raster, void *inOut __RWUNUSED__, RwInt32 flags)
     }
 
     _rwD3D9DynamicVertexBufferManagerForceDiscard();
+
+    /* Display Setup > Advanced's Smooth Gradients (#5614): a change of the row is taken after this frame's present,
+       with the device reset a new present interval takes, which makes its video memory (the 16-bit target and the
+       camera textures) again */
+    if ((PortSmoothGradients() != 0) != SmoothWanted && SUCCEEDED(hr))
+    {
+        D3D9DeviceReleaseVideoMemory();
+        IDirect3DDevice9_Reset(_RwD3DDevice, &Present);
+        D3D9RestoreVideoMemory();
+    }
 
     return SUCCEEDED(hr);
 }
@@ -2868,7 +3305,7 @@ RwD3D9SetTransformWorld(const RwMatrix *matrix)
     return TRUE;
 }
 
-/* The cache test's result goes in a flag, tested once after the growing (sa_modern#1915, VC6 blocks log): VC6 threads the
+/* The cache test's result goes in a flag, tested once after the growing (#1915, VC6 blocks log): VC6 threads the
    growing's path past that test straight into the copy (`retarget known`), so the compare's block, laid out after the
    growing, falls into the copy, with `return TRUE` last, as in the original. `else if (_rwD3D9LightsEqual(...)) return
    TRUE;` leaves a jump between the compare and the copy, so the layout `pull`s the copy up after the growing and the

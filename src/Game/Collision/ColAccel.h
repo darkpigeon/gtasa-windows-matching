@@ -13,7 +13,7 @@ struct CColAccelItem
 {
     CBoundingBox m_bounds;
     int32 m_iModelIndex;
-    uint16 m_level : 8;  // gtasa-windows-matching#32: a byte each, as Android has them
+    uint16 m_level : 8;  // #4452: a byte each, as Android has them
     uint16 m_hasCollisionVols : 8;
 };
 

@@ -4,17 +4,16 @@
 #include "AESmoothFadeThread.h"
 #include "../Maths/Vector.h"
 #include <stdlib.h>
-// The EAX 4.0 SDK's eax.h (deps/eax40) under <initguid.h>, as dsound.h's GUIDs are in conversations.cpp: its 22 GUIDs
-// (85eedc-85f03c), selectany, which cl writes last defined first, ahead of this file's vtable. This file is the first in
-// link order of the two that read them (AEAudioHardwarePC.cpp sets EAXPROPERTYID_EAX40_Context's property 2 to
-// EAXPROPERTYID_EAX40_FXSlot0). The asm's labels were unk_85ef9c (EAXPROPERTYID_EAX40_Source), unk_85efdc
-// (EAXPROPERTYID_EAX40_FXSlot0) and EAX_GUIDS (EAXPROPERTYID_EAX40_Context)
+// EAX 4.0's property sets (eax.h) under <initguid.h>, as dsound.h's GUIDs are in conversations.cpp: this file defines
+// the ones the audio units set (the original's file has all 22 of Creative's eax.h, 85eedc-85f03c; the asm's labels
+// were unk_85ef9c (EAXPROPERTYID_EAX40_Source), unk_85efdc (EAXPROPERTYID_EAX40_FXSlot0) and EAX_GUIDS
+// (EAXPROPERTYID_EAX40_Context))
 #include <initguid.h>
-#include "../../../deps/eax40/include/eax.h"
+#include "eax.h"
 
 // from this binary: Android's channel is written for OpenAL, and this one for DirectSound, so little of it could be kept
 
-// The numbers left bare in this file (gtasa-windows-matching#32) have no name in Android's or the SDKs' headers: the 60 dB step SetVolume
+// The numbers left bare in this file (#4452) have no name in Android's or the SDKs' headers: the 60 dB step SetVolume
 // fades rather than jumps, the dB to DirectSound's hundredths of a dB (m_fVol * 100.0f, Depth * 100 for EAX's room) and
 // Lost's 10 ms wait between restores. Named since: the EAX 4.0 SDK's property ids and room limits (eax.h), and the
 // properties' sizes as sizeof
@@ -153,7 +152,9 @@ void CAEAudioChannel::SetFrequencyScalingFactor(float fScalingFactor)
     }
     else
     {
-        SetFrequency(m_originalFrequency * fScalingFactor);
+        // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); a frequency past 65535
+        // (271013 seen) wraps
+        SetFrequency((UInt16)ClFtol(m_originalFrequency * fScalingFactor));
 
         if (m_bPaused)
         {

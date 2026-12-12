@@ -1,13 +1,13 @@
-// FAKEMATCH (gtasa-windows-matching#35): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include "AETwinLoopSoundManager.h"
 #include "AEAudioUtility.h"
 #include "AESoundManager.h"
 #include "../Core/Timer.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the sounds' random start percentages (0 to 99)
+// The numbers left bare in this file (#4452), Android's literals too: the sounds' random start percentages (0 to 99)
 
 
 void CAETwinLoopSoundEntity::Initialise(Int16 BankSlotID, Int16 FirstSoundID, Int16 SecondSoundID,
@@ -170,7 +170,10 @@ void CAETwinLoopSoundEntity::SwapSounds()
 
 Bool8 CAETwinLoopSoundEntity::DoSoundsSwitchThisFrame()
 {
-    if (CTimer::GetCurrentTimeInPauseMode() > m_SwapTime)
+    // A fix of PC's own (#4427, wrapA): PC tests `now > swap` on the pause-mode clock, which wraps to 0 after 2^32 ms
+    // of the game running (49.7 days); a swap time from before the wrap stayed above it and the loops stopped
+    // swapping. The signed difference is PC's answer for these swaps of seconds
+    if (CTimer::GetTimeDifference(CTimer::GetCurrentTimeInPauseMode(), m_SwapTime) > 0)
         return true;
     return false;
 }
@@ -231,7 +234,8 @@ void CAETwinLoopSoundEntity::UpdateParameters(CAESound *pSound, Int16 PlayPositi
 
     if (pSound == m_pFirstSoundPtr)
     {
-        if (CTimer::GetCurrentTimeInPauseMode() > m_SwapTime)
+        // PC: now > swap (#4427, wrapA)
+        if (CTimer::GetTimeDifference(CTimer::GetCurrentTimeInPauseMode(), m_SwapTime) > 0)
             SwapSounds();
     }
 }

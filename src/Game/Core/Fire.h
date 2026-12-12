@@ -92,6 +92,9 @@ struct RwV3d;
 // a creeping fire burns CREEPING_FIRE_BURN_TIME ms. Real names unknown: Android has the literals
 #define CRFIRE_GRIDSIZE_SHIFT 5  // real name unknown
 #define CREEPING_FIRE_BURN_TIME 20000  // real name unknown
+// what CFire::ProcessFire's chances (a car nearby catching, spreading, taking in a weak fire) and CCreepingFire::Update's
+// cell count instead of frames (#4956): PC's frame at its 25 fps
+#define FIRE_FRAME_MS 40
 
 class CFire
 {

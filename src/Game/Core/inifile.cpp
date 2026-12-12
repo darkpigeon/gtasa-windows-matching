@@ -8,7 +8,7 @@
 float CIniFile::PedNumberMultiplier = 1.0f;
 float CIniFile::CarNumberMultiplier = 1.0f;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: gta3.ini's 200-character lines, the
+// The numbers left bare in this file (#4452) are Android's literals too: gta3.ini's 200-character lines, the
 // multipliers' 0.5f to 3.0f range, and the cars' 12 (carctrl.cpp's initialiser writes it too). Named since: the peds'
 // default (population.h's POP_DEFAULT_MAX_PEDS)
 

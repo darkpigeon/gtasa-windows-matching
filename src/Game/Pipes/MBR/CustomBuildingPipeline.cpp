@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#35): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../../Game/Audio/AEUserRadioTrackManager.h"
 #include "CustomBuildingPipeline.h"
 #include "CustomCarEnvMapPipeline.h"
@@ -8,14 +8,14 @@
 #include "../../RwStuff/PipelinePlugin.h"
 #include "../../../RenderWare/plugin/matfx/effectPipes.h"
 
-// The DirectX 9.0b SDK's d3d9.h (sa_modern#3339's way to deps), as CustomBuildingDNPipeline.cpp reads it; the original's file has
+// Direct3D 9's d3d9.h (the Windows SDK's), as CustomBuildingDNPipeline.cpp reads it; the original's file has
 // none of its IIDs (no <initguid.h>)
-#include "../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 
 // RenderWare's D3D9 driver; not in the SDK's headers
 #include "../../../RenderWare/driver/d3d9/d3d9rendst.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the vertex declaration's 5 elements (four and
+// The numbers left bare in this file (#4452) are Android's literals too: the vertex declaration's 5 elements (four and
 // D3DDECL_END), the environment map's 4 x 4 matrix and its diagonal, the specular level's byte (255) and the texture
 // factor's full alpha (0xFF000000).
 
@@ -187,7 +187,7 @@ RwBool CustomBuildingPipeInstanceD3D9CB(void *object, RxD3D9ResEntryHeader *resE
             return FALSE;
 
         // the SDK's own instance code (nodeD3D9WorldSectorAllInOne.c) works out vbSize ahead of `managed` the same way,
-        // and the local keeps &vertexStream->offset in a register for the loop below (sa_modern#687, as DNInstance's sa_modern#800)
+        // and the local keeps &vertexStream->offset in a register for the loop below (#687, as DNInstance's #800)
         RwUInt32 vbSize = vertexStream->stride * resEntryHeader->totalNumVertex;
         vertexStream->managed = TRUE;
 
@@ -327,7 +327,7 @@ void CCustomBuildingPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *obj
     RwUInt32 lighting = FALSE;
 
     // The SDK's own render callbacks start with this copy (nodeD3D9AtomicAllInOne.c), and the original's frame shows it
-    // (sa_modern#687): passing object straight on gives C2 the same frame list and lifetimes (frame log) but leaves object's
+    // (#687): passing object straight on gives C2 the same frame list and lifetimes (frame log) but leaves object's
     // argument slot to itself, so the mesh loop's temporaries need a slot of their own (sub esp, 8 for push ecx)
     RpAtomic *atomic = (RpAtomic *)object;
     _rwD3D9EnableClippingIfNeeded(atomic, type);
@@ -364,7 +364,7 @@ void CCustomBuildingPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *obj
     {
         RpMaterial *material = instancedData->material;
         CustomEnvMapPipeMaterialData *pData = ENVMAPPIPEDATAPTR(material);
-        // Android's pass mask and bool (sa_modern#687, as CustomBuildingDNPipeline.cpp's sa_modern#800): the bool's test of bit 0 is cl's
+        // Android's pass mask and bool (#687, as CustomBuildingDNPipeline.cpp's #800): the bool's test of bit 0 is cl's
         // byte load and `and bl, 1`
         const uint32 matPassMask = CBMATFX_GET_PASS_CFG(material);
         const bool envMap = matPassMask & CBMATFX_ENVMAP_PASS_BIT;

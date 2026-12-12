@@ -47,3 +47,13 @@ long DInput8_GetMouseState(struct _DIMOUSESTATE2 *state);  // an HRESULT; state 
 void DIReleaseMouse();
 char *getDvdGamePath();
 extern "C" void gtaTranslateShiftKey(RsKeyCodes *ck, int down);
+
+// The pads, around PC's DirectInput devices: osw.cpp's (osw_linux.cpp's on the ports) and PadDevices.cpp's, which the
+// Windows exes and the ports share (#4427, pad1). nPadsEnumerated was diPadEnum's static (c92468); a hot-plug's
+// enumeration starts it again from 0
+extern RwInt32 nPadsEnumerated;  // real name unknown: named from its use in diPadEnum (was unk_c92468)
+void diPadInit();
+// a pad plugged in or unplugged (SDL's hot-plug): the pads found again, the saved joypad bindings put back
+void ReenumeratePads();
+// CPad's shake on the pads' motors, once a frame (CPad::UpdatePads)
+void ProcessPadShake();

@@ -36,8 +36,8 @@ typedef struct
 // Android's definitions in Android's order, with PC's own (named after the asm's labels) among them. The original's
 // .bss is the plain ones reversed, from streamCreateFlags (8e3fe0) to gCdImageNames (8e4098), then lastPosnRead
 // (8e4898). lastPosnRead's `= 0` stands for that: under /Yu, a zero-initialised global comes after the plain ones
-// (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *). Android's has no initialiser (K, gtasa-windows-matching#16).
-// The numbers left bare in this file (gtasa-windows-matching#32): an image name's 64 bytes, the semaphore's most count 5 and the streaming
+// (docs/symptoms/2026-11-20-1342-*). Android's has no initialiser (K, #3296).
+// The numbers left bare in this file (#4452): an image name's 64 bytes, the semaphore's most count 5 and the streaming
 // thread's 64 KB stack (0x10000)
 char gCdImageNames[MAX_CDIMAGES][64];
 int openStreamCount;
@@ -53,6 +53,13 @@ BOOL streamingInitialized;  // the reader thread runs the reads
 DWORD streamCreateFlags;  // CreateFileA's flags for the images, besides FILE_FLAG_RANDOM_ACCESS and read-only
 static int lastPosnRead = 0;
 
+// Fix from SilentPatch (MIT, by Silent): CdStreamSync and the stream thread under one lock. PC's CdStreamSync tests the
+// channel's size and then sets sync and waits on its semaphore, while the thread clears the size and then posts only if
+// sync is set: a read that ends between the test and the set is never posted, and the wait never ends (the black screen
+// entering or leaving an interior that setting the game to one CPU core used to hide; the Linux port's cdstream
+// waits on a condition under a mutex instead). Held, the test and the set and the thread's clear and test can't
+// interleave.
+static CRITICAL_SECTION cdStreamSyncLock;
 
 int32 GetGTA3ImgSize()
 {
@@ -66,6 +73,7 @@ void CdStreamShutdown()
         LocalFree(gChannelRequestQ.pMem);
         CloseHandle(cdSemaphore);
         CloseHandle(cdThread);
+        DeleteCriticalSection(&cdStreamSyncLock);
 
         {
             int32 i;
@@ -127,13 +135,18 @@ int CdStreamSync(int cid)
 
     if (streamingInitialized)
     {
+        // Fix from SilentPatch (MIT, by Silent): the size's test and sync's set under the thread's lock (above)
+        EnterCriticalSection(&cdStreamSyncLock);
         if (pReadInfo->size)
         {
             pReadInfo->sync = true;
+            LeaveCriticalSection(&cdStreamSyncLock);
             WaitForSingleObject(pReadInfo->semaphore, INFINITE);
+            EnterCriticalSection(&cdStreamSyncLock);
         }
 
         pReadInfo->loading = false;
+        LeaveCriticalSection(&cdStreamSyncLock);
         return pReadInfo->error;
     }
 
@@ -204,7 +217,7 @@ DWORD WINAPI CdStreamThread(LPVOID data)
         i = GetFirstInQueue(&gChannelRequestQ);
         pReadInfo = &gpReadInfo[i];
         // Android writes pReadInfo->loading. The original indexes gpReadInfo[i] a second time before the first call
-        // (sa_modern#675): the commute log shows the address as a common subexpression (tv198) that pReadInfo is copied from,
+        // (#675): the commute log shows the address as a common subexpression (tv198) that pReadInfo is copied from,
         // which is what computes the offset in a scratch register before loading gpReadInfo. The second indexing here
         // or in the error test below gives the same code (CdStreamRead also indexes gpReadInfo[cid] directly)
         gpReadInfo[i].loading = true;
@@ -237,10 +250,13 @@ DWORD WINAPI CdStreamThread(LPVOID data)
 
         RemoveFirstInQueue(&gChannelRequestQ);
 
+        // Fix from SilentPatch (MIT, by Silent): the size's clear and sync's test under CdStreamSync's lock (above)
+        EnterCriticalSection(&cdStreamSyncLock);
         pReadInfo->size = 0;
         if (pReadInfo->sync)
             ReleaseSemaphore(pReadInfo->semaphore, 1, NULL);
         pReadInfo->loading = false;
+        LeaveCriticalSection(&cdStreamSyncLock);
     }
 }
 
@@ -341,6 +357,7 @@ bool CdStreamClose(int32 image)
 void CdStreamInitThread()
 {
     SetLastError(0);
+    InitializeCriticalSection(&cdStreamSyncLock);  // CdStreamSync's and the thread's (above)
 
     {
         int i;
@@ -361,7 +378,11 @@ void CdStreamInitThread()
     gChannelRequestQ.last = 0;
     gChannelRequestQ.size = gNumChannels + 1;
 
-    cdSemaphore = CreateSemaphoreA(NULL, 0, 5, "CdStream");
+    // Fix from SilentPatch (MIT, by Silent): the stream semaphore has no name. PC named it "CdStream", as GTA III and
+    // Vice City name theirs, and a named semaphore is one object for every process that creates it: with two of the
+    // games running, each one's stream thread took the other's posts, and a read that lost its post never started,
+    // so the game froze on a load
+    cdSemaphore = CreateSemaphoreA(NULL, 0, 5, NULL);
     if (cdSemaphore == NULL)
     {
         printf("%s: failed to create stream semaphore\n", "cdvd_stream");

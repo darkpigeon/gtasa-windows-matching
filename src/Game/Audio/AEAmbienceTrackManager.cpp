@@ -30,9 +30,15 @@ CAEAmbienceTrackManager AEAmbienceTrackManager;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's AEAmbienceTrackManager.cpp has 34 of their 34 values as literals too,
-// and no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// and no name is known for them, so they stay numbers (#4452).
 
-#define AE_AMBIENCE_STEP(step) (step)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). UpdateAmbienceTrackAndVolume runs
+// once a frame and moves the ambience's volume by fixed steps: a zone's track (a club, the casino, Ammu-Nation, the
+// riots, a sand storm) fades out 0.4 dB a frame before the next one starts and fades in 1 dB a frame, and the water's
+// sound follows the camera by 1 dB and its pitch by 0.25 a frame. So a club's music faded out in 3.4 s at 25 fps, 0.6 s
+// at 140 and 0.3 s at 300. Here each step is a time step's, half PC's a frame, so at 25 fps (2.0 of time step) nothing
+// changes
+#define AE_AMBIENCE_STEP(step) ((step)*0.5f * CTimer::GetTimeStep())
 
 void CAEAmbienceTrackManager::Service(int TrackPlayTime)
 {
@@ -98,7 +104,12 @@ void CAEAmbienceTrackManager::Service(int TrackPlayTime)
         m_nAmbienceStatus = AMBIENCE_WAITING_TO_STOP;
         break;
     case AMBIENCE_WAITING_TO_STOP:
-        if (TrackPlayTime == STREAM_STATUS_STOPPED)
+        // A fix of PC's own bug (#4427): a track the stream thread couldn't open (a pack missing, or one it failed to
+        // open) leaves the stream with no track at all, STREAM_STATUS_NO_TRACK until another track opens, and never
+        // STREAM_STATUS_STOPPED. PC waited for STOPPED only, so CAudioEngine::StopAmbienceTrack's blocking wait (from
+        // PreloadCutsceneTrack, PreloadBeatTrack and Reset) spun for good, and the game froze. With no track there's
+        // nothing to stop: the ambience is stopped, as the radio's RADIO_WAITING_TO_STOP already takes it
+        if (TrackPlayTime == STREAM_STATUS_STOPPED || TrackPlayTime == STREAM_STATUS_NO_TRACK)
             m_nAmbienceStatus = AMBIENCE_STOPPED;
         else if (TrackPlayTime == STREAM_STATUS_PAUSED || TrackPlayTime == STREAM_STATUS_READY)
             AEAudioHardware.StopTrack();
@@ -217,7 +228,7 @@ void CAEAmbienceTrackManager::UpdateAmbienceTrackAndVolume()
             NewAmbienceTrackID = AUDIO_TRACK_AMBIENCE_SANDSTORM;
             fMaxAudioZoneVolume = fMaxAudioZoneVolume + (20.0f * CMaths::Log10(CWeather::Sandstorm));
         }
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
         // libGTASA's location list has bFadeOut =0 then =1 (Android's text in an r15c compile
         // gives that, with the store ahead of the area test; ours gives const 0); Android's order is 1448 bytes off
         // with cl

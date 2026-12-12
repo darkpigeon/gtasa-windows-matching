@@ -42,7 +42,7 @@ class CColPoint
 public:
     // public, where libGTASA's DWARF has it private (with no friend records): CCarCtrl::GenerateOneRandomCar and
     // CPed::ProcessEntityCollision read it directly. Android's ColPoint.h makes both friends, but `friend class
-    // CCarCtrl;` is a name more in every unit including this (+1 on Stats.cpp's keys, which have no room; sa_modern#2512's
+    // CCarCtrl;` is a name more in every unit including this (+1 on Stats.cpp's keys, which have no room; #2512's
     // CShopping::LoadStats failed at one too)
     CVector m_vecPosition;
 private:
@@ -56,7 +56,7 @@ public:
     // no declared constructor, as in libGTASA's DWARF (ColPoint.h:63) and Android: the implicit one (CVector's
     // members make it non-trivial) is carctrl.cpp's copy at 4217b0, which CBike::ProcessEntityCollision's static array
     // builds through the vector constructor iterator. cl 13 makes it right after its first user in each unit, and
-    // that user waits a pass, as the original's emission order shows (sa_modern#3750)
+    // that user waits a pass, as the original's emission order shows (#3750)
     void SetPosition(float x, float y, float z) { m_vecPosition = CVector(x, y, z); }
     void SetPosition(const CVector &vec) { m_vecPosition = vec; }
     CVector &GetPosition() { return m_vecPosition; }
@@ -70,7 +70,7 @@ public:
     void SetPieceTypeA(uint8 nPieceType) { m_dataA.m_nPieceType = nPieceType; }
     uint8 GetPieceTypeA() { return m_dataA.m_nPieceType; }
     // libGTASA's DWARF declares these two (ColPoint.h:89, 90), as Android's ColPoint.h does, and no unit of libGTASA
-    // defines them; they pay for the count-fragile units' header moves (sa_modern#3499)
+    // defines them; they pay for the count-fragile units' header moves (#3499)
     void SetLightingA(uint8);
     uint8 GetLightingA();
     void SetDataB(const ColData &data) { m_dataB = data; }

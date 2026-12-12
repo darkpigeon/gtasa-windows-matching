@@ -1,5 +1,5 @@
-// FAKEMATCH (gtasa-windows-matching#38): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Audio/AEUserRadioTrackManager.h"
 // Matching shapes: two-case switches compare in reverse source order (cases written in the reverse of the original's
 // compare order); two adjacent member stores come out in reverse source order (the FinishAnim callbacks); a value
@@ -44,7 +44,7 @@
 #include "TaskCarUtils.h"
 #include "../ModelInfo/ModelInfo.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the 4.0f and 8.0f blend deltas (tuning, as in
+// The numbers left bare in this file (#4452) are Android's literals too: the 4.0f and 8.0f blend deltas (tuning, as in
 // every task), the pad jolt's speed scale (100 * 2000 over the car's mass), the walk-round routes' side steps (2 or 3
 // a try), the near-zero 1.0e-8f move test, and the tuning floats of each task
 const float CTaskComplexHitPedWithCar::ms_iDownTime = 1000.0f;
@@ -454,7 +454,7 @@ CTask *CTaskComplexHitPedWithCar::CreateNextSubTask(CPed *pPed)
     // the shared return). Mobile compiles those cases to nothing, so its rows can't show them; the 20 lines it has
     // between the hurt case's brace (580) and the switch's (601) are what five three-line cases with a line between
     // each take
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3675).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3675).
     // only that line count backs the five finishing cases being written out one statement each.
     // PC's code has one CreateSubTask(TASK_FINISHED) call (657b1a) that they all reach; stacked, it's 58 bytes off
     CTask *pNextSubTask = NULL;
@@ -641,7 +641,7 @@ bool CTaskSimpleKillPedWithCar::ProcessPed(CPed *pPed)
     vDiff.FromSubtract(vPedPos, vVehPos);
 
     const CMatrix &mat = *m_pVehicle->m_pMat;
-    // the right vector through m_pMat, not mat: the original has no copy of CMatrix's const GetRight (sa_modern#3901)
+    // the right vector through m_pMat, not mat: the original has no copy of CMatrix's const GetRight (#3901)
     const float fDistLat = DotProduct(vDiff, m_pVehicle->m_pMat->GetRight());
     const float fDistLong = DotProduct(vDiff, mat.GetForward());
     const float fDistVert = DotProduct(vDiff, mat.GetUp());
@@ -1276,7 +1276,7 @@ void CTaskComplexWalkRoundBuildingAttempt::ComputeMoveDir(const CPed &ped, CVect
     if (vMoveDir.MagnitudeSqr() < 1.0e-8f)
     {
         // through m_pMat: the original has no copy of CMatrix's const GetRight, which ped's GetMatrix() would call
-        // (sa_modern#3901)
+        // (#3901)
         vMoveDir = ped.m_pMat->GetRight();
     }
     else
@@ -1561,7 +1561,7 @@ CTask *CTaskComplexWalkRoundObject::CreateNextSubTask(CPed *pPed)
     switch (m_pSubTask->GetTaskType())
     {
     case CTaskTypes::TASK_COMPLEX_GO_TO_POINT_AND_STAND_STILL:
-        // RV (gtasa-windows-matching#16): libGTASA inlines CreateRouteTask in this case (2292, Android's `return CreateRouteTask(pPed);`),
+        // RV (#3296): libGTASA inlines CreateRouteTask in this case (2292, Android's `return CreateRouteTask(pPed);`),
         // but PC goes through CreateSubTask: CreateRouteTask gives other bytes (657220 differs) (inl, 2026-11-21)
         pNextSubTask = CreateSubTask(CTaskTypes::TASK_COMPLEX_FOLLOW_POINT_ROUTE, pPed);
         break;
@@ -1632,7 +1632,7 @@ CTask *CTaskComplexWalkRoundObject::CreateFirstSubTask(CPed *pPed)
             mindist = WALK_ROUND_MIN_DIST_RUN;
         else
             mindist = WALK_ROUND_MIN_DIST_SPRINT;
-        // RV (gtasa-windows-matching#16): libGTASA inlines CreateRouteTask in this return (2348, Android's `return CreateRouteTask(pPed);`),
+        // RV (#3296): libGTASA inlines CreateRouteTask in this return (2348, Android's `return CreateRouteTask(pPed);`),
         // but PC goes through CreateSubTask: CreateRouteTask gives other bytes (657380 differs) (inl, 2026-11-21)
         if (l > mindist && distToClosestSide > mindist && dot > min_dot)
             return CreateSubTask(CTaskTypes::TASK_COMPLEX_FOLLOW_POINT_ROUTE, pPed);
@@ -1872,7 +1872,7 @@ CTask *CTaskComplexDiveFromAttachedEntityAndGetUp::CreateFirstSubTask(CPed *pPed
                 float ds[WALK_ROUND_NUM_BOX_SIDES];
                 CPedGeometryAnalyser::ComputeEntityBoundingBoxPlanes(pPed->GetPosition().z, *pPed->m_pAttachToEntity,
                                                                      normals, ds);
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
                 // DWARF locals fDistLeft and fDistRight at lines 2686 and 2687 (`const float
                 // fDistLeft = ABS(...);`, the if's row 2688:11); declared there they are 151 bytes off at +1a
                 if (CMaths::Abs(DotProduct(normals[ENTITY_SIDE_LEFT], pPed->GetPosition()) + ds[ENTITY_SIDE_LEFT]) <

@@ -18,13 +18,13 @@
 std::vector<const CTask *> CPedAttractor::ms_tasks;
 
 // The definitions are in libGTASA's DWARF order (its decl_lines), all but ComputeEffectForwardDir (see there). cl 13
-// then gives the original's layout of the unit's copies (cp3, sa_modern#3750): ComputeAttractPos and ComputeAttractHeading call
+// then gives the original's layout of the unit's copies (cp3, #3750): ComputeAttractPos and ComputeAttractHeading call
 // ComputeDeltaPos and ComputeDeltaHeading, defined below them, so they wait for the second pass and come out after the
 // std::vector copies (5e97d0-5ea0b0), as the original's 5ea110 and 5ea1c0 do.
 // None is spelt `inline`: libGTASA exports each as a strong symbol (T) and Android defines them plainly, and cl 13's
-// /O2 (/Ob2) expands them where the original does either way, with the same copies at the same places (sa_modern#3750).
+// /O2 (/Ob2) expands them where the original does either way, with the same copies at the same places (#3750).
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the stand stills' 8.0f blend delta and their
+// The numbers left bare in this file (#4452) are Android's literals too: the stand stills' 8.0f blend delta and their
 // 2000 ms a slot stagger, and the shelter's five places round it (GetDisplacement). Named since: the walks to the
 // attractor (Ped.h's PEDMOVE_WALK)
 
@@ -66,7 +66,9 @@ CPedAttractor::CPedAttractor(C2dEffect *pEffect, CEntity *pEntity, const int iMo
         CPedAttractorManager::ComputeEffectQueueDir(pEffect, m, m_vQueueDir);
         CPedAttractorManager::ComputeEffectUseDir(pEffect, m, m_vUseDir);
 
-        sprintf(m_scriptName, m_pEffect->attr.q.m_scriptName);
+        // PC used the effect's script name (a model's 2dfx data) as sprintf's format: a '%' in a modded name read
+        // arguments that aren't there. A name without one is copied the same
+        strcpy(m_scriptName, m_pEffect->attr.q.m_scriptName);
     }
 }
 
@@ -410,7 +412,7 @@ bool CPedAttractor::BroadcastDeparture(CPed *pLeavingPed)
     return true;
 }
 
-// ME (gtasa-windows-matching#16): libGTASA's DWARF has it2 in a for-init block, as Android's `for (unsigned int it2 = 0; ...)`, but that
+// ME (#3296): libGTASA's DWARF has it2 in a for-init block, as Android's `for (unsigned int it2 = 0; ...)`, but that
 // loop indexes mobile's own array class; PC walks a std::vector with iterators and erase, and with it2 in a for-init
 // block this function is 151 bytes off (scp)
 bool CPedAttractor::DeRegisterPed(CPed *pPed)

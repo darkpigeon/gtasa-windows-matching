@@ -17,7 +17,7 @@
 float CMonsterTruck::DUMPER_COL_ANGLEMULT = 0.0002f;
 float fWheelExtensionRate = 0.1f;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the tyres' disks at 0.6f of the wheel's
+// The numbers left bare in this file (#4452) are Android's literals too: the tyres' disks at 0.6f of the wheel's
 // radius, the ride height's 4.0f (Automobile.cpp's form), the 0.35f ground normal a wheel springs off, and the wheel's
 // push on a vehicle under it, a quarter of it sideways; the GTA_FIXES block's 40 is a 25 fps frame in ms. Named since:
 // the transmissions' wheels (DamageMgr.h's eWheels, as Automobile.cpp has them)
@@ -225,6 +225,9 @@ void CMonsterTruck::PreRender()
     }
 }
 
+// the wheels' push on a vehicle under them a time step (#4956): MONSTER_TRUCK_WHEEL_FORCE_MULT a frame at PC's 25 fps,
+// a frame being 2.0 of time step
+#define MONSTER_TRUCK_WHEEL_FORCE_PER_TIME_STEP 0.5f
 
 void CMonsterTruck::ProcessSuspension()
 {
@@ -292,7 +295,16 @@ void CMonsterTruck::ProcessSuspension()
             static float MONSTER_TRUCK_WHEEL_FORCE_MULT = -0.05f;
             static float MONSTER_TRUCK_WHEEL_DAMAGE_MULT = 0.05f;
 
-            if (m_aWheelRatios[i] < 0.5f)
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A monster truck's
+            // wheel on a vehicle pushes it down and, pressed past half its travel, damages it, both once a frame with
+            // no time step, so the higher the frame rate, the harder it's pushed and the more it's hurt: a Monster
+            // dropped onto an Admiral left it as it was up to 140 fps, threw it onto its roof to burn at 300 fps, and
+            // uncapped took it from 978 health to 4 in 1.5 s. Here the damage, which only counts past VehicleDamage's
+            // threshold, keeps PC's size but is dealt once a 25 fps frame (a frame that starts a new 40 ms, as #5000's
+            // area weapons fire), and the push is per time step (MONSTER_TRUCK_WHEEL_FORCE_PER_TIME_STEP of it a time
+            // step), so at 25 fps nothing changes
+            if (m_aWheelRatios[i] < 0.5f &&
+                CTimer::IsNewStep(40))
             {
                 float fDamage = (1.0f - m_aWheelRatios[i]) * m_fMass * MONSTER_TRUCK_WHEEL_DAMAGE_MULT;
                 ((CVehicle *)m_aGroundPhysicalPtrs[i])
@@ -306,6 +318,7 @@ void CMonsterTruck::ProcessSuspension()
                 CVector vecForce = m_aWheelColPoints[i].GetNormal();
                 vecForce.x *= 0.25f;
                 vecForce.y *= 0.25f;
+                vecForce *= CTimer::GetTimeStep() * MONSTER_TRUCK_WHEEL_FORCE_PER_TIME_STEP;
 
                 m_aGroundPhysicalPtrs[i]->ApplyForce(
                     vecForce * MONSTER_TRUCK_WHEEL_FORCE_MULT * (1.0f - m_aWheelRatios[i]) *

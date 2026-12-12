@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#35): TaskAnims.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): TaskAnims.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../../Game/Task/TaskAnims.h"
 #include "CustomBuildingDNPipeline.h"
 #include "CustomCarEnvMapPipeline.h"
@@ -11,14 +11,15 @@
 #include "../../../RenderWare/plugin/matfx/effectPipes.h"
 #include <math.h>
 #include <string.h>
-// The DirectX 9.0b SDK's headers (sa_modern#3339's way to deps). The original's file has every GUID d3dx9.h defines, as
+#include <stdint.h>
+// The DirectX headers (the Windows SDK's, D3DX's from its NuGet package). The original's file has every GUID d3dx9.h defines, as
 // <initguid.h> makes them (selectany), after its MAX_HORIZ_MOUSE_ACCEL (86bb3c): 86bb40-86be90, ID3DXAnimationController
 // first and IID_ID3DXMatrixStack last, cl's reverse definition order. d3d9.h's own IIDs aren't there, so d3d9.h comes
 // in ahead of <initguid.h>
-#include "../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include <initguid.h>
-#include "../../../deps/dx90bsdk/sdk/Include/d3dx9.h"
-// the original's file works out Camera.h's constants at startup (8507c0, sa_modern#383). Camera.h comes in after d3dx9.h: cl 13
+#include <d3dx9.h>
+// the original's file works out Camera.h's constants at startup (8507c0, #383). Camera.h comes in after d3dx9.h: cl 13
 // writes a unit's data in reverse definition order, so MAX_HORIZ_MOUSE_ACCEL (86bb3c) is ahead of the GUIDs only when
 // it's defined after them (LINK 7 lays the object's .rdata out in that order)
 #include "../../Core/Camera.h"
@@ -27,7 +28,7 @@
 // render state cache, and AmbientSaturated (d3d9device.h, which d3d9rendst.h reads)
 #include "../../../RenderWare/driver/d3d9/d3d9rendst.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the vertex declaration's 5 elements (four and
+// The numbers left bare in this file (#4452) are Android's literals too: the vertex declaration's 5 elements (four and
 // D3DDECL_END), the environment map's 4 x 4 matrix and its diagonal, the specular level's byte (255) and the texture
 // factor's full alpha (0xFF000000). The day and night prelit colours are
 // worked out again once the balance has moved 0.01f, for an atomic's turn of the sixteen (the address's low bits) or
@@ -38,11 +39,11 @@
     ((CDNGeomExtension *)((uint8 *)(_geometry) + CCustomBuildingDNPipeline::ms_extraVertColourPluginOffset))
 // the geometry's night colour table. libGTASA's rows put all of GetExtraVertColourPtr's and
 // pluginExtraVertColourStreamWriteCB's read of it (the slot's address and the load) at one column, after an 8-character
-// cast: a macro (sa_modern#2777), as are pluginExtraVertColourDestructorCB's load (its row's whole read at the macro's column) and
+// cast: a macro (#2777), as are pluginExtraVertColourDestructorCB's load (its row's whole read at the macro's column) and
 // its NULL store (the address at the lvalue's first column, the store at the `=`). real name unknown: named from what it
 // reads
 #define DNGEOMNIGHTCOLTABLE(_geometry) (DNGEOMEXTENSION(_geometry)->m_pNightColTable)
-// the geometry's day colour table: pluginExtraVertColourDestructorCB's load and NULL store, as the night table's (sa_modern#2777).
+// the geometry's day colour table: pluginExtraVertColourDestructorCB's load and NULL store, as the night table's (#2777).
 // real name unknown: named from what it reads (was DNGEOMEXTENSION(pGeom)->m_pDayColTable)
 #define DNGEOMDAYCOLTABLE(_geometry) (DNGEOMEXTENSION(_geometry)->m_pDayColTable)
 
@@ -185,7 +186,7 @@ RwBool DNInstance(void *object, RxD3D9ResEntryHeader *resEntryHeader, RwBool rei
             return FALSE;
 
         // the SDK's own instance code (nodeD3D9WorldSectorAllInOne.c) works out vbSize ahead of `managed` the same way,
-        // and the local keeps &vertexStream->offset in a register for the loop below (sa_modern#800)
+        // and the local keeps &vertexStream->offset in a register for the loop below (#800)
         RwUInt32 vbSize = vertexStream->stride * resEntryHeader->totalNumVertex;
         vertexStream->managed = TRUE;
 
@@ -350,7 +351,7 @@ void CCustomBuildingDNPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *o
     RwUInt32 lighting = FALSE;
 
     // The SDK's own render callbacks start with this copy (nodeD3D9AtomicAllInOne.c), and the original's frame shows it:
-    // it frees object's argument slot, which the original reuses (sa_modern#800, as CustomBuildingPipeline.cpp's sa_modern#687)
+    // it frees object's argument slot, which the original reuses (#800, as CustomBuildingPipeline.cpp's #687)
     RpAtomic *atomic = (RpAtomic *)object;
     _rwD3D9EnableClippingIfNeeded(atomic, type);
 
@@ -386,7 +387,7 @@ void CCustomBuildingDNPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *o
     {
         RpMaterial *material = instancedData->material;
         CustomEnvMapPipeMaterialData *pEnvMatData = ENVMAPPIPEDATAPTR(material);
-        // Android's pass mask and bool (sa_modern#800): the bool's test of bit 0 is cl's byte load and `and bl, 1`
+        // Android's pass mask and bool (#800): the bool's test of bit 0 is cl's byte load and `and bl, 1`
         const uint32 matPassMask = CBMATFX_GET_PASS_CFG(material);
         const bool envMap = matPassMask & CBMATFX_ENVMAP_PASS_BIT;
 
@@ -539,7 +540,7 @@ void *CCustomBuildingDNPipeline::pluginExtraVertColourConstructorCB(void *object
 
     if (ms_extraVertColourPluginOffset > 0)
     {
-        // memset, where Android stores NULL three times (sa_modern#800): its expansion makes its own zero ahead of the address
+        // memset, where Android stores NULL three times (#800): its expansion makes its own zero ahead of the address
         // (`xor edx, edx` before `add ecx, eax` in the scheduler's input), which none of the store forms do. Android's
         // three stores share the comparison's zero (`cmp ecx, edx`), and a loop of three, unrolled, has a zero of its
         // own but makes the address first
@@ -816,14 +817,16 @@ void nvc(RpAtomic *pAtomic, RwBool bForce)
     if (pAtomic == NULL || CCustomBuildingDNPipeline::ObjPipeline != pAtomic->pipeline)
         return;
 
-    // a named single-use float is a paren node (sa_modern#615 in the scheduler's log), which puts the fsub a cycle later and
-    // bForce's load ahead of it, as the original has them (sa_modern#800)
+    // a named single-use float is a paren node (#615 in the scheduler's log), which puts the fsub a cycle later and
+    // bForce's load ahead of it, as the original has them (#800)
     float fCurrent = DNGEOMEXTENSION(RpAtomicGetGeometry(pAtomic))->m_fCurrentDNValue;
     float fDifference = fabs(fCurrent - CCustomBuildingDNPipeline::m_fDNBalanceParam);
 
     if (fDifference > 0.01f || bForce)
     {
-        if ((((uint32)pAtomic / sizeof(RpAtomic)) & 0xF) == CCustomBuildingDNPipeline::m_bCameraChange ||
+        // the ports' (#4835): the address through a pointer-sized integer, its low 32 bits as PC's, as the Linux
+        // port's form has it (port/linux/renderer/pipes)
+        if ((((uint32)(uintptr_t)pAtomic / sizeof(RpAtomic)) & 0xF) == CCustomBuildingDNPipeline::m_bCameraChange ||
             CCustomBuildingDNPipeline::m_AtmDNWorkingIndex || bForce || fDifference > 0.3f)
             UpdateAtomicPrelitColours(pAtomic, CCustomBuildingDNPipeline::m_fDNBalanceParam);
     }

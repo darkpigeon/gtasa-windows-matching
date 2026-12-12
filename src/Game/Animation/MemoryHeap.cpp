@@ -4,10 +4,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-// the original's file works out Camera.h's constants at startup (855630, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (855630, #383)
 #include "../Core/Camera.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the heap dump's 16-byte number buffer and its 8-character columns
+// The numbers left bare in this file (#4452): the heap dump's 16-byte number buffer and its 8-character columns
 
 extern "C" uint32 memMoved;
 
@@ -422,7 +422,7 @@ void CMemoryHeap::ParseHeap() const
     while (pBlock < m_pHeapEnd)
     {
         // Android's is blockSize >> 4. The original counts the header too and takes it back after the if/else: it
-        // runs both the `inc` and the `dec`, which cl never adds or keeps apart by itself (sa_modern#2097's rule)
+        // runs both the `inc` and the `dec`, which cl never adds or keeps apart by itself (#2097's rule)
         size = (int32)((pBlock->blockSize >> HEAP_BLOCK_ALIGNMENT_SHIFT) + 1);
         c = pBlock->refId;
         if (c == 0)

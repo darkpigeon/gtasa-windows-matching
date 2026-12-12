@@ -1,5 +1,5 @@
-// FAKEMATCH (gtasa-windows-matching#38): TaskCollisionResponse.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): TaskCollisionResponse.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Task/TaskCollisionResponse.h"
 #include "lights.h"
 
@@ -11,7 +11,7 @@
 #include "../Renderer/Coronas.h"
 #include "../Renderer/PostEffects.h"
 #include "../Renderer/weather.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (8557a0-855840, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (8557a0-855840, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
@@ -145,7 +145,7 @@ void WorldReplaceScorchedLightsWithNormal(RpWorld *world)
     RpLightSetFlags(pDirect, rpLIGHTLIGHTATOMICS);
 }
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the flashing colours' 256 ms bit of the clock,
+// The numbers left bare in this file (#4452), Android's literals too: the flashing colours' 256 ms bit of the clock,
 // their and the bright markers' light levels (0.75f, 0.9f, 0.65f, 0.6f), and the road group colours' channels over 255
 float LightStrengths[NUM_EXTRA_DIRECTIONALS];
 

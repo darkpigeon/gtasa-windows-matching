@@ -127,7 +127,7 @@ class CAERadioTrackManager
     static Int8 m_nStatsStartedBadlands;
     static Int8 m_nStatsStartedCat2;
     static Int8 m_nStatsStartedCrash1;
-    // each [14] is NUM_RADIO_STATIONS (RadioStations.h, which this header doesn't include) (gtasa-windows-matching#32)
+    // each [14] is NUM_RADIO_STATIONS (RadioStations.h, which this header doesn't include) (#4452)
     static Int8 m_nMusicTrackIndexHistory[14][RADIO_MUSIC_TRACK_HISTORY_SIZE];
     Int8 m_nTracksSinceLastAdvertOrDJList[14];
     Int8 m_nLastVehicleExitGameClockDays;

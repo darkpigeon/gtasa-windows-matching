@@ -13,7 +13,7 @@
 #include "../win/osw.h"
 #include <string.h>
 #include "../Core/ModelIds.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c020-84c0c0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c020-84c0c0, #383)
 #include "../Vehicles/handlingMgr.h"
 
 static bool bEverythingRemoved;
@@ -63,7 +63,7 @@ void CCutsceneMgr::LoadAnimationUncompressed(const char *pAnimName)
 
 void CCutsceneMgr::LoadCutsceneData(const char *pName)
 {
-    static int32 cutsceneImageId;  // unused: its DIE comes before pName's, a removed function-local static (sa_modern#3549)
+    static int32 cutsceneImageId;  // unused: its DIE comes before pName's, a removed function-local static (#3549)
 
     BuildCutscenePlayer();
 
@@ -113,7 +113,7 @@ void CCutsceneMgr::RemoveEverythingBecauseCutsceneDoesntFitInMemory()
     CStreaming::SetModelTxdIsDeletable(MODEL_MISSILE);
 
     CPed *pPlayer = FindPlayerPed();
-    // -1000.0f: an instant blend out (AnimBlendAssociation.h's ANIM_INSTANT_BLEND_DELTA, not included here) (gtasa-windows-matching#32)
+    // -1000.0f: an instant blend out (AnimBlendAssociation.h's ANIM_INSTANT_BLEND_DELTA, not included here) (#4452)
     pPlayer->RemoveWeaponAnims(0, -1000.0f);
     gNumPlayerWeapons = 0;
     for (int32 i = 0; i < NUM_WEAPON_SLOTS; i++)

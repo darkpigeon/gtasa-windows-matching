@@ -52,7 +52,7 @@
 // the plain ones the other way round from the original's .bss (c1c960-c1c974): the precompiled header lays out the
 // last defined first. bHeliControlsCheat (c1c970) follows NumberOfSearchLights (c1c96c), which Heli.h's inline
 // GetNumberOfHeliSearchLights touches first, with its zero initialiser. Android defines it with none: class K, a zero
-// initialiser the original's .bss layout requires (maintainer, 2026-11-20 on gtasa-windows-matching#16)
+// initialiser the original's .bss layout requires (maintainer, 2026-11-20 on #3296)
 bool CHeli::bHeliControlsCheat = false;
 UInt32 CHeli::NumberOfSearchLights;
 CHeli *CHeli::pHelis[NUM_RANDOM_HELIS];
@@ -65,7 +65,7 @@ bool CHeli::bPoliceHelisAllowed = true;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Heli.cpp has 69 of their 69 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: the police chatter's 4.5 s plus a random 4 s, the speech cases, the firing
 // rate and target distances, random jitters (& 255 - 128), the 3 s at a smaller removal range and the rotor blur's 82
 // vertex alphas
@@ -154,7 +154,7 @@ CHeli::~CHeli()
 // The original's case 0 to 2 and no default are from its jump table. TWEAK_HELI_FIRE_PAUSE is Android's static: the
 // original compares with a writable 0.15f in .data (8d33a4).
 // bWanted holds the wanted-level test ahead of the police-helicopter speech: with the test written in place, the
-// search light's m_SearchLightY sums its two products the other way round. It replaces FAKEMATCH sa_modern#2518's five
+// search light's m_SearchLightY sums its two products the other way round. It replaces FAKEMATCH #2518's five
 // incremented unused locals (pad2, 2026-11-24). The search light's two sums are written as libGTASA's columns have
 // them (277/278: `=` 19, `*` 42, `+` 51, `*` 74, `-` 82, which is `m_OldSearchLightX[1] * Interp +
 // m_OldSearchLightX[2] * (1.0f - Interp)`); cl gives the same bytes for either operand order. The DWARF's locals are
@@ -318,10 +318,14 @@ void CHeli::ProcessControl()
                 {
                     CVector ShotOrigin = GetMatrix() * CVector(0.0f, 3.5f, -1.0f);
 
-                    if (CTimer::GetTimeInMilliseconds() >
-                            m_LastTimeSearchLightWasTooFarAwayToShoot + WaitBeforeOpeningFire &&
-                        CTimer::GetPreviousTimeInMilliseconds() <=
-                            m_LastTimeSearchLightWasTooFarAwayToShoot + WaitBeforeOpeningFire)
+                    // A fix of PC's own (#4427, wrapA). PC compares the clock with the light's last miss plus the
+                    // wait, and the gun's next shot, as plain numbers, which go wrong when the clock wraps at 2^32 ms
+                    // (49.7 days, which a save carries on): a heli whose next shot was due then stopped firing until
+                    // the light lost the player, and one whose wait passed 2^32 opened fire at once. The times are
+                    // now the clock's signed differences from them; 0, a new heli's, keeps PC's own tests
+                    const UInt32 OpenFireTime = m_LastTimeSearchLightWasTooFarAwayToShoot + WaitBeforeOpeningFire;
+                    if (CTimer::HasPassed(OpenFireTime) &&
+                        CTimer::GetTimeDifference(CTimer::GetPreviousTimeInMilliseconds(), OpenFireTime) <= 0)
                     {
                         if (!CWorld::GetIsLineOfSightClear(ShotOrigin, TargetPos, true, false, false, false, false,
                                                            false, false))
@@ -331,10 +335,12 @@ void CHeli::ProcessControl()
                         }
                     }
 
-                    if (CTimer::GetTimeInMilliseconds() >
-                        m_LastTimeSearchLightWasTooFarAwayToShoot + WaitBeforeOpeningFire)
+                    if (m_LastTimeSearchLightWasTooFarAwayToShoot == 0
+                            ? CTimer::GetTimeInMilliseconds() > (UInt32)WaitBeforeOpeningFire
+                            : CTimer::HasPassed(OpenFireTime))
                     {
-                        if (CTimer::GetTimeInMilliseconds() > m_LastTimeGunFired)
+                        if (m_LastTimeGunFired == 0 ? CTimer::GetTimeInMilliseconds() > 0
+                                                    : CTimer::HasPassed(m_LastTimeGunFired))
                         {
                             CVector TargetCoors, ToExtendAWeeBit, Temp;
 
@@ -515,6 +521,11 @@ void CHeli::ProcessControlInputs(uint8 CtrlNum)
     }
 }
 
+// a heli's rotor spin-up a time step (#4956): HELI_ROTOR_SPIN_UP (0.001) a frame at PC's 25 fps, a frame being 2.0 of
+// time step
+#define HELI_ROTOR_SPIN_UP_PER_TIME_STEP 0.0005f
+// an RC heli's (the RC Raider's and the RC Goblin's): HELI_RC_ROTOR_SPIN_UP (0.003) a 25 fps frame
+#define HELI_RC_ROTOR_SPIN_UP_PER_TIME_STEP 0.0015f
 
 // The throttle test is against the double 0.0 (`fcomp qword`), as the original's is
 void CHeli::ProcessFlyingCarStuff()
@@ -526,9 +537,18 @@ void CHeli::ProcessFlyingCarStuff()
         if (m_aWheelAngularVelocity[1] < HELI_ROTOR_MAX_SPEED && !m_nPhysicalFlags.bIsInWater)
         {
             if (GetModelIndex() == MODEL_RCRAIDER || GetModelIndex() == MODEL_RCGOBLIN)
-                m_aWheelAngularVelocity[1] += HELI_RC_ROTOR_SPIN_UP;
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES), the full-size helis' fix below for the RC
+                // helis: PC spins their rotor up by HELI_RC_ROTOR_SPIN_UP a frame, so one could fly 50 frames after it
+                // was handed over: 2 s at 25 fps, 0.36 s at 140 and at once uncapped. Here it's per time step, PC's
+                // 0.003 a 25 fps frame of 2.0 of time step, so at 25 fps nothing changes
+                m_aWheelAngularVelocity[1] += HELI_RC_ROTOR_SPIN_UP_PER_TIME_STEP * CTimer::GetTimeStep();
             else
-                m_aWheelAngularVelocity[1] += HELI_ROTOR_SPIN_UP;
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC spins the
+                // rotor up by HELI_ROTOR_SPIN_UP a frame (and down, below, by HELI_ROTOR_SPIN_DOWN a time step), and a
+                // heli flies only once its rotor passes HELI_ROTOR_FLYING_SPEED, so the wait before it lifts off was
+                // 150 frames: 6 s at 25 fps, 5 at 30, 1.1 at 140, 0.5 at 300 and none uncapped. Here the spin-up is per
+                // time step, PC's 0.001 a 25 fps frame of 2.0 of time step, so at 25 fps nothing changes
+                m_aWheelAngularVelocity[1] += HELI_ROTOR_SPIN_UP_PER_TIME_STEP * CTimer::GetTimeStep();
         }
 
         if (m_aWheelAngularVelocity[1] > HELI_ROTOR_FLYING_SPEED)
@@ -756,7 +776,7 @@ void CHeli::Render()
 
     pModelInfo->SetVehicleColour(m_colour1, m_colour2, m_colour3, m_colour4);
 
-    // RV (gtasa-windows-matching#16): libGTASA's ROTOR_MOVING_MAX_ALPHA is a function-local static (DIE order, 985), but PC uses the 255
+    // RV (#3296): libGTASA's ROTOR_MOVING_MAX_ALPHA is a function-local static (DIE order, 985), but PC uses the 255
     // immediate, and a static gives other bytes: cl 13 loads it (sta, rvn, 2026-11-21)
     int ROTOR_MOVING_MAX_ALPHA = 255;
 
@@ -831,6 +851,13 @@ void CHeli::InitHelis()
 
     NumberOfSearchLights = 0;
     bPoliceHelisAllowed = true;
+
+    // A fix of PC's own (#4427, backA): PC leaves the next random heli test's time as it is. That time is the clock
+    // plus 15 s, and the clock comes from the save, so after loading a save with an earlier clock in the same session
+    // (an older save, or a new game) the time stayed ahead of the clock by the difference in play time. Until the
+    // clock caught up there were no police or news helis at any wanted level: hours, after an older save. 0 is what
+    // a new process starts with, which DoHeliGenerationAndRemoval tests at once
+    TestForNewRandomHelisTimer = 0;
 }
 
 // Android's (its Heli.cpp:815); nothing reads it, but a global's definition is kept (8d3390)
@@ -879,7 +906,12 @@ void CHeli::UpdateHelis()
         bCreateNewsHeli = false;
 
     if (((bCreateNewsHeli && CStreaming::HasModelLoaded(MODEL_VCNMAV)) || (!bCreateNewsHeli && CStreaming::HasModelLoaded(MODEL_POLMAV))) &&
-        CTimer::GetTimeInMilliseconds() > TestForNewRandomHelisTimer)
+        // PC: `GetTimeInMilliseconds() > TestForNewRandomHelisTimer`, so a test due when the clock wrapped at 2^32 ms
+        // (49.7 days) left no new police or news helis until it came back round (#4427, wrapA): the signed
+        // difference; 0, the start's, keeps PC's own test
+        (TestForNewRandomHelisTimer == 0
+             ? CTimer::GetTimeInMilliseconds() > 0
+             : CTimer::HasPassed(TestForNewRandomHelisTimer)))
     {
         TestForNewRandomHelisTimer = CTimer::GetTimeInMilliseconds() + HELI_NEW_RANDOM_HELI_TIME;
 
@@ -951,7 +983,7 @@ void CHeli::AddHeliSearchLight(const CVector &vecSource, const CVector &vecDest,
     NumberOfSearchLights++;
 }
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2924; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2924; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_428 is written as a free function with its placeholder name: nothing in the
 // exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
 void nullsub_428()
@@ -975,7 +1007,7 @@ void CHeli::RenderAllHeliSearchLights()
 
 // alphaTop's sum is in parentheses: without them, in the loop's vertex positions cl stores all six members first,
 // where the original loads posTop.x and subtracts position.x for stripVec between the stores of the top vertex's x and
-// y (the symptom of 2026-11-11-1525 (docs/symptoms/README.md) *). PC's corona is at the light itself (Android's is 15 towards the camera), only
+// y (docs/symptoms/2026-11-11-1525-*). PC's corona is at the light itself (Android's is 15 towards the camera), only
 // cornerVertices 2 and 3 are stored, as only they're read, and the cone's alpha uses CCustomBuildingDNPipeline's
 // balance where Android calls cbrGetDayNightBalanceParam.
 void CHeli::SearchLightCone(Int32 UniqueID, CVector position, CVector targetPos, float radius, float brightness,
@@ -1311,6 +1343,13 @@ bool CHeli::SendDownSwat()
     if (m_nPhysicalFlags.bIsInWater || !CStreaming::HasModelLoaded(MODEL_SWAT))
         return false;
 
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). CHeli::ProcessControl calls
+    // this every frame, and the 1 in 128 chance below was drawn each time, so a police heli hovering near CJ sent its
+    // four SWAT men down the ropes far faster at high frame rates: a man every 5.1 s on average at 25 fps, 0.9 s at 140
+    // and 0.4 s at 300 (all four down in 1-4 s at 140 fps, 0.4 s uncapped). Here the chance is drawn once every 40 ms of
+    // the game clock, PC's frame at its 25 fps
+    if (!CTimer::IsNewStep(HELI_SWAT_FRAME_MS))
+        return false;
 
     if (CGeneral::GetRandomNumber() & 127)
         return false;
@@ -1339,8 +1378,9 @@ bool CHeli::SendDownSwat()
                                                NULL) ||
             WaterZ < TempZ)
         {
+            // RegisterRope gives true or false (#4427, see there)
             if (CRopes::RegisterRope((u_native)this + m_nSwatOnBoard - 1, ROPETYPE_OTHER, vecHeliPosition, false, 0, false, NULL,
-                                     HELI_SWAT_ROPE_LIFE_TIME) >= 0)
+                                     HELI_SWAT_ROPE_LIFE_TIME))
             {
                 pPed = CPopulation::AddPed(PEDTYPE_COP, COPTYPE_HELI_SWAT, vecHeliPosition, true);
 
@@ -1435,14 +1475,9 @@ void CHeli::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene)
         SetDoorDamage(REAR_LEFT_DOOR, false);
         SetDoorDamage(REAR_RIGHT_DOOR, false);
 
-        SpawnFlyingComponent(CAR_WHEEL_LF, CG_WHEEL);
-
-        RpAtomic *pCurrentAtomic = NULL;
-        RpAtomic **ppAtomicData = &pCurrentAtomic;
-
-        RwFrameForAllObjects(m_aCarNodes[CAR_WHEEL_LF], GetCurrentAtomicObjectCB, ppAtomicData);
-        if (pCurrentAtomic)
-            RpAtomicSetFlags(pCurrentAtomic, 0);
+        // Fix from SilentPatch (MIT, by Silent): the wheel that comes off is the one the damage manager dropped, not
+        // always the front left one (CAutomobile::HideDestroyedWheels)
+        HideDestroyedWheels(true);
     }
 
     m_nHealth = 0.0f;

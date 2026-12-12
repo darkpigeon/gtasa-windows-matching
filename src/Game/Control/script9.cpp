@@ -67,7 +67,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script9.cpp has 20 of their 20 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 // Equivalent: the original pads the loop with the 3-byte lea esp, [esp] (8d 24 24) where cl writes the 4-byte form (8d 64 24 00),
 // one of the copy protection's rewrites, so every later byte is one off. The rest is the same
@@ -76,7 +76,11 @@ int32 CTheScripts::AddScriptEffectSystem(FxSystem_c *pNewFXSystem)
     UInt32 Index = 0;
 
     // the slot search has no found test: a full array writes past its end
-    while ((ScriptEffectSystemArray[Index].bUsed) && (Index < NUM_SCRIPT_EFFECT_SYSTEMS))
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The entry is read before the bound is tested, so
+    // with every slot in use the loop reads ScriptEffectSystemArray[NUM_SCRIPT_EFFECT_SYSTEMS], past the table. That
+    // read is undefined behaviour, which newer compilers (clang 22 and 23, gcc) may take as proof that a free slot is
+    // always found and so drop the bound. The bound first; a full table still writes at its end, as PC does
+    while ((Index < NUM_SCRIPT_EFFECT_SYSTEMS) && (ScriptEffectSystemArray[Index].bUsed))
     {
         Index++;
     }
@@ -109,7 +113,8 @@ int32 CTheScripts::AddScriptSearchLight(float NewSourceX, float NewSourceY, floa
     UInt32 Index = 0;
 
     // as in AddScriptEffectSystem, no found test: a full array writes past its end
-    while ((ScriptSearchLightArray[Index].bUsed) && (Index < NUM_SCRIPT_SEARCHLIGHTS))
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as AddScriptEffectSystem's: the bound first
+    while ((Index < NUM_SCRIPT_SEARCHLIGHTS) && (ScriptSearchLightArray[Index].bUsed))
     {
         Index++;
     }
@@ -407,12 +412,19 @@ void CTheScripts::ProcessAllSearchLights()
     script_searchlight_struct *pSearchLight;
     CVector vecDiff, vecTranslation;
     float DistanceToPoint;
+    float MoveStep;
 
     for (loop = 0; loop < NUM_SCRIPT_SEARCHLIGHTS; loop++)
     {
         pSearchLight = &ScriptSearchLightArray[loop];
         if (pSearchLight->bUsed)
         {
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC moves the light's
+            // aim point MoveSpeed metres once a frame, so the missions' searchlights swept and homed in faster the
+            // higher the frame rate: WUZI2's sweeps (0.1) at 2.5 m/s at 25 fps, 14 at 140 and 30 at 300. MoveSpeed is
+            // now per time step, 25 fps's a frame, so they move at 25 fps's speed at every rate; at 25 fps nothing
+            // changes
+            MoveStep = pSearchLight->MoveSpeed * CTimer::GetTimeStep() * SCRIPT_SEARCHLIGHT_PER_TIME_STEP;
             if (pSearchLight->SearchLightState & SEARCHLIGHT_STATE_ACTIVE)
             {
                 switch (pSearchLight->SearchLightState & ~SEARCHLIGHT_STATE_ACTIVE)
@@ -422,7 +434,7 @@ void CTheScripts::ProcessAllSearchLights()
                 case SEARCHLIGHT_MOVING_TOWARDS_POINT1:
                     vecDiff = pSearchLight->SearchLightPoint1 - pSearchLight->SearchLightPointAt;
                     DistanceToPoint = vecDiff.Magnitude();
-                    if (DistanceToPoint <= pSearchLight->MoveSpeed)
+                    if (DistanceToPoint <= MoveStep)
                     {
                         pSearchLight->SearchLightPointAt = pSearchLight->SearchLightPoint1;
                         pSearchLight->SearchLightState = SEARCHLIGHT_STATE_ACTIVE | SEARCHLIGHT_MOVING_TOWARDS_POINT2;
@@ -430,14 +442,14 @@ void CTheScripts::ProcessAllSearchLights()
                     else
                     {
                         vecDiff.Normalise();
-                        vecDiff *= pSearchLight->MoveSpeed;
+                        vecDiff *= MoveStep;
                         pSearchLight->SearchLightPointAt += vecDiff;
                     }
                     break;
                 case SEARCHLIGHT_MOVING_TOWARDS_POINT2:
                     vecDiff = pSearchLight->SearchLightPoint2 - pSearchLight->SearchLightPointAt;
                     DistanceToPoint = vecDiff.Magnitude();
-                    if (DistanceToPoint <= pSearchLight->MoveSpeed)
+                    if (DistanceToPoint <= MoveStep)
                     {
                         pSearchLight->SearchLightPointAt = pSearchLight->SearchLightPoint2;
                         pSearchLight->SearchLightState = SEARCHLIGHT_STATE_ACTIVE | SEARCHLIGHT_MOVING_TOWARDS_POINT1;
@@ -445,28 +457,28 @@ void CTheScripts::ProcessAllSearchLights()
                     else
                     {
                         vecDiff.Normalise();
-                        vecDiff *= pSearchLight->MoveSpeed;
+                        vecDiff *= MoveStep;
                         pSearchLight->SearchLightPointAt += vecDiff;
                     }
                     break;
                 case SEARCHLIGHT_MOVING_TOWARDS_TARGET_ENTITY:
                     vecDiff = pSearchLight->pSearchLightTargetEntity->GetPosition() - pSearchLight->SearchLightPointAt;
                     DistanceToPoint = vecDiff.Magnitude();
-                    if (DistanceToPoint <= pSearchLight->MoveSpeed)
+                    if (DistanceToPoint <= MoveStep)
                     {
                         pSearchLight->SearchLightPointAt = pSearchLight->pSearchLightTargetEntity->GetPosition();
                     }
                     else
                     {
                         vecDiff.Normalise();
-                        vecDiff *= pSearchLight->MoveSpeed;
+                        vecDiff *= MoveStep;
                         pSearchLight->SearchLightPointAt += vecDiff;
                     }
                     break;
                 case SEARCHLIGHT_MOVING_TOWARDS_POINT1_TO_STOP:
                     vecDiff = pSearchLight->SearchLightPoint1 - pSearchLight->SearchLightPointAt;
                     DistanceToPoint = vecDiff.Magnitude();
-                    if (DistanceToPoint <= pSearchLight->MoveSpeed)
+                    if (DistanceToPoint <= MoveStep)
                     {
                         pSearchLight->SearchLightPointAt = pSearchLight->SearchLightPoint1;
                         pSearchLight->SearchLightState = SEARCHLIGHT_STATE_ACTIVE | SEARCHLIGHT_STATIONARY;
@@ -476,7 +488,7 @@ void CTheScripts::ProcessAllSearchLights()
                     else
                     {
                         vecDiff.Normalise();
-                        vecDiff *= pSearchLight->MoveSpeed;
+                        vecDiff *= MoveStep;
                         pSearchLight->SearchLightPointAt += vecDiff;
                     }
                     break;
@@ -510,7 +522,7 @@ void CTheScripts::ProcessAllSearchLights()
     }
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2933).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2933).
 // vecSearchLightSource is declared with the function's other locals, where libGTASA's DWARF has it in
 // the pLightSource arm's block (script9.cpp:734, with the row's initialiser). Declared in that block, either with the
 // initialiser or declared and then assigned, cl stores its z before reading pLightSource's matrix pointer and x and y
@@ -567,7 +579,8 @@ int32 CTheScripts::AddScriptCheckpoint(float NewX, float NewY, float NewZ, float
     UInt8 red, green, blue, alpha;
 
     // as in AddScriptEffectSystem, no found test: a full array writes past its end
-    while ((ScriptCheckpointArray[Index].bUsed) && (Index < NUM_SCRIPT_CHECKPOINTS))
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as AddScriptEffectSystem's: the bound first
+    while ((Index < NUM_SCRIPT_CHECKPOINTS) && (ScriptCheckpointArray[Index].bUsed))
     {
         Index++;
     }
@@ -586,14 +599,14 @@ int32 CTheScripts::AddScriptCheckpoint(float NewX, float NewY, float NewZ, float
     case CHECKPOINT_TUBE:
     case CHECKPOINT_ENDTUBE:
     case CHECKPOINT_EMPTYTUBE:
-        // FAKEMATCH (gtasa-windows-matching#17): the tube's red, green and blue read from COLMISSIONTORUS (the same 255, 0, 0), where
+        // FAKEMATCH (#4010): the tube's red, green and blue read from COLMISSIONTORUS (the same 255, 0, 0), where
         // Android reads COLMISSIONTUBE's (its script9.cpp:652-665). cl 13 emits a precompiled header's static const
         // copies after the unit's own, in the reverse of their first IL reads, so this puts the tube's first in this
         // file's .rdata, as the original's 85a32c has them; Android's text gives the same code with the torus copy
         // first (85a32f/85a333, 1 byte each). That text is the original's: libGTASA's rows 870-872 sit at columns 25,
         // 27 and 26, the member names after `COLMISSIONTUBE.` (r4g: 24 of 24 rows). The original's script9.cpp parsed
         // the four COLMISSION definitions itself, outside its precompiled text, while specialfx.h stayed precompiled
-        // (s9p, gtasa-windows-matching#17 comment 7194916483). Nothing backs that split, so these reads stand in for it
+        // (s9p, #4010 comment 7194916483). Nothing backs that split, so these reads stand in for it
         red = COLMISSIONTORUS.red;
         green = COLMISSIONTORUS.green;
         blue = COLMISSIONTORUS.blue;
@@ -724,11 +737,13 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand)
         const int iSequenceTaskID = CTheScripts::GetActualScriptThingIndex(ScriptParams[0], SCRIPT_THING_SEQUENCE_TASK);
         const int iRepeatMode = ScriptParams[1];
 
-        // original bug (unconfirmed): checks the script's sequence but sets the repeat mode of the one open for
-        // adding tasks (ms_iActiveSequence)
+        // A fix of PC's own (#4427, fixA): PC checked the script's sequence but set the repeat mode of the one open
+        // for adding tasks (ms_iActiveSequence). That's the same sequence while it's open, where every call in
+        // main.scm is, but after CLOSE_SEQUENCE_TASK (ms_iActiveSequence -1) it wrote ms_taskSequence[-1], before the
+        // array, and the script's sequence didn't repeat. The script's sequence is set now
         if ((iSequenceTaskID >= 0) && (iSequenceTaskID < CTaskSequences::MAX_NUM_SEQUENCE_TASKS))
         {
-            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].SetRepeatMode(iRepeatMode);
+            CTaskSequences::ms_taskSequence[iSequenceTaskID].SetRepeatMode(iRepeatMode);
         }
     }
         return 0;
@@ -738,7 +753,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand)
         const int iPedID = ScriptParams[0];
         pPed = CPools::GetPedPool().GetAt(iPedID);
 
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA's location list starts iProgress at a constant -1 right after its declaration
         // (1634, +0x16b6), which Android's `int iProgress = -1;` with a single `iStage !=` test reproduces under r15c;
         // this if/else gives no constant range there. That form (without mobile's null test) is 4848 bytes off from
@@ -783,7 +798,11 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand)
         {
             pTask = new CTaskSimpleClearLookAt;
 
-            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see CRunningScript::GivePedScriptedTask
+            if (CTaskSequences::ms_iActiveSequence >= 0)
+                CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            else
+                delete pTask;
         }
     }
         return 0;
@@ -977,7 +996,11 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand)
             pTask = new CTaskSimpleTriggerLookAt(pObj, iLookTime, -1, offset, true, LOOK_AT_DEFAULT_SPEED, 1000,
                                                  LOOK_AT_DEFAULT_PRIORITY);
 
-            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see CRunningScript::GivePedScriptedTask
+            if (CTaskSequences::ms_iActiveSequence >= 0)
+                CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            else
+                delete pTask;
         }
     }
         return 0;
@@ -1841,7 +1864,11 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand)
             else
             {
                 pTask = new CTaskSimpleTogglePedThreatScanner(ScriptParams[1], ScriptParams[2], ScriptParams[3]);
-                CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+                // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see CRunningScript::GivePedScriptedTask
+                if (CTaskSequences::ms_iActiveSequence >= 0)
+                    CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+                else
+                    delete pTask;
             }
         }
         return 0;
@@ -2171,7 +2198,11 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand)
             RwV3d offset = {NewX, NewY, NewZ};
             pTask = new CTaskSimpleTriggerLookAt(NULL, iLookTime, -1, offset, true, LOOK_AT_DEFAULT_SPEED, 1000,
                                                  LOOK_AT_DEFAULT_PRIORITY);
-            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see CRunningScript::GivePedScriptedTask
+            if (CTaskSequences::ms_iActiveSequence >= 0)
+                CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            else
+                delete pTask;
         }
         return 0;
     }
@@ -2264,7 +2295,8 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand)
         // PC's loader takes no index to replace
         const int dm = CDecisionMakerTypesFileLoader::LoadDecisionMaker(dmName, 1, IsThisAMissionScript);
 
-        ScriptParams[0] = CTheScripts::GetNewUniqueScriptThingIndex(dm, SCRIPT_THING_DECISION_MAKER);
+        // -1 when the decision makers are taken: PC wrote ScriptReferenceIndex[-1] (#4427, see AddDecisionMaker)
+        ScriptParams[0] = dm >= 0 ? CTheScripts::GetNewUniqueScriptThingIndex(dm, SCRIPT_THING_DECISION_MAKER) : -1;
 
         StoreParameters(1);
 

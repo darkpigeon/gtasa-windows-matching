@@ -7,10 +7,10 @@
 #include "../Renderer/2DEffect.h"
 #include <stdio.h>
 #include <string.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (850480-850520, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (850480-850520, #383)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: furniture.dat's line buffers (32, 64, 128)
+// The numbers left bare in this file (#4452) are Android's literals too: furniture.dat's line buffers (32, 64, 128)
 // and the 0.02f a model's bounding box may be over a whole unit and still count as that many tiles. Named since: the
 // interiors' and groups' pools (MAX_INTERIORS, MAX_INTERIOR_GROUPS) and the pickups' interval (InteriorManager.h)
 
@@ -82,19 +82,19 @@ void FurnitureManager_c::LoadFurniture()
             continue;
 
         char tag[32];
-        sscanf(pLine, "%s", tag);
+        sscanf(pLine, "%31s", tag);
 
         if (strcmp(tag, "GROUP:") == 0)
         {
             char groupString[64];
-            sscanf(pLine, "%s %s", tag, groupString);
+            sscanf(pLine, "%31s %63s", tag, groupString);
             groupId = GetGroupId(groupString);
         }
         else if (strcmp(tag, "SUBGROUP:") == 0)
         {
             char subGroupString[64];
             int32 minW, maxW, minD, maxD, onWindow, isTall, isStealable;
-            sscanf(pLine, "%s %s %d %d %d %d %d %d %d", tag, subGroupString, &minW, &minD, &maxW, &maxD, &onWindow,
+            sscanf(pLine, "%31s %63s %d %d %d %d %d %d %d", tag, subGroupString, &minW, &minD, &maxW, &maxD, &onWindow,
                    &isTall, &isStealable);
             subGroupId = GetSubGroupId(subGroupString);
             m_groups[groupId].AddSubGroup(subGroupId, minW, minD, maxW, maxD, onWindow, isTall, isStealable);
@@ -104,7 +104,7 @@ void FurnitureManager_c::LoadFurniture()
             char filename[64];
             int32 id;
             int32 statusMin, statusMax, maxAngle;
-            sscanf(pLine, "%s %s %d %d %d %d", tag, filename, &id, &statusMin, &statusMax, &maxAngle);
+            sscanf(pLine, "%31s %63s %d %d %d %d", tag, filename, &id, &statusMin, &statusMax, &maxAngle);
 
             int32 modelIndex;
             if (CModelInfo::GetModelInfo(filename, &modelIndex))

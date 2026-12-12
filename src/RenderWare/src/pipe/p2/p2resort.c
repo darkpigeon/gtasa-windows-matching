@@ -228,7 +228,7 @@ void _rx_rxRadixExchangeSort(void *elements, RwUInt32 numElements, RwUInt32 elem
 }
 
 /* numElements <= 1, scan starting one element ahead and moved at the end of the inner loop, and the inner loop's
- * n != 0, where Android has < 2, the move first and n > 0 (sa_modern#1920). Each is in the original's code, which VC6 keeps as
+ * n != 0, where Android has < 2, the move first and n > 0 (#1920). Each is in the original's code, which VC6 keeps as
  * written: its cmp ebp, 1 / jbe is <= 1 (< 2 gives cmp 2 / jb), its je on the count is != 0 (> 0 gives jbe; Android's
  * DWARF column, 41, is the operator's either way), and it keeps elem + elementSize, the scan's start, in ebx across the
  * outer loop and reads minKey through it (Android's scan = elem, stepped first, is 135 bytes off) */

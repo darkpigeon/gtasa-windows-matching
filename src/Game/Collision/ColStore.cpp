@@ -27,7 +27,7 @@
 // Android's strncasecmp, as the CRT's old name (General.h has strcasecmp)
 #define strncasecmp strnicmp
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: a new slot's empty model range (Int16's
+// The numbers left bare in this file (#4452) are Android's literals too: a new slot's empty model range (Int16's
 // highest first and lowest last, as IplStore.cpp's AddIplSlot has them) and the interior names' prefix lengths
 
 // Android's order but for m_onlyBB, which the original has after ms_pColPool (965564)

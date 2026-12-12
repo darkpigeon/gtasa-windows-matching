@@ -37,7 +37,13 @@ public:
                 const_cast<CTaskTimer *>(this)->m_iStartTime = CTimer::GetTimeInMilliseconds();
                 const_cast<CTaskTimer *>(this)->m_bIsStopped = false;
             }
-            return (uint32)(m_iStartTime + m_iDuration) <= CTimer::GetTimeInMilliseconds();
+            // A fix of PC's own hang (#4427, GTA_FIXES: the wiki's Fixes page). PC compares the end time with the
+            // clock, so in the last moments before CTimer's 32-bit millisecond count wraps (49.7 days of game time; a
+            // load only starts it again from 1 when the save's count is within 43 hours of it), an end time past the
+            // wrap comes out small and every timer started then is out of time at once. A ped's facial task then makes
+            // a new pause sub task, done as it starts, over and over in the same frame: the game hangs. Here the time
+            // left is taken as a signed difference, the same as PC's test whenever the end is within 24.8 days
+            return CTimer::HasReached((uint32)(m_iStartTime + m_iDuration));
         }
         return false;
     }

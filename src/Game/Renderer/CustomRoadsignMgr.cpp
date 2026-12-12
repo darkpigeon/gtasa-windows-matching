@@ -6,7 +6,7 @@
 #include "../Maths/Vector.h"
 #include "../RwStuff/TxdStore.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the text's colours (RwRGBA components) and
+// The numbers left bare in this file (#4452) are Android's literals too: the text's colours (RwRGBA components) and
 // the full alpha, the material's lighting (0.3f, 0.3f, 0.7f), a line's 0.95f of its share of the height, each line's
 // place on the sign by how many there are (the switch below), the quad's corner subscripts and unit corners (explained
 // at ROADSIGN_LINE_VERTICES), getCharPXPY's font cells, the dummy line's 16 characters (2DEffect.h's
@@ -130,7 +130,7 @@ RpAtomic *CCustomRoadsignMgr::SetAtomicAlpha(RpAtomic *pAtomic, uint8 alpha)
 // Each line of a sign is one quad, ROADSIGN_LINE_VERTICES vertices and two triangles; the vertex, UV and colour
 // subscripts below are its corners, from the bottom left anticlockwise
 #define ROADSIGN_LINE_VERTICES 4  // real name unknown
-// (Before these, a pad of 39 incremented floats stood in for the missing pool of C2 temporaries: sa_modern#2671 has the history.)
+// (Before these, a pad of 39 incremented floats stood in for the missing pool of C2 temporaries: #2671 has the history.)
 // (w8g, 2026-11-14) LineHeight's two rows (the divide, then nNumLines' conversion) are 8 columns apart in libGTASA
 // where `fRsHeight / nNumLines` gives 2: `float(nNumLines)` gives libGTASA's spacing, so the original converts with a
 // functional cast.

@@ -424,7 +424,7 @@ public:
     // inline as Android's TaskCar.h:871-881 has them. TaskBasic.cpp, whose CTaskComplexDieInCar::CreateSubTask
     // constructs one, is the first object with their copies (62f1a0-62f270) and the vtable (86dd00, among TaskBasic.cpp's
     // vtables), as in the original. Their cost in the units that read this header is paid in TaskAnims.h and TaskGoTo.h
-    // with declarations Android's headers have (sa_modern#3751)
+    // with declarations Android's headers have (#3751)
     CTaskComplexLeaveCarAndDie(CVehicle *pTargetVehicle, const int iTargetDoor, const int iDelayTime)
         : CTaskComplexLeaveCar(pTargetVehicle, iTargetDoor, iDelayTime, false, true)
     {
@@ -710,7 +710,7 @@ public:
     // EventHandler.cpp's) call its copy
     CTaskComplexCarDriveMissionFleeScene(CVehicle *pVehicle)
         : CTaskComplexCarDriveMission(pVehicle, NULL, CAutoPilot::MISSION_CRUISE, CAutoPilot::DRIVINGMODE_AVOIDCARS,
-                                      40.0f)  // gtasa-windows-matching#32: the cruise speed, as Android has it
+                                      40.0f)  // #4452: the cruise speed, as Android has it
     {
     }
     virtual ~CTaskComplexCarDriveMissionFleeScene() {}  // vtable 0
@@ -724,7 +724,7 @@ public:
     // inline, as in Android, with a copy that the bigger callers call
     CTaskComplexCarDriveMissionKillPed(CVehicle *pVehicle, CEntity *pTargetPed)
         : CTaskComplexCarDriveMission(pVehicle, pTargetPed, CAutoPilot::MISSION_KILLPED_FARAWAY,
-                                      CAutoPilot::DRIVINGMODE_PLOUGHTHROUGH, 40.0f)  // gtasa-windows-matching#32: likewise
+                                      CAutoPilot::DRIVINGMODE_PLOUGHTHROUGH, 40.0f)  // #4452: likewise
     {
     }
     virtual ~CTaskComplexCarDriveMissionKillPed() {}  // vtable 0
@@ -756,7 +756,7 @@ public:
     }
     virtual int GetTaskType() const { return CTaskTypes::TASK_COMPLEX_CAR_DRIVE_TO_POINT; }  // vtable 4
     // libGTASA's DWARF declares this (TaskCar.h:1708, before SetTarget's 1710); no libGTASA unit defines it: a payment
-    // (sa_modern#3499)
+    // (#3499)
     bool HasAchievedTarget() const;
     void SetTarget(const CVector &vNewTarget) { m_vTarget = vNewTarget; }
 private:

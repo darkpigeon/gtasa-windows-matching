@@ -1,9 +1,9 @@
 // The functions are defined in the order of their decl_lines in Android's DWARF, the original's (the exe's order is the
 // compiler's, callees first). GetControllerSettingTextKeyBoard (52fe10) keeps its symbol numbers mod 64 in this order
 // (its literals move by 256): it matched while they moved between 8 fewer and 10 more
-// (the symptom of 2026-11-14-1955 (docs/symptoms/README.md) *); its room is -7..+11 with AnimBlendAssociation.h read first (gtasa-windows-matching#30, gtasa-windows-matching#34, count-windows; its
+// (docs/symptoms/2026-11-14-1955-*); its room is -7..+11 with AnimBlendAssociation.h read first (#4405, #4885, count-windows; its
 // TheText key and its literals move apart only with text.h's place or this file's own text)
-// FAKEMATCH (gtasa-windows-matching#30): AnimBlendAssociation.h is read here only for its symbols. Ped.h stopped including it, as Android's and
+// FAKEMATCH (#4405): AnimBlendAssociation.h is read here only for its symbols. Ped.h stopped including it, as Android's and
 // libGTASA's DWARF Ped.h don't, which took 299 symbols from ahead of GetControllerSettingTextKeyBoard's (52fe10) keys;
 // read first, its symbols come where the precompiled header's end would put them
 #include "../Animation/AnimBlendAssociation.h"
@@ -16,7 +16,7 @@
 #include "../win/win.h"
 #include "../Renderer/font.h"
 #include "Camera.h"
-// text.h after Camera.h, where Android's file has it before: with Camera.h's GetViewMatrix body (sa_modern#3962) that keeps
+// text.h after Camera.h, where Android's file has it before: with Camera.h's GetViewMatrix body (#3962) that keeps
 // GetControllerSettingTextKeyBoard's (52fe10) symbol numbers in its window
 #include "../Text/text.h"
 #include "player.h"
@@ -29,13 +29,14 @@
 #include "../SaveLoad/pcsave.h"
 // AllValidWinJoys (win.h) and gtaTranslateShiftKey
 #include "../win/osw.h"
+#include "../Renderer/PadGlyphs.h"
 
 // nothing in the original refers to b70178-b7017b, ahead of the header constants: a placeholder for what's there
 // real name unknown: nothing refers to it: a placeholder for what the original has there (was unk_b70178)
 int32 nUnusedB70178;
 CControllerConfigManager ControlsManager;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too, or PC's own as Frontend_PC.cpp has them:
+// The numbers left bare in this file (#4452) are Android's literals too, or PC's own as Frontend_PC.cpp has them:
 // LoadSettings' 29 bytes of the file's first line into a 50-byte buffer and the settings version 6
 // (Frontend_PC.cpp's SETTINGS_FILE_VERSION, a variable of that unit), the French keyboard's keys by their Latin-1
 // codes (233, e acute, and 0xb2, superscript two), the keys below 255 that are characters, the numpad keys' digits,
@@ -151,6 +152,23 @@ bool CControllerConfigManager::LoadSettings(s_native FileHandle)
                 CFileMgr::Read(FileHandle,
                                (char *)&ControlsManager.ConfigurationForAction[ControllerAction][ControlNum],
                                sizeof(CControllerConfig));
+            }
+        }
+
+        // PC took each binding as the file has it, and checks only the action numbers above. A damaged gta_sa.set
+        // with a key above 0x7fffffff crashed every start (GetIsKeyboardKeyDown reads kAscii below the array): a key,
+        // button or order that its way of control can't have is left unbound
+        for (ControlNum = KEYBOARD; ControlNum < MAX_WAYS_OF_CONTROL; ControlNum++)
+        {
+            const UInt32 Highest = ControlNum == MOUSE       ? (UInt32)SECOND_MS_X_BUTTON
+                                   : ControlNum == JOY_STICK ? (UInt32)JOYBUTTON_SIXTEEN
+                                                             : (UInt32)rsNULL;
+            for (ControllerAction = 0; ControllerAction < NUM_OF_CONTROLLER_ACTIONS; ControllerAction++)
+            {
+                const CControllerConfig &Config = ControlsManager.ConfigurationForAction[ControllerAction][ControlNum];
+                if (Config.m_uiActionInitiator > Highest || (UInt32)Config.m_uiSetOrder > (UInt32)FOURTH)
+                    ControlsManager.ClearSettingsAssociatedWithAction((e_ControllerAction)ControllerAction,
+                                                                      (eControllerType)ControlNum);
             }
         }
     }
@@ -629,7 +647,7 @@ void CControllerConfigManager::InitialiseControllerActionNameArray()
 
     AsciiToGxtChar("TAKE_SCREEN_SHOT", TempGxtString);
     CMessages::GxtStringCopy(m_arrControllerActionName[TAKE_SCREEN_SHOT], TempGxtString, CONTROLLER_ACTION_NAME_LEN);
-    // ME (gtasa-windows-matching#16): libGTASA's pszNames and ndx are mobile's loop naming its touch-widget actions (widget_camera on,
+    // ME (#3296): libGTASA's pszNames and ndx are mobile's loop naming its touch-widget actions (widget_camera on,
     // Android's text); PC's action list has no widget actions (rvn2, 2026-11-21)
 
 }
@@ -2282,7 +2300,15 @@ char *CControllerConfigManager::GetControllerSettingTextWithOrderNumber(e_Contro
             if (ControllerTypes == MOUSE)
                 return GetControllerSettingTextMouse(Action);
             if (ControllerTypes == JOY_STICK)
+            {
+                // Controller Setup's joypad bindings as the first pad's own buttons, when it's a game controller
+                // (#5634); PC's "JOYn" otherwise
+                static char GlyphToken[4];
+                if (CPadGlyphs::GetJoyButtonToken(ConfigurationForAction[Action][JOY_STICK].m_uiActionInitiator,
+                                                  GlyphToken))
+                    return GlyphToken;
                 return GetControllerSettingTextJoystick(Action);
+            }
         }
     }
     return NULL;
@@ -2541,6 +2567,15 @@ void CControllerConfigManager::GetGxtStringOfCommandKeys(UInt16 KeyIndex, char *
 {
     char *pRetString = NULL;
 
+    // A pad used last (#5634): its own button's glyph, or the stick's for a move, whatever the control method. PC
+    // named the keyboard's keys (or "JOYn" with the joypad method), as it still does after a key or the mouse
+    char GlyphToken[4];
+    if (CPadGlyphs::GetPromptToken((e_ControllerAction)KeyIndex, GlyphToken))
+    {
+        CMessages::GxtStringCopy(pStringToFill, GlyphToken, MaximumLength);
+        return;
+    }
+
     if (FrontEndMenuManager.m_ControlMethod)
         pRetString = GetControllerSettingTextJoystick((e_ControllerAction)KeyIndex);
     else
@@ -2610,7 +2645,7 @@ Int32 CControllerConfigManager::GetMouseButtonAssociatedWithAction(e_ControllerA
 }
 
 // Equivalent: One byte: the original has [ecx + eax + 0xb70] where this gives [eax + ecx + 0xb70]. The cracked exe has a jmp inside this
-// function, so it's the rewritten code, and no source reaches it (the symptom of 2026-11-07-0433 (docs/symptoms/README.md) ...).
+// function, so it's the rewritten code, and no source reaches it (docs/symptoms/2026-11-07-0433-...).
 // Not dual (hd19, 2026-11-18): tools/securom/steam.csv has no row for it. The only Steam candidate, 53d870, has no callers and
 // CControllerConfigManager's members 8 bytes on: it tests +0xb78, +0xb80, +0xb88 and +0xb90 and stores at +0xb88 and
 // +0xb8c, where 1.0 tests +0xb70 to +0xb88 and stores at +0xb80 and +0xb84 (docs/steam.md), so Steam's class differs.
@@ -2667,3 +2702,6 @@ void CControllerConfigManager::ResetSettingOrder(e_ControllerAction Action)
     }
 }
 
+// gta_sa.set holds a CControllerConfig for each action and way of control (SaveSettings, LoadSettings); the ports read
+// and write PC's file (#4468)
+static_assert(sizeof(CControllerConfig) == 8, "CControllerConfig is 8 bytes in PC's gta_sa.set");

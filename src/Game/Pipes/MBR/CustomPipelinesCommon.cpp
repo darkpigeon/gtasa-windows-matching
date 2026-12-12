@@ -5,9 +5,9 @@
 #include "CustomCarEnvMapPipeline.h"
 #include "CustomPipelinesCommon.h"
 
-// The DirectX 9.0b SDK's d3d9.h (sa_modern#3339's way to deps), as CustomBuildingDNPipeline.cpp reads it; the original's file has
+// Direct3D 9's d3d9.h (the Windows SDK's), as CustomBuildingDNPipeline.cpp reads it; the original's file has
 // none of its IIDs (no <initguid.h>)
-#include "../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 
 // RenderWare's D3D9 driver (RwD3D9SetMaterial, _rwD3D9SetPixelShader/VertexShader, _rwD3D9DrawIndexedPrimitive and
 // _rwD3D9DrawPrimitive are the SDK's rwcore.h's); AmbientSaturated isn't in the SDK's headers, but the driver's own
@@ -22,7 +22,7 @@ RwSurfaceProperties surfaceProps = {1.0f, 0.0f, 0.0f};
 // real name unknown: named from its value and its use in RestoreSurfaceProperties (was unk_8d1328)
 RwRGBA whiteColour = {255, 255, 255, 255};
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the colour bytes' 1/255 to a unit float, and whiteColour's channels
+// The numbers left bare in this file (#4452): the colour bytes' 1/255 to a unit float, and whiteColour's channels
 
 void D3D9RenderNotLit(RxD3D9ResEntryHeader *resEntryHeader, RxD3D9InstanceData *instancedData)
 {
@@ -36,8 +36,8 @@ void D3D9RenderNotLit(RxD3D9ResEntryHeader *resEntryHeader, RxD3D9InstanceData *
         _rwD3D9DrawPrimitive(resEntryHeader->primType, instancedData->baseIndex, instancedData->numPrimitives);
 }
 
-// PreLit ends with NotLit's statements written out: by cl 13's inliner model (sa_modern#2452) a call to NotLit here has
-// weight 77 at f = 1, over the 74 limit, and lowering its cost would inline the render callback's call too (sa_modern#837)
+// PreLit ends with NotLit's statements written out: by cl 13's inliner model (#2452) a call to NotLit here has
+// weight 77 at f = 1, over the 74 limit, and lowering its cost would inline the render callback's call too (#837)
 void D3D9RenderPreLit(RxD3D9ResEntryHeader *resEntryHeader, RxD3D9InstanceData *instancedData, RwUInt32 flags,
                       RwTexture *texture)
 {

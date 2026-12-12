@@ -7,11 +7,11 @@
 #define rwCAMERANUMFRUSTUMPLANES 6  /* real name unknown */
 #define rwCAMERANUMFRUSTUMCORNERS 8  /* real name unknown */
 
-/* A clip plane's corners: frustumCorners has the near plane's four, then the far plane's in the same order (gtasa-windows-matching#32) */
+/* A clip plane's corners: frustumCorners has the near plane's four, then the far plane's in the same order (#4452) */
 #define rwCAMERANUMFRUSTUMPLANECORNERS 4  /* real name unknown */
 
 /* The frustum planes' order in frustumPlanes, as CameraBuildPerspClipPlanes and CameraBuildParallelClipPlanes build
-   them (gtasa-windows-matching#32): the far plane, the near one, then the sides by the camera's right and up vectors: -right, +up, +right,
+   them (#4452): the far plane, the near one, then the sides by the camera's right and up vectors: -right, +up, +right,
    -up */
 #define rwCAMERAFRUSTUMFAR 0  /* real name unknown */
 #define rwCAMERAFRUSTUMNEAR 1  /* real name unknown */

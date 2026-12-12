@@ -239,6 +239,11 @@ public:
             (CGeneral::GetRandomNumber() & AUTOPILOT_LANE_CHANGE_RANDOM_MASK) + AUTOPILOT_LANE_CHANGE_MIN;
         pObstructingEntity = NULL;
         MaxSpeedBuffer = 0.0f;
+        // A fix of PC's own (#4427, msanA): PC never set FramesFloating, so a car's first CCarCtrl::DragCarToPoint (a
+        // car on rails) read the vehicle pool slot's value: 0 in a slot never used, the previous car's count in a
+        // reused one. Over DRAG_FLOATING_FRAMES, the car's first height probe took the floating car's wide range and
+        // could put it on another surface above or below. It starts at 0, a new slot's value
+        FramesFloating = 0;
     }
     // Android's autopilot.h:235 (AutoPilot.h:243 in the DWARF, a user destructor); its copy is 6d0a00
     ~CAutoPilot() {}

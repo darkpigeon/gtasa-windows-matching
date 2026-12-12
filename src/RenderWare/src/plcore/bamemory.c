@@ -1,10 +1,11 @@
 #include "bamemory.h"
+#include <stdint.h>
 
 #include <stdlib.h>
 #include <string.h>
 
 /* The numbers left in this file are the free lists' heap of used-entry bits: one bit an entry, 8 to a byte (`+ 7`,
-   `>> 3`), the first entry in the top bit (0x80) (gtasa-windows-matching#32) */
+   `>> 3`), the first entry in the top bit (0x80) (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bamemory.c#2 $";
@@ -185,8 +186,9 @@ void *_rwFreeListAllocReal(RwFreeList *freeList, RwUInt32 hint)
                     if (!(heapElement & mask))
                     {
                         heap[i] |= mask;
-                        freeEntry = (RwUInt8 *)(((RwUInt32)link + sizeof(RwLLLink) + heapEntries + freeList->alignment - 1) &
-                                                ~(freeList->alignment - 1)) +
+                        /* the ports' (#4421): the address in a pointer-sized integer */
+                        freeEntry = (RwUInt8 *)(((uintptr_t)link + sizeof(RwLLLink) + heapEntries + freeList->alignment - 1) &
+                                                ~((uintptr_t)freeList->alignment - 1)) +
                                     ((i << 3) + j) * freeList->entrySize;
                         break;
                     }
@@ -220,8 +222,9 @@ void *_rwFreeListAllocReal(RwFreeList *freeList, RwUInt32 hint)
         rwLinkListAddLLLink(&freeList->blockList, link);
         ((RwUInt8 *)link)[sizeof(RwLLLink)] = 0x80;
 
-        freeEntry = (void *)(((RwUInt32)link + sizeof(RwLLLink) + heapEntries + freeList->alignment - 1) &
-                             ~(freeList->alignment - 1));
+        /* the ports' (#4421): the address in a pointer-sized integer */
+        freeEntry = (void *)(((uintptr_t)link + sizeof(RwLLLink) + heapEntries + freeList->alignment - 1) &
+                             ~((uintptr_t)freeList->alignment - 1));
     }
 
     return freeEntry;
@@ -357,8 +360,9 @@ RwFreeList *RwFreeListForAllUsed(RwFreeList *freeList, RwFreeListCallBack fpCall
 
                     if (heapElement & mask)
                     {
-                        fpCallBack((RwUInt8 *)(((RwUInt32)link + sizeof(RwLLLink) + heapEntries + freeList->alignment - 1) &
-                                               ~(freeList->alignment - 1)) +
+                        /* the ports' (#4421): the address in a pointer-sized integer */
+                        fpCallBack((RwUInt8 *)(((uintptr_t)link + sizeof(RwLLLink) + heapEntries + freeList->alignment - 1) &
+                                               ~((uintptr_t)freeList->alignment - 1)) +
                                        ((i << 3) + j) * freeList->entrySize,
                                    pData);
                     }

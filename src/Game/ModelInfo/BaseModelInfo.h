@@ -45,6 +45,9 @@ enum ModelInfoType
 #define MI_DEFAULT_LOD_DISTANCE 2000.0f  // real name unknown: Init's m_lodDistance
 #define MI_ALPHA_OPAQUE 255  // real name unknown: m_alpha's full value
 #define MI_ALPHA_FADE_IN_STEP 16  // real name unknown: IncreaseAlpha's step
+// a model's fade in steps its alpha once for every 40 ms of the game clock (#4956): PC's frame at its 25 fps, where PC
+// steps it once a frame
+#define MI_ALPHA_FADE_IN_FRAME_MS 40
 
 // Each run of member functions is in libGTASA's DWARF declaration order, the order of the original's copies of the
 // inline bodies (cl 13 writes them out in definition order; the virtuals keep the vtable's order)

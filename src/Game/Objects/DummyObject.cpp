@@ -2,7 +2,7 @@
 #include "Object.h"
 #include "../Buildings/IplStore.h"
 #include "../Control/script.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84faa0-84fb40, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84faa0-84fb40, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 

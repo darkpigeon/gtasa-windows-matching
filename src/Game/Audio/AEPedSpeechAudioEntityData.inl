@@ -24,7 +24,9 @@ char gSpecialPedVoiceNameLookup[NUM_SPECIAL_PED_VOICES][SPECIAL_PED_VOICE_NAME_L
     "maddogg",
     "janitor",
     "paul",
-    "macca",
+    // Fix from SilentPatch (MIT, by Silent): Maccer's special model is maccer (gta3.img's maccer.dff); "macca" matched
+    // no model, so he never had his voice (VOICE_GNG_MACCER, below). SilentPatch adds "maccer" in a free slot
+    "maccer",
     "claude",
     "pulaski",
     "sindaco",

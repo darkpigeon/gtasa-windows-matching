@@ -184,7 +184,7 @@ inline CVector &CPlaceable::GetPosition()
 
 // after the class and after GetPosition, where libGTASA's DWARF has it (Placeable.h:217). In the class, its call to
 // GetPosition would come before GetPosition's body, so cl 13 would compile it, and every caller, at the end of the unit
-// (sa_modern#3750: CBike's, CBoat's and CTrain's Teleport come out in the original's place this way)
+// (#3750: CBike's, CBoat's and CTrain's Teleport come out in the original's place this way)
 inline void CPlaceable::SetOrientation(float ax, float ay, float az)
 {
     if (m_pMat)

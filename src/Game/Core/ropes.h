@@ -37,6 +37,12 @@ enum
 // (CRopes::aRopes). Real names unknown: Android has the literals
 #define ROPE_NUM_POINTS 32  // real name unknown
 #define MAX_ROPES 8  // real name unknown
+// what m_WinchDisabled (the wait after a winch lets go before it picks anything up) counts instead of frames (CRope::
+// Update, #4956): PC's frame at its 25 fps
+#define ROPE_WINCH_DISABLED_FRAME_MS 40
+// how much of its way from hanging along the rope a carried object keeps a time step (CRope::Update, #4956): PC's 0.9 a
+// frame at its 25 fps (2.0 of time step), sqrt(0.9)
+#define ROPE_CARRIED_TURN_KEEP_PER_TIME_STEP 0.9486833f
 
 // 0x328 bytes: CRopes::aRopes' stride
 class CRope

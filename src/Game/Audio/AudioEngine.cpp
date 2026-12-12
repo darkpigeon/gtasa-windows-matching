@@ -7,7 +7,7 @@
 // for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup, before AudioEngine.h's handlingMgr.h constants (84d510)
 #include "../Core/Camera.h"
 // Android's includes too, though its file has them after AudioEngine.h (AEStreamingChannel.h after AESoundManager.h):
-// only both of them, ahead of AudioEngine.h, let the destructor come out in the original's place (sa_modern#3750)
+// only both of them, ahead of AudioEngine.h, let the destructor come out in the original's place (#3750)
 #include "AEStreamingChannel.h"
 #include "../Core/Physical.h"
 // placed by the original's layout, not Android's list (its file gets AEScriptAudioEntity.h and AECollisionAudioEntity.h
@@ -37,7 +37,10 @@
 
 #include "AEUserRadioTrackManager.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the effects fader's 0.005f step a frame, and the menu volumes' 64
+// IsForeground, for Shutdown
+#include "../win/osw.h"
+
+// The numbers left bare in this file (#4452): the effects fader's 0.005f step a frame, and the menu volumes' 64
 // (Frontend.h's VOLUME_MAX, which this file doesn't include)
 
 CAudioEngine AudioEngine;
@@ -70,7 +73,13 @@ void CAudioEngine::Service()
     AEAmbienceTrackManager.Service(TrackPlayTime);
     AERadioTrackManager.Service(TrackPlayTime);
 
-    if (FindPlayerPed(0))
+    // A memory-safety fix of PC's own code (#4427, ubG; GTA_FIXES: the wiki's Fixes page): InitialisePostLoading
+    // calls Service before it makes m_pGlobalWeaponAudioEntity, so after a load PC calls ServiceAmbientGunFire on
+    // NULL. Mostly it reads no member there, but in LA's weather region, on a frame its ambient gunfire is due
+    // (EVERY_N_FRAMES(1024) on PC: a frame counter loaded as a multiple of 1024, or a new game's 0), it sets
+    // m_pGunFirePhysical's position through NULL, and in SF's fog or near LV's waterfall it starts a sound for a NULL
+    // entity. It's also undefined for every compiler. The gunfire waits for the entity, made a moment later
+    if (FindPlayerPed(0) && m_pGlobalWeaponAudioEntity)
         m_pGlobalWeaponAudioEntity->ServiceAmbientGunFire();
 
     m_CollisionAudioEntity.Service();
@@ -228,10 +237,22 @@ void CAudioEngine::Restart()
 
 void CAudioEngine::Shutdown()
 {
+    // A fix of PC's own bug (#4910): WinMain shuts the audio down at every exit, but it's initialised only at
+    // GS_INIT_ONCE (CGame::InitialiseCoreDataAfterRW), after the logo and intro movies. A window closed during the
+    // movies gets here with nothing initialised, and the frontend events below read m_pAudioEventVolumes, still NULL
+    // (PC's 507d2e calls AddAudioEvent, which faults at 4dd5a3). With no event volumes Initialise never got that far,
+    // and there's nothing to shut down
+    if (!CAEAudioEntity::m_pAudioEventVolumes)
+        return;
     if (IsRadioOn())
         AERadioTrackManager.StopRadio(NULL, true);
+    // (fix) PC waited here for the ambience track to stop whatever the window's state, but the stream thread that
+    // stops it does nothing while the game is in the background (CAEStreamThread::MainLoop tests IsForeground). A game
+    // quit while another window had the focus (closed from a task bar, killed from a terminal, a session's end) in an
+    // interior or anywhere else with an ambience track spun here at full CPU for ever. In the background the track is
+    // only told to stop: Terminate, below, ends the stream thread either way
     else if (IsAmbienceTrackActive())
-        StopAmbienceTrack(true);
+        StopAmbienceTrack(IsForeground());
     else if (AECutsceneTrackManager.IsCutsceneTrackActive())
         AECutsceneTrackManager.StopCutsceneTrack();
 

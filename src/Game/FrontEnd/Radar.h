@@ -96,6 +96,9 @@
 #define RUNWAY_LIGHTS_RANGE 500.0f  // real name unknown
 #define RUNWAY_LIGHT_STEP 100  // real name unknown
 #define RUNWAY_LIGHT_TIME 3  // real name unknown
+// the runway's light moves only in a frame that starts a new RUNWAY_LIGHT_FRAME_MS of the game clock (#4956): every
+// frame at PC's 25 fps
+#define RUNWAY_LIGHT_FRAME_MS 40
 
 // the 3D markers over blips (DrawBlips): a mission blip's cylinder (alpha and pulse period) and an entity's cone (pulse
 // period, pulse fraction and rotation rate; the cylinder pulses as much). Real names unknown: Android has the literals
@@ -271,7 +274,7 @@ typedef struct
     UInt8 bBlipFade : 1;
     UInt8 nCoordBlipAppearance : 2;
     UInt8 nBlipDisplayFlag : 2;  // 0x26
-    UInt8 BlipType : 4;  // gtasa-windows-matching#32: eBlipType's values, in 4 bits as Android has them
+    UInt8 BlipType : 4;  // #4452: eBlipType's values, in 4 bits as Android has them
 } sRadarTrace;
 
 class CRadar

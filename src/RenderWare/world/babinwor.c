@@ -670,7 +670,7 @@ static RpPlaneSector *PlaneSectorStreamRead(RwStream *stream, RwUInt8 **memory, 
     RwUInt32 version;
     _rpPlaneSector ps;
     RpPlaneSector *planeSector;
-    /* Accepted as the original's: classes RW and T, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH gtasa-windows-matching#11's flag). The
+    /* Accepted as the original's: classes RW and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2864's flag). The
        subtree arms' version tests compare their `||` with FALSE. The SDK object (rpworld.lib, VC6's own output) needs
        each arm's bad-version block walked ahead of the read, which VC6 does when the `||` is a value (this comparison,
        or a flag local, or an inlined helper, all the same bytes) but not for a `||` tested in the arm (or `&&`, nested
@@ -731,7 +731,7 @@ static RpPlaneSector *PlaneSectorStreamRead(RwStream *stream, RwUInt8 **memory, 
 
         planeSector->leftSubTree = (RpSector *)WorldSectorStreamRead(stream, memory, world, flags);
 
-        /* FAKEMATCH (gtasa-windows-matching#11): the empty then-arm stops VC6 cross-jumping this with the left plane arm (plain 28 lines) */
+        /* FAKEMATCH (#2864): the empty then-arm stops VC6 cross-jumping this with the left plane arm (plain 28 lines) */
         if (planeSector->leftSubTree)
         {
         }

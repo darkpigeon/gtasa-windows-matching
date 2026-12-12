@@ -33,7 +33,7 @@ protected:
         uint32 m_nameHashKey;
         int16 m_boneTag;
     };
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3258).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3258).
     // libGTASA's DWARF and Android have a plain `uint16 m_bitsFlag`, tested with IsFlagSet. The
     // destructor (4d0c30), the bitfield's one user, shifts a byte as a bitfield's read does (`mov al, [ecx + 4]; shr al,
     // 3; test al, 1`), where IsFlagSet, with our body or Android's `!= 0`, gives `test byte ptr [ecx + 4], 8` (19 bytes)
@@ -104,7 +104,9 @@ inline float DecompressKeyframeTimeFloat(const CompressedFloat i)
 
 inline CompressedFloat CompressAnimTranslationFloat(const float f)
 {
-    return f * COMPRESSED_ANIM_TRANSLATION_SCALE;
+    // the ports (#4427, ubG): PC's __ftol2 keeps the low 16 bits of its 64-bit integer (dma.h's ClFtol), so a
+    // translation past the 16 bits wraps (UBSan saw -56876 and 7e25), as in CompressedFloat.h's compressions
+    return (CompressedFloat)ClFtol(f * COMPRESSED_ANIM_TRANSLATION_SCALE);
 }
 
 inline float DecompressAnimTranslationFloat(const CompressedFloat i)

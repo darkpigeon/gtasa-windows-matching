@@ -1,5 +1,5 @@
-// FAKEMATCH (gtasa-windows-matching#38): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Audio/AEUserRadioTrackManager.h"
 #include "../Vehicles/VehicleAnimGroupData.h"
 #include <float.h>
@@ -74,7 +74,7 @@ enum eMovementChoices
     GETIN_ROT_STILL,
 };
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the 4.0f, 8.0f and 16.0f blend deltas (tuning,
+// The numbers left bare in this file (#4452) are Android's literals too: the 4.0f, 8.0f and 16.0f blend deltas (tuning,
 // as in every task), the look at's 350 ms blend, random rolls (`& 1023) > 512` an even chance, percentages out of 100,
 // the smoke's pick of 15 and the bops' out of 1000), a beat's length from beats a minute (60 s, 1000 ms) and the tuning
 // floats of each task
@@ -232,7 +232,7 @@ void CTaskComplexEnterCar::GetCameraStickModifier(CPed *pPed, float fCamDist, fl
 // libGTASA's rows: an early `return NULL` for each of m_pTargetVehicle and GetSubTask() (1981:5, 1984:5), nSubTaskType
 // declared at function scope (1987:21), and one condition a line. PC compares the types one by one in this order,
 // which cl 13 never gives a switch (it sorts the cases into a tree), so PC's is the `||` chain (fmt, 2026-11-23; was
-// FAKEMATCH sa_modern#3818, an invented bAvoid flag). (rvs) libGTASA's jump table sits at 1990:2: clang puts a chain it folds
+// FAKEMATCH #3818, an invented bAvoid flag). (rvs) libGTASA's jump table sits at 1990:2: clang puts a chain it folds
 // into a switch at its first `||`, here leading the second line at the if's column. The braced return (2006:10) and
 // the closing brace (2010:1) place the rest; an r15c splice of this text gives every row. Was an RV note (fmt): with
 // the `||` at the line ends, the row was at the first one's column on the if's line
@@ -529,9 +529,9 @@ CTask *CTaskComplexEnterCar::CreateSubTask(const int iSubTaskType, CPed *pPed)
 }
 
 // SecuROM patched one instruction here, `push 516h` at 63f8a8 (a `jmp` to its stub in the cracked exe,
-// tools/securom/rewritten.csv 63f8a8-63f8ad); this gives our base's restored bytes for it, and the rest is cl's (sa_modern#2526).
-// (dC, 2026-11-16) Matched with two invented parts (was FAKEMATCH sa_modern#2862, accepted as class U by the maintainer on
-// gtasa-windows-matching#16, 2026-11-20; one since (cols) below untagged the if/else, so
+// tools/securom/rewritten.csv 63f8a8-63f8ad); this gives our base's restored bytes for it, and the rest is cl's (#2526).
+// (dC, 2026-11-16) Matched with two invented parts (was FAKEMATCH #2862, accepted as class U by the maintainer on
+// #3296, 2026-11-20; one since (cols) below untagged the if/else, so
 // only the eight cases' tag is left, at the switch), both scratch-register (round-robin) turns whose
 // code the cross-jumper deletes afterwards: the !HasAchievedDoor FINISHED as the else of an if round the rest of the
 // GO_TO_CAR_DOOR case (its pick then comes after the door-not-ready FINISHED arm's, so the ALIGN case's vtable load at
@@ -736,10 +736,11 @@ CTask *CTaskComplexEnterCar::CreateNextSubTask(CPed *pPed)
                         else
                             pNextSubTask = CreateSubTask(CTaskTypes::TASK_FINISHED, pPed);
                     }
+                    // A fix of PC's own read (#4427, ubF): a door with no passenger seat gives index -1, and PC reads
+                    // pPassengers[-1], its pDriver
                     else if (m_pDraggedPed && !m_bAsDriver &&
                              m_pDraggedPed ==
-                                 m_pTargetVehicle->pPassengers[CCarEnterExit::ComputePassengerIndexFromCarDoor(
-                                     *m_pTargetVehicle, m_iTargetDoor)])
+                                 CCarEnterExit::ComputePassengerFromCarDoor(*m_pTargetVehicle, m_iTargetDoor))
                     {
                         if (CCarEnterExit::CarHasDoorToClose(*m_pTargetVehicle, m_iTargetDoor))
                             pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_CAR_CLOSE_DOOR_FROM_OUTSIDE, pPed);
@@ -847,7 +848,11 @@ CTask *CTaskComplexEnterCar::CreateNextSubTask(CPed *pPed)
                     {
                         CEventDraggedOutCar event(m_pTargetVehicle, pPed, true);
                         m_pTargetVehicle->pDriver->GetPedIntelligence()->AddEvent(event, true);
-                        if (m_pTargetVehicle->pDriver->IsAlive())
+                        // Fix from SilentPatch (MIT, by Silent): the leave-and-die task is for a dead driver, as the
+                        // door-closing case below has it. PC's test is the wrong way round, so a ped entering from the
+                        // front passenger side with the door left open (the player holding throttle or brake) made a
+                        // live driver get out and die, and a dead one get out and walk off
+                        if (!m_pTargetVehicle->pDriver->IsAlive())
                             m_pTargetVehicle->pDriver->GetPedIntelligence()->AddTaskPrimaryMaybeInGroup(
                                 new CTaskComplexLeaveCarAndDie(m_pTargetVehicle,
                                                                CCarEnterExit::ComputeTargetDoorToExit(
@@ -924,7 +929,7 @@ CTask *CTaskComplexEnterCar::CreateNextSubTask(CPed *pPed)
             else
                 pNextSubTask = CreateSubTask(CTaskTypes::TASK_FINISHED, pPed);
             break;
-        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2862).
+        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2862).
         // Android has these eight in one label list; written apart, in Android's order but with
         // WAIT_UNTIL_PED_OUT_CAR ahead of SET_PED_IN_AS_DRIVER, for the FINISHED stub each one reaches. libGTASA's rows
         // CONTRADICT this layout here: FALL_AND_GET_UP's CreateFirstSubTask is at TaskCar.cpp:2926 and the
@@ -1191,9 +1196,10 @@ CTask *CTaskComplexEnterCar::CreateNextSubTask_AfterSimpleCarAlign(CPed *pPed)
                 else
                     pNextSubTask = CreateSubTask(CTaskTypes::TASK_FINISHED, pPed);
             }
+            // A fix of PC's own read (#4427, ubF): a door with no passenger seat gives index -1, and PC reads
+            // pPassengers[-1], its pDriver
             else if (m_pDraggedPed && !m_bAsDriver &&
-                     m_pDraggedPed == m_pTargetVehicle->pPassengers[CCarEnterExit::ComputePassengerIndexFromCarDoor(
-                                          *m_pTargetVehicle, m_iTargetDoor)])
+                     m_pDraggedPed == CCarEnterExit::ComputePassengerFromCarDoor(*m_pTargetVehicle, m_iTargetDoor))
             {
                 if (CCarEnterExit::CarHasDoorToClose(*m_pTargetVehicle, m_iTargetDoor))
                     pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_CAR_CLOSE_DOOR_FROM_OUTSIDE, pPed);
@@ -1542,10 +1548,10 @@ CTask *CTaskComplexEnterCarAsPassengerTimed::ControlSubTask(CPed *pPed)
     if (m_timer.IsOutOfTime() && m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL) &&
         !pPed->m_nPedFlags.bInVehicle)
     {
+        // A fix of PC's own read (#4427, ubF): seat 0 ("any") gives index -1, and with no seat free PC reads
+        // pPassengers[-1], its pDriver
         if ((m_iTargetSeat == 0 && m_pTargetVehicle->m_nNumPassengers < m_pTargetVehicle->m_nMaxPassengers) ||
-            m_pTargetVehicle
-                    ->pPassengers[CCarEnterExit::ComputePassengerIndexFromCarDoor(*m_pTargetVehicle, m_iTargetSeat)] ==
-                NULL)
+            CCarEnterExit::ComputePassengerFromCarDoor(*m_pTargetVehicle, m_iTargetSeat) == NULL)
         {
             CTaskSimpleCarSetPedInAsPassenger *p =
                 new CTaskSimpleCarSetPedInAsPassenger(m_pTargetVehicle, m_iTargetSeat, NULL);
@@ -2253,7 +2259,7 @@ CTask *CTaskComplexLeaveCar::CreateSubTask(const int iSubTaskType, CPed *pPed)
     case CTaskTypes::TASK_SIMPLE_PAUSE:
         pSubTask = new CTaskSimplePause(-1);
         break;
-    // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#3418). Android has
+    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3418). Android has
     // no default, but spliced into Android's file under r15c it gives libGTASA's code, location lists and rows (its
     // store has no row of its own), so libGTASA can't tell; without it cl lowers the switch to a sub chain
     default:
@@ -2304,7 +2310,7 @@ CTask *CTaskComplexLeaveCar::CreateNextSubTask(CPed *pPed)
                 // Each case tests the seat and the flag in an `if`, where Android computes the bool: the original's
                 // line table has the seat's load, the flag's and the branch on one line (TaskCar.cpp:5072:39, :73 and
                 // :20), and the condition starts too far left to be an assignment's right-hand side.
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#983).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #983).
                 // Android sets the door unconditionally; only the door in an else lets cl jump from
                 // each case straight to the force-out block, as the original does
                 switch (m_iTargetDoor)
@@ -3248,7 +3254,11 @@ bool CTaskSimpleCarDrive::ProcessPed(CPed *pPed)
     }
 
     // a passenger of the player's remarks on the driving, every 16384 frames (staggered by ped)
-    if ((CTimer::m_FrameCounter + pPed->RandomSeed) % CAR_DRIVE_PASSENGER_REMARK_FRAMES == 0)
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC counts the 16384 in
+    // frames, so a passenger remarked every 11 minutes at 25 fps and every 55 s at 300 fps. Here they're 40 ms of the
+    // game clock (PC's 25 fps frame), tested on a frame that starts one, so at 25 fps the rate is PC's
+    if (CTimer::IsNewStep(SPEECH_FRAME_MS) &&
+        (CTimer::GetTimeInMilliseconds() / SPEECH_FRAME_MS + pPed->RandomSeed) % CAR_DRIVE_PASSENGER_REMARK_FRAMES == 0)
     {
         if (m_pTargetVehicle->pDriver && m_pTargetVehicle->pDriver != pPed && m_pTargetVehicle->pDriver->IsPlayer())
         {
@@ -4279,9 +4289,9 @@ CTask *CTaskComplexShuffleSeats::CreateNextSubTask(CPed *pPed)
             }
             else
             {
-                const int index =
-                    CCarEnterExit::ComputePassengerIndexFromCarDoor(*m_pTargetVehicle, m_iDestinationDoor);
-                if (m_pTargetVehicle->pPassengers[index] == NULL)
+                // A fix of PC's own read (#4427, ubF): a door with no passenger seat gives index -1, and PC reads
+                // pPassengers[-1], its pDriver
+                if (CCarEnterExit::ComputePassengerFromCarDoor(*m_pTargetVehicle, m_iDestinationDoor) == NULL)
                     pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_CAR_SET_PED_IN_AS_PASSENGER, pPed);
                 else
                     pNextSubTask = CreateSubTask(CTaskTypes::TASK_FINISHED, pPed);

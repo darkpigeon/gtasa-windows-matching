@@ -72,7 +72,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script11.cpp has 7 of their 7 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints left are Android's literals too: the local text buffers' sizes, the program counter's steps in
 // ReadStreamedScriptData (past each GOTO's 2-byte command and 1-byte type, 3, then its 4-byte address), a char blip's
 // scale of 3 (as script2.cpp's ADD_BLIP_FOR_* commands), the special hydraulics' four script controls, and
@@ -391,7 +391,7 @@ int32 CStreamedScripts::FindStreamedScript(const char *pName)
 // matches Steam's 475f50. The fourth jump (dead) reads through the inline as Android's does, same bytes; the size through
 // it takes eax for edx (2026-11-19), so libGTASA's rows for the first three jumps and the size (inline rows only) are
 // still unmet.
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3464).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
 // the direct reads of the first three jumps and the size are contradicted: libGTASA's DWARF has
 // CTheScripts::ReadInt32FromScript inlined at each of them (516, 530, 544, 564), as Android's text has it
 void CStreamedScripts::ReadStreamedScriptData()
@@ -470,7 +470,7 @@ bool CStreamedScripts::LoadStreamedScript(RwStream *pStream, int32 StreamedScrip
         return false;
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA's DWARF has `streamed_script_struct *pScript` (no location) and no pMemory, and an
     // exact r15c splice of Android's `pScript = &ScriptStructures[StreamedScriptIndex]` form (pScript->SizeInBytes,
     // pScript->pStreamedScriptMemory) gives libGTASA's bytes and DIE set, but under cl 13 it changes this function's
@@ -492,6 +492,9 @@ CRunningScript *CStreamedScripts::StartNewStreamedScript(int32 StreamedScriptInd
     if (pStartOfStreamedScript)
     {
         pNewOne = CTheScripts::StartNewScript(pStartOfStreamedScript);
+        // all the scripts running (CTheScripts::AllScriptsRunning): none started, so not counted as a user
+        if (pNewOne == NULL)
+            return NULL;
         pNewOne->BaseAddressOfThisScript = pStartOfStreamedScript;
         pNewOne->bIsThisAStreamedScript = TRUE;
         SetNumUsersOfStreamedScript(StreamedScriptIndex, GetNumUsersOfStreamedScript(StreamedScriptIndex) + 1);
@@ -707,9 +710,18 @@ Int8 CRunningScript::ProcessCommands2100To2199(Int32 CurrCommand)
         return 0;
     case COMMAND_SET_CHAR_VELOCITY:
         CollectParameters(4);
+        ZComponent = *(float *)&ScriptParams[3] / TIMER_STEPS_PER_SECOND;
+        // A fix of PC's own frame-rate dependence (#4956, the wiki's Fixes page). The scripts run before the world,
+        // so a ped's speed set here gets this frame's gravity (CPhysical::ApplyGravity) before it moves: a frame of
+        // sink on top of the asked speed, 0.8 m/s at 25 fps and nearly none at high frame rates. PLCHUTE sets CJ's
+        // speed every frame, so under the canopy he came down at 5.79 m/s at 25 fps, 5.33 at 60, 5.14 at 140 and 5.03
+        // uncapped (and fell 30.6 m/s against 30.0 in free fall). Here a frame shorter than 25 fps's adds the rest of
+        // 25 fps's frame of gravity, so a set speed comes out as at 25 fps at every rate; at 25 fps nothing changes
+        if (CTimer::GetTimeStep() < SCRIPT_CHAR_VELOCITY_GRAVITY_TIME_STEP)
+            ZComponent -= PHYSICAL_GRAVITY * (SCRIPT_CHAR_VELOCITY_GRAVITY_TIME_STEP - CTimer::GetTimeStep());
         CPools::GetPedPool().GetAt(ScriptParams[0])->SetMoveSpeed(*(float *)&ScriptParams[1] / TIMER_STEPS_PER_SECOND,
                                                                   *(float *)&ScriptParams[2] / TIMER_STEPS_PER_SECOND,
-                                                                  *(float *)&ScriptParams[3] / TIMER_STEPS_PER_SECOND);
+                                                                  ZComponent);
         return 0;
     case COMMAND_GET_CHAR_VELOCITY:
     {
@@ -951,7 +963,11 @@ Int8 CRunningScript::ProcessCommands2100To2199(Int32 CurrCommand)
         else
         {
             pTask = new CTaskSimpleSetKindaStayInSamePlace(ScriptParams[1] != 0);
-            CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see CRunningScript::GivePedScriptedTask
+            if (CTaskSequences::ms_iActiveSequence >= 0)
+                CTaskSequences::ms_taskSequence[CTaskSequences::ms_iActiveSequence].AddTask(pTask);
+            else
+                delete pTask;
         }
     }
         return 0;
@@ -1172,12 +1188,15 @@ Int8 CRunningScript::ProcessCommands2100To2199(Int32 CurrCommand)
         return 0;
     case COMMAND_CREATE_BIRDS:
         CollectParameters(8);
-        NewX = ScriptParams[0];
-        NewY = ScriptParams[1];
-        NewZ = ScriptParams[2];
-        XComponent = ScriptParams[3];
-        YComponent = ScriptParams[4];
-        ZComponent = ScriptParams[5];
+        // Fix from SilentPatch (MIT, by Silent): the six coordinates are floats in the script, as every other
+        // command's, but PC converted their bits as integers (fild), so the birds were made millions of units away
+        // and never seen (no birds in "Ice Cold Killa", main.scm's only user)
+        NewX = *(float *)&ScriptParams[0];
+        NewY = *(float *)&ScriptParams[1];
+        NewZ = *(float *)&ScriptParams[2];
+        XComponent = *(float *)&ScriptParams[3];
+        YComponent = *(float *)&ScriptParams[4];
+        ZComponent = *(float *)&ScriptParams[5];
         TempVec = CVector(NewX, NewY, NewZ);
         vecTarget = CVector(XComponent, YComponent, ZComponent);
         CBirds::CreateNumberOfBirds(TempVec, vecTarget, ScriptParams[6], ScriptParams[7], false);
@@ -1563,7 +1582,7 @@ Int8 CRunningScript::ProcessCommands2000To2099(Int32 CurrCommand)
         CollectParameters(4);
         pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
         // GetTurnSpeed() where Android reads the member: the original has CPhysical::GetTurnSpeed's copy (470030)
-        // among this file's, after SetTurnSpeed's, and this is the file's one read of a turn speed (sa_modern#3751)
+        // among this file's, after SetTurnSpeed's, and this is the file's one read of a turn speed (#3751)
         TempVec = pVehicle->GetTurnSpeed();
         XComponent = *(float *)&ScriptParams[1];
         YComponent = *(float *)&ScriptParams[2];
@@ -1571,6 +1590,14 @@ Int8 CRunningScript::ProcessCommands2000To2099(Int32 CurrCommand)
         XComponent /= TIMER_STEPS_PER_SECOND;
         YComponent /= TIMER_STEPS_PER_SECOND;
         ZComponent /= TIMER_STEPS_PER_SECOND;
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC adds the spin once a
+        // frame, and LA1FIN2 ("End of the Line") calls this every frame for 800 ms to flip the Ballas' backup van
+        // when it's shot, so the faster the frame rate, the harder it tumbles: peak 4.9 rad/s at 25 fps, 38 at 140 and
+        // 79 at 300 (14 turns of yaw). It's main.scm's only use of the command. Here the spin is added per time step,
+        // 25 fps's a frame, so the van rolls over the same at every rate; at 25 fps nothing changes
+        XComponent *= CTimer::GetTimeStep() * SCRIPT_CAR_SPIN_PER_TIME_STEP;
+        YComponent *= CTimer::GetTimeStep() * SCRIPT_CAR_SPIN_PER_TIME_STEP;
+        ZComponent *= CTimer::GetTimeStep() * SCRIPT_CAR_SPIN_PER_TIME_STEP;
         VelocityVector = CVector(XComponent, YComponent, ZComponent);
         VelocityVector = Multiply3x3(pVehicle->GetMatrix(), VelocityVector);
         TempVec.x += VelocityVector.x;
@@ -1589,9 +1616,14 @@ Int8 CRunningScript::ProcessCommands2000To2099(Int32 CurrCommand)
         XComponent = *(float *)&ScriptParams[1];
         YComponent = *(float *)&ScriptParams[2];
         ZComponent = *(float *)&ScriptParams[3];
-        XComponent *= CTimer::GetTimeStep();
-        YComponent *= CTimer::GetTimeStep();
-        ZComponent *= CTimer::GetTimeStep();
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC scales the rotation
+        // speed it sets by the frame's time step, so the faster the frame rate, the slower the car spins: 2.0 times
+        // the asked speed at 25 fps, 1.7 at 30, 0.35 at 140, 0.15 at 300. Every use in main.scm sets it once, as a
+        // car is let go of its recorded path (DRUGS1, DRUGS4, DESERT9, FINALEC; CAT2 stops one with 0). Here it is
+        // 25 fps's at every rate
+        XComponent *= SCRIPT_ONE_OFF_TIME_STEP;
+        YComponent *= SCRIPT_ONE_OFF_TIME_STEP;
+        ZComponent *= SCRIPT_ONE_OFF_TIME_STEP;
         VelocityVector = CVector(XComponent, YComponent, ZComponent);
         VelocityVector = Multiply3x3(pVehicle->GetMatrix(), VelocityVector);
         if (pVehicle->m_nFlags.bIsStatic)
@@ -1711,7 +1743,9 @@ Int8 CRunningScript::ProcessCommands2000To2099(Int32 CurrCommand)
         CTheScripts::GetActualScriptThingIndex(ActualIndex, SCRIPT_THING_DECISION_MAKER);
         const int iCopy = CDecisionMakerTypes::GetDecisionMakerTypes()->CopyDecisionMaker(iDecisionMakerIndex, 0,
                                                                                           IsThisAMissionScript);
-        ScriptParams[0] = CTheScripts::GetNewUniqueScriptThingIndex(iCopy, SCRIPT_THING_DECISION_MAKER);
+        // -1 when the decision makers are taken: PC wrote ScriptReferenceIndex[-1] (#4427, see AddDecisionMaker)
+        ScriptParams[0] =
+            iCopy >= 0 ? CTheScripts::GetNewUniqueScriptThingIndex(iCopy, SCRIPT_THING_DECISION_MAKER) : -1;
         StoreParameters(1);
         if (IsThisAMissionScript)
         {
@@ -1731,7 +1765,9 @@ Int8 CRunningScript::ProcessCommands2000To2099(Int32 CurrCommand)
         CTheScripts::GetActualScriptThingIndex(ActualIndex, SCRIPT_THING_DECISION_MAKER);
         const int iCopy = CDecisionMakerTypes::GetDecisionMakerTypes()->CopyDecisionMaker(iDecisionMakerIndex, 1,
                                                                                           IsThisAMissionScript);
-        ScriptParams[0] = CTheScripts::GetNewUniqueScriptThingIndex(iCopy, SCRIPT_THING_DECISION_MAKER);
+        // -1 when the decision makers are taken: PC wrote ScriptReferenceIndex[-1] (#4427, see AddDecisionMaker)
+        ScriptParams[0] =
+            iCopy >= 0 ? CTheScripts::GetNewUniqueScriptThingIndex(iCopy, SCRIPT_THING_DECISION_MAKER) : -1;
         StoreParameters(1);
         if (IsThisAMissionScript)
         {

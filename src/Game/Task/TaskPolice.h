@@ -175,7 +175,7 @@ public:
     virtual CTask *CreateFirstSubTask(CPed *pPed);
     virtual CTask *ControlSubTask(CPed *pPed);
     CPed *GetCriminal() { return m_pCriminal; }
-    // libGTASA's DWARF declares this (TaskPolice.h:180); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (TaskPolice.h:180); no libGTASA unit defines it: a payment (#2103)
     bool AddCriminalToKill(CPed *);
 private:
     CTask *CreateSubTask(const int iSubTaskType, CPed *pPed, bool bForce) const;

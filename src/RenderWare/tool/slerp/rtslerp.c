@@ -11,7 +11,7 @@
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/tool/slerp/rtslerp.c#1 $";
 
 /* The slerp toolkit (the SDK's tool/slerp/rtslerp.obj in rtslerp.lib, which has the game's bytes). Its seven functions
-   were filed under rtbmp's chunk (sa_modern#355) as sub_7ebd50 to sub_7ec5e0: rtslerp.obj's functions have the same sizes in the
+   were filed under rtbmp's chunk (#355) as sub_7ebd50 to sub_7ec5e0: rtslerp.obj's functions have the same sizes in the
    same order, and Android's rtslerp.cpp has the same seven in that order, which gives them their names. */
 
 /* from this cosine of the angle between the two rotations up, the angle counts as zero (nearlyZeroOm) */

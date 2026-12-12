@@ -8,10 +8,11 @@
 #include "../Effects/fxSystem.h"
 #include "../Maths/Maths.h"
 #include "../Maths/Vector.h"
+#include "../Core/Timer.h"
 
 float gfFireFrequencyVariations[AE_FIRE_NUM_FREQUENCY_VARIATIONS] = {1.16f, 1.08f, 1.0f, 0.92f, 0.84f};
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the sounds' volumes in dB (the whoosh's fade
+// The numbers left bare in this file (#4452) are Android's literals too: the sounds' volumes in dB (the whoosh's fade
 // down to -30, the thrust 17 below the event's volume and rising to 3 above it, the city noise 20 above), their
 // roll-offs and pitches, and the water's 0.06 frequency variance
 
@@ -51,7 +52,11 @@ void CAEFireAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, CVector &vPositio
     }
 }
 
-#define AE_FIRE_SOUND_STEP(step) (step)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). UpdateParameters runs once a frame
+// for each fire sound: a fire's ignition whoosh comes up 2 dB a frame and then fades 0.75 dB a frame to -30 dB, and the
+// hiss of a fire put out fades 1 dB a frame. So the whoosh lasted 1.2 s at 25 fps, 0.21 s at 140 and 0.1 s at 300.
+// Here each step is a time step's, half PC's a frame, so at 25 fps (2.0 of time step) nothing changes
+#define AE_FIRE_SOUND_STEP(step) ((step)*0.5f * CTimer::GetTimeStep())
 
 void CAEFireAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
 {

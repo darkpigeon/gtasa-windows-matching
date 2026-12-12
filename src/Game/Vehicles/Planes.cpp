@@ -88,7 +88,7 @@ static const float NEVADA_UNDERCARRIGE_ANGLE = 75.0f * PI / 180.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Planes.cpp has 97 of their 97 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CPlane::CPlane(int nModelIndex, UInt8 CreatedBy) : CAutomobile(nModelIndex, CreatedBy, true)
 {
@@ -217,6 +217,15 @@ CPlane::~CPlane()
     m_VehicleAudioEntity.Terminate();
 }
 
+// a plane's smoke (burning, damaged parts, the crop duster's spray and the stunt plane's trail), a 25 fps frame
+// (#4956): PC adds it once a frame
+#define PLANE_SMOKE_PUFFS_PER_FRAME 1
+// a bashed or missing rudder, elevator or aileron's hold on its control, a time step (#4956): PC keeps 1 - 0.2 of it a
+// damage level a frame, at its 25 fps a frame being 2.0 of time step; per time step the square root of that, sqrt(0.8)
+// and sqrt(0.6) (0.7745967f squares to 0.6f exactly, no float squares to 0.8f: 0.8944272f, the nearest root, gives a
+// float one below it)
+#define PLANE_BASHED_CONTROL_KEEP_PER_TIME_STEP 0.8944272f
+#define PLANE_MISSING_CONTROL_KEEP_PER_TIME_STEP 0.7745967f
 
 void CPlane::ProcessControl()
 {
@@ -272,10 +281,15 @@ void CPlane::ProcessControl()
         CVector vel = -m_vecMoveSpeed * 5.0f;
 
         FxPrtMult_c fxMults(0.0f, 0.0f, 0.0f, 0.2f, 1.0f, 1.0f, 0.1f);
+        // A fix of PC's own frame-rate dependence (#4956): a burning plane's smoke trail, two particles a frame in PC,
+        // comes as often as at 25 fps (fx.h)
+        for (int32 puffs = FxParticlesThisFrame(PLANE_SMOKE_PUFFS_PER_FRAME, RandomSeed); puffs > 0; puffs--)
+        {
         g_fx.m_fxSysSmokeHuge->AddParticle(pFirePos, &vel, 0.0f, &fxMults, FX_NO_ZROT, FX_LIGHT_MULT_FULL,
                                            FX_LIGHT_MULT_LIMIT, false);
         g_fx.m_fxSysSmokeHuge->AddParticle(pFirePos, &vel, 0.05f, &fxMults, FX_NO_ZROT, FX_LIGHT_MULT_FULL,
                                            FX_LIGHT_MULT_LIMIT, false);
+        }
 
         if (m_fireTime <= 0 || m_nVehicleFlags.bIsDrowning)
         {
@@ -285,6 +299,10 @@ void CPlane::ProcessControl()
     }
 }
 
+// the Vortex's yaw with the handbrake on (#4956): it moves once every 40 ms, PC's frame at its 25 fps, by that frame's
+// step (2.0 of time step)
+#define VORTEX_HANDBRAKE_YAW_FRAME_MS 40
+#define VORTEX_HANDBRAKE_YAW_TIME_STEP 2.0f
 
 float HARRIER_NOZZLE_ROTATERATE = 25.0f;
 // Android's, after HARRIER_NOZZLE_ROTATERATE (its Planes.cpp:62); nothing here reads it. cl folds its constructor into a
@@ -339,11 +357,27 @@ void CPlane::ProcessControlInputs(uint8 CtrlNum)
     m_fRollControl = MIN(MAX(m_fRollControl, -1.0f), 1.0f);
     m_fPitchControl = MIN(MAX(m_fPitchControl, -1.0f), 1.0f);
 
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). With the handbrake on, the
+    // Vortex's yaw is multiplied by 1.5 below every frame and kept, and the pull to the stick here is 0.2 a time step:
+    // at 25 fps (a frame of 2.0) that's 0.6 x 1.5, 0.9 a frame, so the yaw follows the stick, but above 30 fps the
+    // 1.5 wins and the yaw locks at full lock whatever the stick (centred or full the other way, it spun at 247
+    // degrees a second from 60 fps). Here, with the handbrake on, the yaw takes 25 fps's step, the pull of a 2.0 time
+    // step and the 1.5, once every 40 ms of the game clock (PC's frame at its 25 fps), and keeps it in between
+    bool bYawStep = true;
     if (GetModelIndex() == MODEL_VORTEX)
     {
-        m_fYawControl += CTimer::GetTimeStep() *
-                         (CPad::GetPad(CtrlNum)->GetSteeringLeftRight() / PAD_STICK_RANGE - m_fYawControl) * 0.2f;
-        m_fYawControl = MIN(MAX(m_fYawControl, -1.0f), 1.0f);
+        float fYawTimeStep = CTimer::GetTimeStep();
+        if (CPad::GetPad(CtrlNum)->GetHandBrake())
+        {
+            fYawTimeStep = VORTEX_HANDBRAKE_YAW_TIME_STEP;
+            bYawStep = CTimer::IsNewStep(VORTEX_HANDBRAKE_YAW_FRAME_MS);
+        }
+        if (bYawStep)
+        {
+            m_fYawControl += fYawTimeStep *
+                             (CPad::GetPad(CtrlNum)->GetSteeringLeftRight() / PAD_STICK_RANGE - m_fYawControl) * 0.2f;
+            m_fYawControl = MIN(MAX(m_fYawControl, -1.0f), 1.0f);
+        }
     }
     else
     {
@@ -355,19 +389,23 @@ void CPlane::ProcessControlInputs(uint8 CtrlNum)
     }
 
     // Android multiplies by the MAX in place. The original keeps it deep on the x87 stack (`fmul st(1)`, popped after
-    // the store), which is what a named float local gives (PR sa_modern#2084, a value left deep on the x87 stack is a named local)
+    // the store), which is what a named float local gives (PR #2084, a value left deep on the x87 stack is a named local)
     // No steer-multiplier local, as the DWARF has none (pads, 2026-11-18: the invented fSteerMult is no longer needed).
-    // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2387). MAX's operands are
+    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2387). MAX's operands are
     // the other way round from Android's MAX(1.0f - fSpeed, 0.1f), and libGTASA can't tell them apart: its row 438 has
     // the whole MAX at the macro's column, and Android's Planes.cpp compiled under r15c with either order gives the
-    // same code and rows (mac, sa_modern#2387). Android's order, with or without its `(fSteeringLock * -PI / 180.0f)` bracket,
+    // same code and rows (mac, #2387). Android's order, with or without its `(fSteeringLock * -PI / 180.0f)` bracket,
     // differs under cl
     SetSteerAngle(m_fYawControl * -DEGTORAD(pHandling->fSteeringLock) * MAX(0.1f, 1.0f - fSpeed));
 
     if (GetModelIndex() == MODEL_VORTEX && CPad::GetPad(CtrlNum)->GetHandBrake())
     {
-        SetSteerAngle(GetSteerAngle() * 1.5f);
-        m_fYawControl *= 1.5f;
+        // between the 40 ms steps the kept yaw already has its 1.5 (above), and so has the steer angle made from it
+        if (bYawStep)
+        {
+            SetSteerAngle(GetSteerAngle() * 1.5f);
+            m_fYawControl *= 1.5f;
+        }
     }
 
     m_fThrottleControl = (CPad::GetPad(CtrlNum)->GetAccelerate() - CPad::GetPad(CtrlNum)->GetBrake()) / 255.0f;
@@ -411,9 +449,10 @@ void CPlane::ProcessControlInputs(uint8 CtrlNum)
     if (GetModelIndex() == MODEL_HYDRA && CMaths::Abs(CPad::GetPad(CtrlNum)->GetCarGunUpDown()) > 10.0f)
     {
         m_nOldSuspensionHydraulics = m_nSuspensionHydraulics;
-        m_nSuspensionHydraulics =
-            MAX(0, m_nSuspensionHydraulics + (int16)(CTimer::GetTimeStep() * CPad::GetPad(CtrlNum)->GetCarGunUpDown() *
-                                                     HARRIER_NOZZLE_ROTATERATE / PAD_STICK_RANGE));
+        // the move's fraction carried (CAutomobile::MovingPartStep, #4956; once, out of MAX, which reads its arguments
+        // twice)
+        int16 nMove = MovingPartStep(CPad::GetPad(CtrlNum)->GetCarGunUpDown() * HARRIER_NOZZLE_ROTATERATE / PAD_STICK_RANGE);
+        m_nSuspensionHydraulics = MAX(0, m_nSuspensionHydraulics + nMove);
 
         if (m_nSuspensionHydraulics > HARRIER_NOZZLE_ROTATE_LIMIT)
             m_nSuspensionHydraulics = HARRIER_NOZZLE_ROTATE_LIMIT;
@@ -493,8 +532,22 @@ void CPlane::ProcessFlyingCarStuff()
             if (m_aCarNodes[nComp] && nDamageLevel > 0)
             {
                 int nBounceIndex = -1;
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A damaged
+                // rudder, elevator or aileron multiplied its control by 1 - 0.2 a damage level every frame, against
+                // ProcessControlInputs' pull to the stick of 0.2 a time step, so the higher the frame rate the less
+                // of the stick a damaged plane answered: a bashed aileron held 62% of full stick at 25 fps, 22% at
+                // 140, 12% at 300 and 1% uncapped. Here the control keeps that share a 25 fps frame, per time step
+                float fControlKeep = CMaths::Pow(nDamageLevel == DT_PLANE_BASHED ? PLANE_BASHED_CONTROL_KEEP_PER_TIME_STEP
+                                                                                 : PLANE_MISSING_CONTROL_KEEP_PER_TIME_STEP,
+                                                 CTimer::GetTimeStep());
                 // original bug: reads past BouncingPanels[2] into ChassisDoor
-                for (int i = 0; i <= NUM_BOUNCING_PANELS; i++)
+                // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page): the panels there are. PC's fourth
+                // pass reads past BouncingPanels into ChassisDoor, which is undefined behaviour: gcc (16, -O2) takes it
+                // as proof that the loop ends by the third panel, never tests that one and gives every component not on
+                // the first two panels the third panel's index, so a damaged plane's controls bounced and pulled as if
+                // their part had a panel. PC's fourth read of ChassisDoor's m_fOpenAngle never matches a component in
+                // play
+                for (int i = 0; i < NUM_BOUNCING_PANELS; i++)
                 {
                     if (BouncingPanels[i].m_nComponentIndex == nComp)
                     {
@@ -532,7 +585,7 @@ void CPlane::ProcessFlyingCarStuff()
                     static float PLANE_YAW_DAMAGE_BOUNCEVAR = 0.002f;
                     static float PLANE_YAW_DAMAGE_BOUNCEMULT = 10.0f;
 
-                    m_fYawControl *= (1.0f - 0.2f * nDamageLevel);
+                    m_fYawControl *= fControlKeep;
                     m_fYawControl += nDamageLevel * nDamageLevel * fDamageControlSpeed *
                                      CGeneral::GetRandomNumberInRange(-PLANE_YAW_DAMAGE_VAR, PLANE_YAW_DAMAGE_VAR) *
                                      CTimer::GetTimeStep();
@@ -563,7 +616,7 @@ void CPlane::ProcessFlyingCarStuff()
                     static float PLANE_PITCH_DAMAGE_BOUNCEVAR = 0.002f;
                     static float PLANE_PITCH_DAMAGE_BOUNCEMULT = 10.0f;
 
-                    m_fPitchControl *= (1.0f - 0.2f * nDamageLevel);
+                    m_fPitchControl *= fControlKeep;
                     m_fPitchControl +=
                         nDamageLevel * nDamageLevel * fDamageControlSpeed *
                         CGeneral::GetRandomNumberInRange(-PLANE_PITCH_DAMAGE_VAR, PLANE_PITCH_DAMAGE_VAR) *
@@ -596,7 +649,7 @@ void CPlane::ProcessFlyingCarStuff()
                     static float PLANE_ROLL_DAMAGE_BOUNCEVAR = 0.002f;
                     static float PLANE_ROLL_DAMAGE_BOUNCEMULT = 10.0f;
 
-                    m_fRollControl *= (1.0f - 0.2f * nDamageLevel);
+                    m_fRollControl *= fControlKeep;
                     m_fRollControl += nDamageLevel * nDamageLevel * fDamageControlSpeed *
                                       CGeneral::GetRandomNumberInRange(-PLANE_ROLL_DAMAGE_VAR, PLANE_ROLL_DAMAGE_VAR) *
                                       CTimer::GetTimeStep();
@@ -624,7 +677,10 @@ void CPlane::ProcessFlyingCarStuff()
                 }
             }
 
+            // A fix of PC's own frame-rate dependence (#4956): a damaged part's smoke, one particle a frame in PC (or
+            // one frame in eight, slow), as often as at 25 fps
             if (fDamageRatio > 0.0f && !m_nVehicleFlags.bIsDrowning &&
+                FxParticlesThisFrame(PLANE_SMOKE_PUFFS_PER_FRAME, RandomSeed) > 0 &&
                 (fDamageControlSpeed > 0.3f || (CGeneral::GetRandomNumber() & 7) == 0))
             {
                 CVector camToVeh = GetPosition() - TheCamera.GetPosition();
@@ -857,7 +913,10 @@ void CPlane::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDamageEn
                     nClosestComponent <= PLANE_GEAR_R)
                 {
                     // the original walks four panels: the fourth reads past BouncingPanels into ChassisDoor
-                    for (int i = 0; i <= 3; i++)
+                    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as ProcessFlyingCarStuff's: the
+                    // panels there are, without the fourth pass into ChassisDoor, which newer compilers may leave out
+                    // or bend
+                    for (int i = 0; i < NUM_BOUNCING_PANELS; i++)
                     {
                         if (BouncingPanels[i].GetCompIndex() == -1)
                         {
@@ -904,12 +963,25 @@ void CPlane::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDamageEn
     }
 }
 
+// The rotation of frame pFrom given to frame pTo, which keeps its position (for SilentPatch's extra flaps, in PreRender)
+static void CopyFrameRotation(RwFrame *pFrom, RwFrame *pTo)
+{
+    if (pFrom == NULL || pTo == NULL)
+        return;
+
+    RwMatrix *pToMatrix = RwFrameGetMatrix(pTo);
+    const RwMatrix *pFromMatrix = RwFrameGetMatrix(pFrom);
+    pToMatrix->right = pFromMatrix->right;
+    pToMatrix->up = pFromMatrix->up;
+    pToMatrix->at = pFromMatrix->at;
+    RwMatrixUpdate(pToMatrix);
+}
 
 // (tvapply, 2026-11-15) The original's text per libGTASA's rows (fAngle on a line of its own at the three quat.Set
 // sites, the propeller as `fRotationDirn * 2.0f * m_fPropellerAngle`) is 2285 bytes off with any count of 0-20 unused
 // ints: the first difference is the frame (a call result at [esp+18h] for 10h), so the fAngle splits are a
 // frame-packing question before they're a temporary count.
-// (near8, 2026-11-14) MATCHES with FAKEMATCH sa_modern#2371. The hydraulics test's load order isn't a scheduler tie at heart:
+// (near8, 2026-11-14) MATCHES with FAKEMATCH #2371. The hydraulics test's load order isn't a scheduler tie at heart:
 // the two loads tie (prio 40960) and the first in the block wins, but the block order comes from the compare's
 // operand ranks. m_nSuspensionHydraulics is read for fNozzleAngle first, so cl keeps its address in a CSE temporary
 // (tv2168) and the compare reads `(cvt [tv2168+0])`, rank (n mod 4)*4000h+0x24 = 0x24, below the global limit's
@@ -983,7 +1055,7 @@ void CPlane::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDamageEn
 // (batch3, 2026-11-18) The propeller step and the second aileron's flap offset have Android's operand orders, as
 // libGTASA's columns give them (1001: m_fEngineSpeed first; 1095: PLANE_FLAPS_MOVE_FLAP_DIST first); same bytes. With
 // them the pad is still exactly 10 (0-9 and 11-14 leave 19-1161 bytes) and the bracket still 8 bytes at +aea.
-// (unr, 2026-11-24) The pad's ten unused locals (FAKEMATCH sa_modern#2371) are gone: ten values are held in used locals instead
+// (unr, 2026-11-24) The pad's ten unused locals (FAKEMATCH #2371) are gone: ten values are held in used locals instead
 // (wheelRatio, fPitch, fPropStep, nModelIndex, fGearDownLiftMult, fThrottle, fUpSpeed, fAbsDotProd, fStreakAlpha,
 // nStreakId), which number the skirt DotProducts' argument temporaries as the pad did. Same bytes.
 void CPlane::PreRender()
@@ -1037,7 +1109,9 @@ void CPlane::PreRender()
                     m_aWheelPitchAngles[i] = -fPitch;
                 }
                 else
-                    m_aWheelPitchAngles[i] *= 0.95f;
+                    // the Andromada's wheels level off by 0.95 a frame in the air, here per time step (#4956,
+                    // GTA_FIXES), as at PC's 25 fps
+                    m_aWheelPitchAngles[i] *= CMaths::Pow(WHEEL_AIR_SPIN_SLOW_PER_TIME_STEP, CTimer::GetTimeStep());
             }
         }
     }
@@ -1071,7 +1145,7 @@ void CPlane::PreRender()
                 vecDirn.Normalise();
             }
 
-            // the angle is the argument itself, not fAngle (sa_modern#2371): see the note above PreRender
+            // the angle is the argument itself, not fAngle (#2371): see the note above PreRender
             quat.Set((RwV3d *)&vecDirn, m_fYawControl * (PLANE_RUDDER_ANGLE * PI / 180.0f));
             quat.Get(matrix.GetRwMatrix());
 
@@ -1107,7 +1181,7 @@ void CPlane::PreRender()
                 vecDirn.Normalise();
             }
 
-            // the angle is the argument itself, not fAngle (sa_modern#2371): see the note above PreRender
+            // the angle is the argument itself, not fAngle (#2371): see the note above PreRender
             quat.Set((RwV3d *)&vecDirn, fExtendFlapAngle + m_fRollControl * (PLANE_AILERON_ANGLE * PI / 180.0f));
             quat.Get(matrix.GetRwMatrix());
             if (fExtendFlapsMult > 1.0f)
@@ -1131,7 +1205,7 @@ void CPlane::PreRender()
 
                 vecDirn.x *= -1.0f;
 
-                // the angle is the argument itself, not fAngle (sa_modern#2371): see the note above PreRender
+                // the angle is the argument itself, not fAngle (#2371): see the note above PreRender
                 quat.Set((RwV3d *)&vecDirn, m_fRollControl * (PLANE_AILERON_ANGLE * PI / 180.0f) - fExtendFlapAngle);
                 quat.Get(matrix.GetRwMatrix());
                 if (fExtendFlapsMult > 1.0f)
@@ -1190,7 +1264,7 @@ void CPlane::PreRender()
     {
         if (m_aCarNodes[nCompStatic])
         {
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2371).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2371).
             // the bracket adds the C2 temporary that orders the hydraulics test's loads
             SetComponentRotation(m_aCarNodes[nCompStatic], ROT_AXIS_Y, (fRotationDirn * m_fPropellerAngle) * 2.0f,
                                  true);
@@ -1332,6 +1406,11 @@ void CPlane::PreRender()
             {
                 CVector offset0(0.7f, -0.45f, 0.05f);
                 CMatrix nozzleMat = GetMatrix() * *(CMatrix *)pNozzleMat1;
+                // Fix from SilentPatch (MIT, by Silent; by B1ack_Wh1te): the product's RwMatrix flags are cleared.
+                // CMatrix's operator* leaves them (the word after the right vector) as the stack had them, and the jet
+                // system copies them with the matrix, so where they held rwMATRIXINTERNALIDENTITY RenderWare took the
+                // nozzle's matrix for the identity and drew the Hydra's thrust at the map's origin (thrusters missing)
+                rwMatrixSetFlags((RwMatrix *)&nozzleMat, 0);
                 m_fxSysNozzle[0]->SetMatrix((RwMatrix *)&nozzleMat);
                 m_fxSysNozzle[0]->SetOffsetPos((RwV3d *)&offset0);
                 m_fxSysNozzle[0]->SetConstTime(true, thrust);
@@ -1341,6 +1420,7 @@ void CPlane::PreRender()
             {
                 CVector offset1(-0.82f, -0.45f, 0.05f);
                 CMatrix nozzleMat = GetMatrix() * *(CMatrix *)pNozzleMat1;
+                rwMatrixSetFlags((RwMatrix *)&nozzleMat, 0);  // Fix from SilentPatch (MIT, by Silent): as nozzle 0's
                 m_fxSysNozzle[1]->SetMatrix((RwMatrix *)&nozzleMat);
                 m_fxSysNozzle[1]->SetOffsetPos((RwV3d *)&offset1);
                 m_fxSysNozzle[1]->SetConstTime(true, thrust);
@@ -1350,6 +1430,7 @@ void CPlane::PreRender()
             {
                 CVector offset2(0.63f, -0.45f, 0.07f);
                 CMatrix nozzleMat = GetMatrix() * *(CMatrix *)pNozzleMat2;
+                rwMatrixSetFlags((RwMatrix *)&nozzleMat, 0);  // Fix from SilentPatch (MIT, by Silent): as nozzle 0's
                 m_fxSysNozzle[2]->SetMatrix((RwMatrix *)&nozzleMat);
                 m_fxSysNozzle[2]->SetOffsetPos((RwV3d *)&offset2);
                 m_fxSysNozzle[2]->SetConstTime(true, thrust);
@@ -1359,6 +1440,7 @@ void CPlane::PreRender()
             {
                 CVector offset3(-0.75f, -0.45f, 0.07f);
                 CMatrix nozzleMat = GetMatrix() * *(CMatrix *)pNozzleMat2;
+                rwMatrixSetFlags((RwMatrix *)&nozzleMat, 0);  // Fix from SilentPatch (MIT, by Silent): as nozzle 0's
                 m_fxSysNozzle[3]->SetMatrix((RwMatrix *)&nozzleMat);
                 m_fxSysNozzle[3]->SetOffsetPos((RwV3d *)&offset3);
                 m_fxSysNozzle[3]->SetConstTime(true, thrust);
@@ -1480,7 +1562,8 @@ void CPlane::PreRender()
         float fAbsDotProd = CMaths::Abs(dotProd);
         dotProd = fAbsDotProd - 32.0f;
         float fStreakAlpha = MAX(0.0f, dotProd);
-        uint8 alpha = fStreakAlpha;
+        // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); 256 and more wrap
+        uint8 alpha = (uint8)ClFtol(fStreakAlpha);
 
         CVector wingOffset = pModelInfo->GetPosnOnVehicle(VEHICLE_MISC_D_POSN);
         CVector wingOffset2 = wingOffset;
@@ -1498,7 +1581,9 @@ void CPlane::PreRender()
         CMotionBlurStreaks::RegisterStreak((u_native)this + 1, 255, 255, 255, alpha, wingPos1, wingPos2);
     }
 
-    if (m_fxActive)
+    // A fix of PC's own frame-rate dependence (#4956): the crop duster's spray and the stunt plane's smoke, one
+    // particle a frame in PC, as often as at 25 fps
+    if (m_fxActive && FxParticlesThisFrame(PLANE_SMOKE_PUFFS_PER_FRAME, RandomSeed) > 0)
     {
         if (GetModelIndex() == MODEL_CROPDUST)
         {
@@ -1524,6 +1609,19 @@ void CPlane::PreRender()
     if (GetModelIndex() == MODEL_SKIMMER && m_nPhysicalFlags.bIsInWater)
         DoBoatSplashes(GunElevation);
 
+    // Fix from SilentPatch (MIT, by Silent): flaps the models have that PC never moved follow the ones it moves. The
+    // Beagle's other elevator half is the frame its model names gear_l (PLANE_GEAR_L), which turns as elevator_r does;
+    // the Stuntplane's upper wing ailerons are its misc_a and misc_b, which turn as the lower ones do. (The Dodo's
+    // elevator, a frame its model names "elevator", is found by the hierarchy typo fix)
+    if (GetModelIndex() == MODEL_BEAGLE)
+    {
+        CopyFrameRotation(m_aCarNodes[PLANE_ELEVATOR_R], m_aCarNodes[PLANE_GEAR_L]);
+    }
+    else if (GetModelIndex() == MODEL_STUNT)
+    {
+        CopyFrameRotation(m_aCarNodes[PLANE_AILERON_L], m_aCarNodes[PLANE_MISC_A]);
+        CopyFrameRotation(m_aCarNodes[PLANE_AILERON_R], m_aCarNodes[PLANE_MISC_B]);
+    }
 }
 
 void CPlane::Render()
@@ -1552,6 +1650,13 @@ void CPlane::Fix()
 
     m_nVehicleFlags.bIsDamaged = false;
 
+    // Fix from SilentPatch (MIT, by Silent): a fixed plane's moving parts stop bouncing. Damage sets its rudder,
+    // elevators and ailerons swinging as bouncing panels (CPlane::VehicleDamage), which PC's Fix left as they were.
+    // The Vortex keeps panel 0, which its constructor set up
+    for (int32 i = GetModelIndex() == MODEL_VORTEX ? 1 : 0; i < NUM_BOUNCING_PANELS; i++)
+    {
+        BouncingPanels[i].m_nComponentIndex = -1;
+    }
 }
 
 void CPlane::SetupDamageAfterLoad()
@@ -1603,7 +1708,7 @@ void CPlane::OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio, b
 
 // GetATanOfXY's y difference is in parentheses: without them the `add esp, 8` after FindPlayerCoors comes right after
 // the `fild`, where the original has it just before the arguments to GetATanOfXY (with the x difference in parentheses
-// too, 10 bytes). DoPlaneGenerationAndRemoval below only matches with this body ahead of it in the file (sa_modern#1668)
+// too, 10 bytes). DoPlaneGenerationAndRemoval below only matches with this body ahead of it in the file (#1668)
 void CPlane::FindPlaneCreationCoors(CVector *pCoors, CVector *pTargetCoors, float *pPlaneOrientation,
                                     float *pFlightHeight, bool bBigPlane)
 {
@@ -1641,8 +1746,14 @@ void CPlane::FindPlaneCreationCoors(CVector *pCoors, CVector *pTargetCoors, floa
         CColBox NotUsed;
         CColSphere Sphere;
         Sphere.Set(15.0f, *pCoors, 0, 0, COL_LIGHTING_FULL);
+        // Fix from SilentPatch (MIT, by Silent): CheckCameraCollisionBuildings takes a sector's numbers, as
+        // CCollision::BuildCacheOfCameraCollision gives them, and PC passes the plane's position, which
+        // CWorld::GetSector clamps to the map's edge sectors: the 15 m sphere was never tested against the buildings
+        // around the plane, so it could be made inside one and crash at once
         if (CWorld::GetIsLineOfSightClear(*pCoors, VecEnd, true, false, false, false, false, false, false) &&
-            !CCollision::CheckCameraCollisionBuildings(pCoors->x, pCoors->y, &NotUsed, &Sphere, &Sphere, &Sphere))
+            !CCollision::CheckCameraCollisionBuildings((int32)SECTOR_FROM_COORD(pCoors->x),
+                                                       (int32)SECTOR_FROM_COORD(pCoors->y), &NotUsed, &Sphere, &Sphere,
+                                                       &Sphere))
             bClearRun = true;
         else
             IncreasedHeight += PLANE_CREATE_HEIGHT_STEP;
@@ -1693,7 +1804,7 @@ bool CPlane::AreWeInNoBigPlaneZone()
 {
     CVector TestCoors = TheCamera.GetPosition();
 
-    // Android's form, which matches with its literals (sa_modern#3464 had it 103 bytes off with named constants)
+    // Android's form, which matches with its literals (#3464 had it 103 bytes off with named constants)
     if ((TestCoors - CVector(1522.0f, -1237.0f, 0.0f)).Magnitude2D() < 800.0f)
         return true;
 
@@ -1723,7 +1834,12 @@ void CPlane::DoPlaneGenerationAndRemoval()
                     if (FindPlayerVehicle()->GetModelIndex() != MODEL_AT400 &&
                         FindPlayerVehicle()->GetModelIndex() != MODEL_ANDROM)
                     {
-                        if (CTimer::GetTimeInMilliseconds() > GenPlane_LastTimeGenerated + PLANE_GEN_POLICE_PLANE_TIME)
+                        // A fix of PC's own (#4427, wrapA): PC tests `GetTimeInMilliseconds() >
+                        // GenPlane_LastTimeGenerated + ...` here and below, so after the clock wrapped at 2^32 ms
+                        // (49.7 days, which a save carries on) no plane was made until it came back round past the
+                        // last one's time. The time since the last one (only ever the clock's time, or 0) is now
+                        // the unsigned difference, the same below the wrap
+                        if (CTimer::GetTimeInMilliseconds() - GenPlane_LastTimeGenerated > PLANE_GEN_POLICE_PLANE_TIME)
                         {
                             Int32 NumPolicePlanes = 0;
                             CVehiclePool &VehPool = CPools::GetVehiclePool();
@@ -1760,7 +1876,7 @@ void CPlane::DoPlaneGenerationAndRemoval()
                             !(FindPlayerVehicle() &&
                               (FindPlayerVehicle()->GetVehicleAppearance() == APR_HELI ||
                                FindPlayerVehicle()->GetVehicleAppearance() == APR_PLANE)) &&
-                            CTimer::GetTimeInMilliseconds() > GenPlane_LastTimeGenerated + PLANE_GEN_SMALL_PLANE_TIME)
+                            CTimer::GetTimeInMilliseconds() - GenPlane_LastTimeGenerated > PLANE_GEN_SMALL_PLANE_TIME)
                         {
                             switch (CGeneral::GetRandomNumber() & 7)
                             {
@@ -1787,7 +1903,7 @@ void CPlane::DoPlaneGenerationAndRemoval()
                     {
                         if (CPopCycle::m_bCurrentZoneIsGangArea && !CTheScripts::IsPlayerOnAMission())
                         {
-                            if (CTimer::GetTimeInMilliseconds() > GenPlane_LastTimeGenerated + PLANE_GEN_GANG_HELI_TIME)
+                            if (CTimer::GetTimeInMilliseconds() - GenPlane_LastTimeGenerated > PLANE_GEN_GANG_HELI_TIME)
                             {
                                 GenPlane_Status = PGEN_PLANEPENDING;
                                 GenPlane_ModelIndex = MODEL_POLMAV;
@@ -1809,7 +1925,7 @@ void CPlane::DoPlaneGenerationAndRemoval()
                             CWeather::WeatherRegion != WEATHERREGION_DESERT && !CPopCycle::m_bCurrentZoneIsGangArea &&
                             CWeather::OldWeatherType != WEATHER_SANDSTORM_DESERT &&
                             CWeather::NewWeatherType != WEATHER_SANDSTORM_DESERT &&
-                            CTimer::GetTimeInMilliseconds() > GenPlane_LastTimeGenerated + PLANE_GEN_BIG_PLANE_TIME &&
+                            CTimer::GetTimeInMilliseconds() - GenPlane_LastTimeGenerated > PLANE_GEN_BIG_PLANE_TIME &&
                             !AreWeInNoBigPlaneZone() &&
                             !(FindPlayerVehicle() &&
                               (FindPlayerVehicle()->GetVehicleAppearance() == APR_HELI ||
@@ -1902,7 +2018,13 @@ void CPlane::DoPlaneGenerationAndRemoval()
                                 eventDanger.SetResponseTaskType(CTaskTypes::TASK_GROUP_FLEE_THREAT);
                                 pPedGroup->GetGroupIntelligence()->AddEvent(eventDanger);
                             }
-                            else if (!pVictimPed->IsPlayer() && pVictimPed->GetCharCreatedBy() != MISSION_CHAR &&
+                            // Fix from SilentPatch (MIT, by Silent): in a mission during the riots, the player's
+                            // recruited homies ran off. The riot police Maverick picks a ped near the player to follow,
+                            // and a ped of a mission group, which the player's group is (CPlayerPed's constructor),
+                            // was told to flee it on its own, so the homie left the group. On a mission, a mission
+                            // group's ped (any ped with a group, here) isn't told to flee
+                            else if (!(pPedGroup && CTheScripts::IsPlayerOnAMission()) && !pVictimPed->IsPlayer() &&
+                                     pVictimPed->GetCharCreatedBy() != MISSION_CHAR &&
                                      pVictimPed->GetPedType() != PEDTYPE_COP)
                             {
                                 CEventDanger eventDanger(pHeli, 200.0f);
@@ -2066,17 +2188,9 @@ void CPlane::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene)
         SetDoorDamage(REAR_LEFT_DOOR, false);
         SetDoorDamage(REAR_RIGHT_DOOR, false);
 
-        SpawnFlyingComponent(CAR_WHEEL_LF, CG_WHEEL);
-
-        if (m_aCarNodes[CAR_WHEEL_LF])
-        {
-            RpAtomic *pCurrentAtomic = NULL;
-            RpAtomic **ppAtomicData = &pCurrentAtomic;
-
-            RwFrameForAllObjects(m_aCarNodes[CAR_WHEEL_LF], GetCurrentAtomicObjectCB, ppAtomicData);
-            if (pCurrentAtomic)
-                RpAtomicSetFlags(pCurrentAtomic, 0);
-        }
+        // Fix from SilentPatch (MIT, by Silent): the wheel that comes off is the one the damage manager dropped, not
+        // always the front left one (CAutomobile::HideDestroyedWheels)
+        HideDestroyedWheels(true);
     }
 
     m_nHealth = 0.0f;

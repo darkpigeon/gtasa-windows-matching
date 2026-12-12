@@ -11,7 +11,7 @@ class CMemoryMgr
     static uint32 m_largeAllocation;
     static int32 m_idCapture;
     static int32 m_memUsed;
-    static CStack<int, 16> m_idStack;  // gtasa-windows-matching#32: 16 levels, as Android and MemoryMgr.cpp have it
+    static CStack<int, 16> m_idStack;  // #4452: 16 levels, as Android and MemoryMgr.cpp have it
     static int32 m_id;
     static int32 *m_pMemUsedArray;
     static int32 m_blocksUsed;

@@ -1,6 +1,6 @@
 #include <rwcore.h>
 
-/* The number left in this file is the 32 bits a pixel of the images it resamples in (gtasa-windows-matching#32) */
+/* The number left in this file is the 32 bits a pixel of the images it resamples in (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baresamp.c#1 $";

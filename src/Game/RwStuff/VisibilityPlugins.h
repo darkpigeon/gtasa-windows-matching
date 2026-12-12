@@ -10,6 +10,9 @@ class CClumpModelInfo;
 class CEntity;
 class CPed;
 
+// a ped's, vehicle's or object's fade steps its clump's alpha once for every 40 ms of the game clock (#4956): PC's
+// frame at its 25 fps, where PC steps it once a frame
+#define CLUMP_FADE_FRAME_MS 40
 
 class CVisibilityPlugins
 {
@@ -99,6 +102,9 @@ public:
     static void RenderWeaponPedsForPC();
     static void ResetWeaponPedsForPC() { ms_weaponPedsForPC.Clear(); }
     static void AddWeaponPedForPC(CPed *pPed) { ms_weaponPedsForPC.Insert(pPed); }
+    // the weapon of one ped at its hand (both hands for twin pistols), and/or its muzzle flash (GTA_FIXES: CPed::Render
+    // draws the weapon, RenderWeaponPedsForPC the flash)
+    static void RenderWeaponForPed(CPed *pPed, bool bWeapon, bool bMuzzleFlash);
 private:
     static void *AtomicConstructor(void *atom, RwInt32 offset, RwInt32 size);
     static void *AtomicCopyConstructor(void *pDestAtom, const void *pSrcAtom, RwInt32 offset, RwInt32 size);

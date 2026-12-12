@@ -1,4 +1,4 @@
-// Game.cpp's own precompiled header (user, 2026-12-04, gtasa-windows-matching#34: the one exception to the one precompiled header): the
+// Game.cpp's own precompiled header (user, 2026-12-04, #4885: the one exception to the one precompiled header): the
 // game's precompiled.h list as it was before Timer.h moved after tag.h, Timer.h first. No single order of the list
 // fits the original's copies in Camera.cpp, record.cpp (with carai.cpp and cheat.cpp) and Game.cpp at once, as a
 // unit's precompiled copies come out in their .pch order whatever its own text:
@@ -9,7 +9,7 @@
 //   ahead of Timer.h;
 // - Game.obj has CTimer::GetCurrentTimeInMilleseconds (53bad0) ahead of CDraw::SetLODDistance (53baf0): Timer.h ahead
 //   of Draw.h.
-// That's a cycle, so one of them keeps a header of its own; Game.cpp is the one unit it costs (pch2, gtasa-windows-matching#34
+// That's a cycle, so one of them keeps a header of its own; Game.cpp is the one unit it costs (pch2, #4885
 // 7400193748). Its name is ours (the original's is unknown). Keep the rest of the list as precompiled.h's.
 #ifdef __cplusplus
 #include "Game/Core/Timer.h"

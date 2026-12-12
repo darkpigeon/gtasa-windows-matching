@@ -1,13 +1,14 @@
+#include <stdint.h>
 #include <rwcore.h>
 #include <rpworld.h>
-#include "RenderWare/tool/anim/rtanim.h"
+#include <rtanim.h>
 #include <rphanim.h>
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/hanim/stdkey.c#1 $";
 
 /* The standard key frame scheme of the animation plugin: the SDK's plugin/hanim/stdkey.obj in rphanim.lib, which has the
-   game's bytes for all eight functions (filed under rphanim.cpp's chunk, sa_modern#349). */
+   game's bytes for all eight functions (filed under rphanim.cpp's chunk, #349). */
 
 /* how close to 1 the rotations' cosine may come before the slerp falls back to a lerp */
 #define rpHANIMSLERPEPSILON ((RwReal)0.001) /* real name unknown */
@@ -166,7 +167,9 @@ RwBool RpHAnimKeyFrameStreamWrite(const RtAnimAnimation *pAnimation, RwStream *s
         if (!RwStreamWriteReal(stream, (RwReal *)&pFrames[i].time, sizeof(RwReal) * rpHANIMKEYFRAMESTREAMREALS))
             return FALSE;
 
-        temp = (RwUInt32)pFrames[i].prevFrame - (RwUInt32)pFrames;
+        /* the ports' (#4835): the addresses in pointer-sized integers; the difference, the previous frame's byte
+           offset, which RpHAnimKeyFrameStreamRead divides by the frame's size, fits in RwInt32 */
+        temp = (RwInt32)((uintptr_t)pFrames[i].prevFrame - (uintptr_t)pFrames);
 
         if (!RwStreamWriteInt32(stream, &temp, sizeof(RwInt32)))
             return FALSE;

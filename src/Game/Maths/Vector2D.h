@@ -27,9 +27,9 @@ public:
     float MagnitudeSqr() const { return x * x + y * y; }
     // The free functions are friends defined in the class, as libGTASA's DWARF has them (DotProduct :34 to `!=` :51,
     // inside the class span with no declaration of their own), ahead of the member operators' bodies, which the DWARF
-    // has after the class (`=` :79 to `/=` :119). Radar.cpp's copies run `+` 582780, `/=` 5827a0 (sa_modern#4475)
+    // has after the class (`=` :79 to `/=` :119). Radar.cpp's copies run `+` 582780, `/=` 5827a0 (#4475)
     // The parentheses round the sum are CTaskComplexPartner::CreateNextSubTask's (683ad0, matched): 12 bytes off without
-    // them (sa_modern#1706)
+    // them (#1706)
     friend float DotProduct(const CVector2D &v1, const CVector2D &v2)
     {
         return (v1.x * v2.x + v1.y * v2.y);

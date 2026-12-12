@@ -77,6 +77,9 @@ static const float FALLTHRESHOLD_EASY = 20.0f;
 static const float BIKE_FRONT_SCALE_MULT = 7.0f;
 static const float BIKE_FRONT_MULT = 0.6f;
 static const float BIKE_SIDE_MULT = 0.45f;
+// a stopped bike's speed is zeroed at most once in this many ms of the game clock: PC did it once a frame, and its
+// frames were 40 ms (25 fps) (#4956, fps5)
+static const uint32 BIKE_STOP_INTERVAL_MS = 40;
 static const float BIKE_BOTTOM_MULT = 0.05f;
 static const float BIKE_TOP_MULT = 1.5f;
 static const float BIKE_TOP_UPSIDEDOWN_MULT = 5.0f;
@@ -169,7 +172,7 @@ CVector vecTweakHandleBarPos2(-0.075f, -0.03f, 0.0f);
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Bike.cpp has 178 of their 182 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // The bare ints: the wheel line subscripts are Bike.h's layout (the front wheel's lines 0 and 1, the rear's 2 and 3),
 // the siren's colours cycle over 512 milliseconds, and the rest (collision retries, wheel particle bits, timer
 // masks) are one-off values Android writes as literals too.
@@ -229,6 +232,14 @@ CBike::CBike(int nModelIndex, UInt8 CreatedBy)
 
     m_nFixLeftHand = 0;
     m_nFixRightHand = 0;
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC leaves m_nTestPedCollision as the vehicle
+    // pool's slot held it (Android's constructor too). ProcessControl counts it 0, 1, 2 while the player rides, and
+    // sets it 0 otherwise; ProcessEntityCollision adds the rider's collision only at 2, and at 1 a rider who already
+    // touches something sends it back to 0, so the rider's body doesn't push the bike about when he's put on it against
+    // a wall. A bike the player got on before ProcessControl had once run without him (a new bike he's warped onto)
+    // kept the slot's old byte: above 2 it stays there, and the rider's collision counted from the first frame. It
+    // starts at 0
+    m_nTestPedCollision = 0;
 
     m_fMass = pHandling->fMass;
     m_fTurnMass = pHandling->fTurnMass;
@@ -274,6 +285,18 @@ CBike::CBike(int nModelIndex, UInt8 CreatedBy)
         m_aWheelRatios[i] = 1.0f;
         m_aRatioHistory[i] = 1.0f;
         m_aWheelCounts[i] = 0.0f;
+        // A fix of PC's own read of a contact never made (#4427, soakD; GTA_FIXES: the wiki's Fixes page): for a few
+        // frames after a wheel leaves the ground, ProcessControl takes its contact from the wheel's second line when
+        // neither line touches, though only the first may ever have touched. That contact was then whatever the pool
+        // slot held before (another vehicle's members), so it starts as flat ground of the default surface
+        m_aWheelColPoints[i].SetPosition(0.0f, 0.0f, 0.0f);
+        m_aWheelColPoints[i].SetNormal(0.0f, 0.0f, 1.0f);
+        m_aWheelColPoints[i].SetSurfaceTypeA(SURFACE_TYPE_DEFAULT);
+        m_aWheelColPoints[i].SetPieceTypeA(0);
+        m_aWheelColPoints[i].SetSurfaceTypeB(SURFACE_TYPE_DEFAULT);
+        m_aWheelColPoints[i].SetPieceTypeB(0);
+        m_aWheelColPoints[i].SetLightingB(0);
+        m_aWheelColPoints[i].SetDepth(0.0f);
     }
 
     nNoOfContactWheels = 0;
@@ -563,7 +586,11 @@ void CBike::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDamageEnt
                             {
                                 if (((CVehicle *)pEnt)->pDriver)
                                 {
-                                    pDriver->Say(CONTEXT_GLOBAL_CRASH_BIKE, 0, 1.0f, false, false, false);
+                                    // Fix from SilentPatch (MIT, by Silent): the generic crash lines when the rider
+                                    // has none for a bike (CJ has no CRASH_BIKE lines, so he never commented on a bike
+                                    // crash)
+                                    if (pDriver->Say(CONTEXT_GLOBAL_CRASH_BIKE, 0, 1.0f, false, false, false) < 0)
+                                        pDriver->Say(CONTEXT_GLOBAL_CRASH_GENERIC, 0, 1.0f, false, false, false);
                                 }
                             }
                         }
@@ -760,7 +787,8 @@ void CBike::SetRemoveAnimFlags(CPed *pPed)
 
 void CBike::ReduceHornCounter()
 {
-    if (m_cHorn > 0)
+    // PC's 25 fps frames, 40 ms of the game clock (#4956, CAutomobile::ReduceHornCounter)
+    if (m_cHorn > 0 && CTimer::IsNewStep(HORN_COUNT_INTERVAL_MS))
         m_cHorn--;
 }
 
@@ -899,10 +927,10 @@ void CBike::ProcessBuoyancy()
 // PC's: it returns during a replay's playback, uses its own tweak values and literals in places, clamps the burst
 // wheel's lean with BURST_GRIP_MULTIPLIER, and skids its wheels with fTestSkidMult2 on hard and loose ground and
 // fTestSkidMult1 on roads. Notes from the draft passes: the frame takes fSteerLimitNotSkid's product assigned to
-// fAdhesiveLimit itself (backed: libGTASA's location list for fAdhesiveLimit, sa_modern#2155, untagged in sa_modern#2777); Android's
+// fAdhesiveLimit itself (backed: libGTASA's location list for fAdhesiveLimit, #2155, untagged in #2777); Android's
 // `*= 1.0f / (1.0f + ...)` turn resistance ends a capped scheduler region at `sub esp, 12`; the static frames'
 // `!bSkipPhysics` is always true there, but it keeps their CVector operators out of line; the ratio loop counts with a
-// uint16 in a block of its own (an int gets it unrolled). Was FAKEMATCH sa_modern#2345, eight unused locals, now eight named
+// uint16 in a block of its own (an int gets it unrolled). Was FAKEMATCH #2345, eight unused locals, now eight named
 // limits (the original has about that many more numbered symbols: they fix fDotProd's x term and the length; the
 // DWARF's fSpeedMag in the wheelie arm is another; seven before vecOrigMoveSpeed's declaration took the line table's
 // one-line form, jnt 2026-11-19). (padcheck, 2026-11-16) Android's unset `float fMoveSpeedMag;` (libGTASA 2387, no
@@ -920,7 +948,7 @@ void CBike::ProcessControl()
     CVehicleModelInfo *pModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex);
     uint32 nBikePCFlags = 0;
     int32 i;
-    // The bike's limits as named constants (fmb, 2026-11-24; was FAKEMATCH sa_modern#2345's eight unused locals): the original
+    // The bike's limits as named constants (fmb, 2026-11-24; was FAKEMATCH #2345's eight unused locals): the original
     // numbers eight more locals here (8 with vecOrigMoveSpeed declared on one line as the line table has it, 7 with it
     // split; 0-7 and 9-14 differ)
     const float fMinGroundNormalZ = 0.35f;          // a contact normal's z above this is ground
@@ -1055,22 +1083,26 @@ void CBike::ProcessControl()
             fDistanceLimit = 0.005f;
         }
 
-        m_vecAverageMoveSpeed = (m_vecAverageMoveSpeed + m_vecMoveSpeed) / 2.0f;
-        m_vecAverageTurnSpeed = (m_vecAverageTurnSpeed + m_vecTurnSpeed) / 2.0f;
-
-        // each MagnitudeSqr() bracketed, as libGTASA's columns show (the symptom of 2026-11-14-1327 (docs/symptoms/README.md) *)
-        if (((m_vecAverageMoveSpeed.MagnitudeSqr()) <= CMaths::Sqr(fMoveSpeedLimit * CTimer::GetTimeStep()) &&
-             (m_vecAverageTurnSpeed.MagnitudeSqr()) <= CMaths::Sqr(fTurnSpeedLimit * CTimer::GetTimeStep()) &&
-             GetDistanceTravelled() < fDistanceLimit) ||
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): the still test that puts
+        // a bike with no rider to sleep is 25 fps's whatever the frame, as CAutomobile::ProcessControl's (its comment)
+        float fAverageKept = CMaths::Pow(STATIC_TEST_AVERAGE_KEPT, CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP);
+        m_vecAverageMoveSpeed = m_vecAverageMoveSpeed * fAverageKept + m_vecMoveSpeed * (1.0f - fAverageKept);
+        m_vecAverageTurnSpeed = m_vecAverageTurnSpeed * fAverageKept + m_vecTurnSpeed * (1.0f - fAverageKept);
+        if (((m_vecAverageMoveSpeed.MagnitudeSqr()) <= CMaths::Sqr(fMoveSpeedLimit * STATIC_TEST_FRAME_TIME_STEP) &&
+             (m_vecAverageTurnSpeed.MagnitudeSqr()) <= CMaths::Sqr(fTurnSpeedLimit * STATIC_TEST_FRAME_TIME_STEP) &&
+             GetDistanceTravelled() < fDistanceLimit * CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP) ||
             bForceStatic)
         {
-            m_nNoOfStaticFrames++;
+            if (CTimer::IsNewStep(STATIC_TEST_FRAME_MS))
+                m_nNoOfStaticFrames++;
             if (m_nNoOfStaticFrames > PHYSICAL_MAX_STATIC_FRAMES || bForceStatic)
             {
                 if (!CCarCtrl::MapCouldMoveInThisArea(GetPosition().x, GetPosition().y))
                 {
                     if (!bForceStatic || m_nNoOfStaticFrames > PHYSICAL_MAX_STATIC_FRAMES)
-                        m_nNoOfStaticFrames = PHYSICAL_MAX_STATIC_FRAMES;
+                        // a bike put to sleep stays asleep through the frames that don't count (#5401), as a car does
+                        // (CAutomobile::ProcessControl's comment)
+                        m_nNoOfStaticFrames = STATIC_TEST_ASLEEP_FRAMES;
 
                     bSkipPhysics = true;
 
@@ -1179,6 +1211,7 @@ void CBike::ProcessControl()
 
         Bool bPreviouslyInWater = m_nPhysicalFlags.bIsInWater;
 
+        NoteBodyAgainstWall();  // the tyres' sideways share against a wall (CVehicle::ProcessBikeWheel, #4956)
         CPhysical::ProcessControl();
 
         m_fAirResistance = fDragCoefficient;
@@ -1201,7 +1234,7 @@ void CBike::ProcessControl()
 
         float ratio;
         // a 16-bit count in a block of its own, as the original's loop isn't unrolled and the next ones count with an int
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
         // libGTASA's DWARF has no counter here: its only uint16 i is the one declared below (2318),
         // ahead of the speeds loop, and ratio's loop counts with the function's i in Android's text. With that loop
         // (or with this counter in the for, no block) cl's code differs from +3f or +91 at 0-16 unused ints (jnt2)
@@ -1515,8 +1548,12 @@ void CBike::ProcessControl()
             }
             else
             {
-                m_aWheelAngularVelocity[0] *= 0.95f;
-                m_aWheelPitchAngles[0] += m_aWheelAngularVelocity[0];
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): the front wheel
+                // off the ground (a wheelie, a jump) slowed by 0.95 a frame and, here, turned by its spin a frame, so
+                // at 300 fps it stopped in 0.15 s, not 1.8. Pow(0.9746794, time step) and the spin a half time step
+                // are PC's values a frame at its 25 fps, so at 25 fps nothing changes
+                m_aWheelAngularVelocity[0] *= CMaths::Pow(WHEEL_AIR_SPIN_SLOW_PER_TIME_STEP, CTimer::GetTimeStep());
+                m_aWheelPitchAngles[0] += m_aWheelAngularVelocity[0] * CTimer::GetTimeStep() * 0.5f;
             }
         }
 
@@ -1603,15 +1640,18 @@ void CBike::ProcessControl()
                 m_aWheelAngularVelocity[1] = 0.0f;
             else if (fDriveForce != 0.0f)
             {
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): the rear wheel
+                // off the ground spins up with the throttle so much a time step, PC's 0.1 (back, 0.05) a frame at its
+                // 25 fps
                 if (fDriveForce > 0.0f)
                 {
                     if (m_aWheelAngularVelocity[1] < 1.0f)
-                        m_aWheelAngularVelocity[1] -= 0.1f;
+                        m_aWheelAngularVelocity[1] -= WHEEL_AIR_SPIN_UP_PER_TIME_STEP * CTimer::GetTimeStep();
                 }
                 else
                 {
                     if (m_aWheelAngularVelocity[1] > -1.0f)
-                        m_aWheelAngularVelocity[1] += 0.05f;
+                        m_aWheelAngularVelocity[1] += WHEEL_AIR_SPIN_BACK_PER_TIME_STEP * CTimer::GetTimeStep();
                 }
             }
 
@@ -1684,7 +1724,8 @@ void CBike::ProcessControl()
             }
             else
             {
-                m_aWheelAngularVelocity[0] *= 0.95f;
+                // the front wheel off the ground slowed per time step, as above (#4956)
+                m_aWheelAngularVelocity[0] *= CMaths::Pow(WHEEL_AIR_SPIN_SLOW_PER_TIME_STEP, CTimer::GetTimeStep());
                 m_aWheelPitchAngles[0] += m_aWheelAngularVelocity[0] * CTimer::GetTimeStep();
             }
         }
@@ -1725,7 +1766,7 @@ void CBike::ProcessControl()
                 fSideForce = m_fSteerAngle / (pHandling->fSteeringLock * PI / 180.0f) * CTimer::GetTimeStep() * -0.004f;
             else if (m_nPhysicalFlags.bInfiniteMass)
             {
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2443).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2443).
                 // split; libGTASA declares vecTempSpeed and inlines its operator- on one line
                 // (2894), Android's `CVector vecTempSpeed = vecOrigMoveSpeed - m_vecOldSpeedForPlayback;`. With it
                 // (and vecOrigMoveSpeed's one line): 0-14 unused ints all differ, the nearest 10 (8 bytes off at +1561),
@@ -1891,7 +1932,16 @@ void CBike::ProcessControl()
         m_vecMoveFriction = CVector(0.0f, 0.0f, 0.0f);
         m_vecTurnFriction = CVector(0.0f, 0.0f, 0.0f);
     }
+    // A fix of PC's own frame-rate dependence (#4956, fps5): a bike under fStoppedSpeed with no gas has its move speed
+    // (and its yaw speed) zeroed, once a frame. Its roll and pitch speeds are kept, so between two stops the springs,
+    // the rider's stabiliser and the tyres turn it about its centre of mass while it can't move. At 25 fps a roll dies
+    // down at once; the more stops a second, the slower it dies (some 4 s at 120 fps), and from between 200 and 300 fps
+    // it grows instead: a stopped BMX or mountain bike rocks from side to side, 2.4 degrees of roll (36 of the rider's
+    // drawn lean) at 300 fps and 4.6 (51) uncapped, and an NRG-500 too once it has stopped after a ride. The stop now
+    // comes once in each 40 ms of the game clock, PC's 25 fps frame, so the forces between two stops are those of one
+    // 25 fps frame and fStoppedSpeed (0.005, a speed a time step) keeps its meaning. At 25 fps it's every frame, as PC's
     else if (!bSkipPhysics && (GetGasPedal() == 0.0f || GetStatus() == STATUS_WRECKED) &&
+             CTimer::IsNewStep(BIKE_STOP_INTERVAL_MS) &&
              CMaths::Abs(m_vecMoveSpeed.x) < fStoppedSpeed && CMaths::Abs(m_vecMoveSpeed.y) < fStoppedSpeed &&
              CMaths::Abs(m_vecMoveSpeed.z) < fStoppedSpeed &&
              !(GetDamageImpulseMagnitude() > 0.0f && GetDamageEntity() == FindPlayerPed()))
@@ -2635,7 +2685,7 @@ int32 CBike::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints)
 }
 
 // PC's: Android's stoppie and drowning knock-offs aren't here, and the mouse can steer and lean the bike. The mouse is
-// read through CPad::GetAmountMouseMoved(), as CAutomobile::ProcessControlInputs does (sa_modern#1207): reading
+// read through CPad::GetAmountMouseMoved(), as CAutomobile::ProcessControlInputs does (#1207): reading
 // NewMouseControllerState.m_AmountMoved directly loads the products' operands the other way round
 void CBike::ProcessControlInputs(uint8 CtrlNum)
 {
@@ -3101,6 +3151,9 @@ void CBike::PlayCarHorn()
         return;
     if (m_NoHornCount > 0)
     {
+        // the wait between honks counts PC's 25 fps frames, 40 ms of the game clock (#4956,
+        // CAutomobile::ReduceHornCounter); only the count waits for a new 40 ms (fpsAud4, CAutomobile::PlayCarHorn)
+        if (CTimer::IsNewStep(HORN_COUNT_INTERVAL_MS))
             m_NoHornCount--;
         return;
     }
@@ -3411,6 +3464,12 @@ void CBike::ProcessRiderAnims(CPed *pPed, CVehicle *pVehicle, CRideAnimData *pRi
     else if (fReqLeanLeft < -1.0f)
         fReqLeanLeft = -1.0f;
 
+    // Fix from SilentPatch (MIT, by Silent, contributed by Wesser): no steering lean while the rider walks the bike
+    // back, does a drive-by or nearly stands (under the foot-down speed): those animations blend the steering ones
+    // out (fBlendMult), so the rider doesn't steer, but PC still eased m_fAnimLeanLeft towards the full lean, and the
+    // Quadbike's handlebars (CQuadBike::PreRender) turn by it, left turned while the rider's hands weren't
+    if (pAnimWalkBack || pAnimDriveBy || CMaths::Abs(fForwardSpeed) < PED_BIKE_FOOTDOWN_SPEED)
+        fReqLeanLeft = 0.0f;
 
     float fLeanLeftRate_Timed = CMaths::Pow(PED_BIKE_LEANLEFT_RATE, CTimer::GetTimeStep());
 

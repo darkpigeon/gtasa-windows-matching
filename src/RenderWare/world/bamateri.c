@@ -6,7 +6,7 @@
 #include <rpdbgerr.h>
 #include "bamateri.h"
 
-/* The numbers left in this file: the free list's block size and a new material's opaque white (gtasa-windows-matching#32) */
+/* The numbers left in this file: the free list's block size and a new material's opaque white (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bamateri.c#1 $";

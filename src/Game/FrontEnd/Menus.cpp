@@ -280,12 +280,22 @@ sMenuScreen aScreens[] = {
      {
          {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 127, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_FRAME, "FEM_FRM", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_ONOFF_WIDESCREEN, "FED_WIS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+         // PC's Widescreen row (MENUOPT_ONOFF_WIDESCREEN, "FED_WIS") was here: widescreen is always on (#5554); its
+         // place has the Vertical Sync row (FED_VSY, sa_data_files' text; the user's request, 2026-12-10)
+         {MENUOPT_ONOFF_VSYNC, "FED_VSY", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ONOFF_MIPMAP, "FED_MIP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_ANTIALIASING, "FED_AAS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_RESOLUTION, "FED_RES", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-         {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
+         // not PC's: Smooth Gradients (#5614; FED_SMG, sa_data_files' text; the user's choice, 2026-12-10), after
+         // Resolution, the other row of what the picture is made of
+         {MENUOPT_ONOFF_SMOOTH_GRADIENTS, "FED_SMG", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+         // not PC's: Discord Rich Presence's switch (#5599; FED_DRP, sa_data_files' text; the user's choice,
+         // 2026-12-10), last: Display Setup's own rows already reach its Advanced button. Back moves from PC's 360 to
+         // 400, a row's step below the last row (367: Smooth Gradients' row, #5614, moved it from #5599's 370), as
+         // PC's Back is below Resolution
+         {MENUOPT_ONOFF_DISCORD, "FED_DRP", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 320, 400, {MENU_ALIGN_CENTRE, 0}},
      }},
     // 28
     {"FEH_LAN",
@@ -365,7 +375,12 @@ sMenuScreen aScreens[] = {
          {MENUOPT_CONTROLMETHOD, "FEC_CFG", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 0, 57, 150, {MENU_ALIGN_LEFT, 0}},
          {MENUOPT_JUMP, "FEC_RED", TI_ENTER, SCR_REDEFINE_CHOICE, 0, 320, 195, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_JUMP_MOUSEJOYPAD, "FEC_CFG", TI_MOUSEJOYPAD, SCR_CONTROLLER_CONFIG_PC, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
-         {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 0, 320, 275, {MENU_ALIGN_CENTRE, 0}},
+         // not PC's row: the pad's vibration (#5638; the user's choice, 2026-12-11), PC's own m_PrefsUseVibration.
+         // Its label is PC's own FEC_VIB ("Vibration" in all five languages), which PC's texts keep from the
+         // PlayStation 2's controller menu and PC's menus never show. Between the mouse/joypad settings and Restore
+         // Defaults, in the gap PC leaves there; Restore Defaults and Back move down a row to keep PC's spacing
+         {MENUOPT_ONOFF_VIBRATION, "FEC_VIB", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 0, 57, 255, {MENU_ALIGN_LEFT, 0}},
+         {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 0, 320, 300, {MENU_ALIGN_CENTRE, 0}},
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 0, 0, 0, {MENU_ALIGN_CENTRE, 0}},
      }},
     // 37

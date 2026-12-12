@@ -16,8 +16,9 @@
 #include "../skeleton/skeleton.h"
 
 #include <string.h>
+#include <stdio.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the item and column subscripts go with their own parameters (Item4,
+// The numbers left bare in this file (#4452): the item and column subscripts go with their own parameters (Item4,
 // active5...), and the colours are CRGBA components (the menus' 225 grey, the windows' black at 190 alpha, full alpha),
 // as Android writes them.
 
@@ -43,7 +44,31 @@ uint8 CMenuSystem::CreateNewMenu(uint8 type, char *Header, float x, float y, flo
                                  bool8 input, bool8 border, uint8 orientation)
 {
     uint8 this_menu_id;
-    this_menu_id = NumMenusInUse();
+    // A fix of PC's own bug (#5338, GTA_FIXES: the wiki's Fixes page). PC gives a new menu the number of menus in use
+    // as its id, and nothing stops that number reaching MAX_NUM_MENUS. A menu its script never switches off stays in
+    // use until a load or a new game: the gyms' level menu does when CJ dies with it up (gymbike.scm, gymbench.scm,
+    // gymdumb.scm and gymtread.scm leave their menu loop on IS_CHAR_DEAD without DELETE_MENU). With two of those, or
+    // one under a shop's menu with the pause map's legend menu on top, the next menu took id 2 and wrote MenuNumber[2]
+    // and MenuInUse[2] past the arrays (on PC MenuInUse, CurrentMenuInUse and num_menus_in_use themselves). The first
+    // free slot instead, and with both in use no menu: MENU_NONE, decided before the new, which every function that
+    // takes an id leaves alone
+    for (this_menu_id = 0; this_menu_id < MAX_NUM_MENUS; this_menu_id++)
+    {
+        if (!MenuInUse[this_menu_id])
+            break;
+    }
+    if (this_menu_id == MAX_NUM_MENUS)
+    {
+        static int said;  // the first ten, as the pause map's legend menu asks again each frame
+        if (said < 10)
+        {
+            said++;
+            fprintf(stderr, "CMenuSystem::CreateNewMenu: menu %s not made: both menus are in use (a script left one "
+                            "up?); its id is MENU_NONE\n",
+                    Header ? Header : "(no header)");
+        }
+        return (uint8)MENU_NONE;
+    }
     uint8 count;
 
     MenuNumber[this_menu_id] = new CSelectableMenu;
@@ -110,14 +135,20 @@ uint8 CMenuSystem::CreateNewMenu(uint8 type, char *Header, float x, float y, flo
 
 void CMenuSystem::SwitchOffMenu(uint8 id)
 {
-    if (MenuInUse[id])
+    if (id < MAX_NUM_MENUS && MenuInUse[id])  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     {
         delete MenuNumber[id];
         num_menus_in_use--;
         MenuInUse[id] = false;
 
         CurrentMenuInUse = 0;
-        while (!MenuInUse[CurrentMenuInUse] && CurrentMenuInUse < MAX_NUM_MENUS)
+        // A fix of PC's own bug (#5338, GTA_FIXES: the wiki's Fixes page): with no menu left in use, PC's loop read
+        // MenuInUse[2], past the array, before it tested the bound. That read is undefined, so clang 22 and 23 (-O2,
+        // -O3) take CurrentMenuInUse as always below MAX_NUM_MENUS there: they drop the bound test and the reset to 0
+        // below, and scan the memory after the array for its first byte that isn't 0. CurrentMenuInUse came out as 15,
+        // the low byte of the deleted MenuNumber[0], and the next menu's first CHud::Draw took MenuNumber[15], past the
+        // array, as a menu (the x86-64 port's crash at the barber's). The bound first
+        while (CurrentMenuInUse < MAX_NUM_MENUS && !MenuInUse[CurrentMenuInUse])
             CurrentMenuInUse++;
 
         if (CurrentMenuInUse == MAX_NUM_MENUS)
@@ -160,7 +191,7 @@ void CMenuSystem::Process(int8 menu_num)
 
 int8 CMenuSystem::CheckForAccept(uint8 id)
 {
-    if (MenuInUse[id])
+    if (id < MAX_NUM_MENUS && MenuInUse[id])  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
         return MenuNumber[id]->CurrentOptionInUse;
 
     return MENU_NONE;
@@ -168,7 +199,7 @@ int8 CMenuSystem::CheckForAccept(uint8 id)
 
 int8 CMenuSystem::CheckForSelected(uint8 id)
 {
-    if (MenuInUse[id])
+    if (id < MAX_NUM_MENUS && MenuInUse[id])  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
         return MenuNumber[id]->CurrentSelectedItem;
 
     return MENU_NONE;
@@ -198,7 +229,7 @@ void CMenuSystem::InputStandardMenu(uint8 id)
 
     if (CurrentMenuInUse >= MAX_NUM_MENUS)
         CurrentMenuInUse = 0;
-    while (!MenuInUse[CurrentMenuInUse] && CurrentMenuInUse < MAX_NUM_MENUS)
+    while (CurrentMenuInUse < MAX_NUM_MENUS && !MenuInUse[CurrentMenuInUse])  // #5338: as SwitchOffMenu's
         CurrentMenuInUse++;
 
     if (CPad::GetPad(0)->ButtonTriangleJustDown())
@@ -230,9 +261,14 @@ void CMenuSystem::InputStandardMenu(uint8 id)
     {
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
         MenuNumber[id]->CurrentSelectedItem--;
-        while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-               MenuNumber[id]->CurrentSelectedItem >= 0)
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The item is read before the bound is tested,
+        // so scrolling up from the first item reads ItemActive[-1] and Item[0][-1] (a gym's level menu does it in play),
+        // and a search down past the last item of a full menu reads ItemActive[MAX_MENU_ITEMS]: outside the arrays. That
+        // read is undefined behaviour, which newer compilers may take as proof that the index stays inside the arrays
+        // and so drop the bound (gcc does it with member arrays, #5355). The bound first; the item found is PC's
+        while (MenuNumber[id]->CurrentSelectedItem >= 0 &&
+               (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
             MenuNumber[id]->CurrentSelectedItem--;
     }
 
@@ -242,27 +278,30 @@ void CMenuSystem::InputStandardMenu(uint8 id)
     {
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
         MenuNumber[id]->CurrentSelectedItem++;
-        while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-               MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu)
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+        while (MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu &&
+               (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
             MenuNumber[id]->CurrentSelectedItem++;
     }
 
     if (MenuNumber[id]->CurrentSelectedItem < 0)
     {
         MenuNumber[id]->CurrentSelectedItem = MenuNumber[id]->TotalItemsInThisMenu - 1;
-        while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-               MenuNumber[id]->CurrentSelectedItem >= 0)
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+        while (MenuNumber[id]->CurrentSelectedItem >= 0 &&
+               (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
             MenuNumber[id]->CurrentSelectedItem--;
     }
 
     if (MenuNumber[id]->CurrentSelectedItem >= MenuNumber[id]->TotalItemsInThisMenu)
     {
         MenuNumber[id]->CurrentSelectedItem = 0;
-        while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-               MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu)
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+        while (MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu &&
+               (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
             MenuNumber[id]->CurrentSelectedItem++;
     }
 }
@@ -354,7 +393,7 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
         FrontEndMenuManager.DrawWindow(
             CRect(MenuNumber[id]->x_pos, MenuNumber[id]->y_pos,
                   MenuNumber[id]->x_pos +
-                      MENU_BORDER_EXTRA_WIDTH * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) + total_col_size,
+                      MENU_BORDER_EXTRA_WIDTH * HUD_MULT_X + total_col_size,
                   MenuNumber[id]->y_pos +
                       ((MENU_ROW_HEIGHT * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT))) *
                        MenuNumber[id]->TotalItemsInThisMenu) +
@@ -363,7 +402,7 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
     }
 
     CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
-    CFont::SetScale(MENU_TEXT_SCALE * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)),
+    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X,
                     (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)));
     CFont::SetDropShadowPosition(2);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
@@ -391,7 +430,7 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
             {
             case FO_RIGHT:
                 CFont::PrintString(MenuNumber[id]->x_pos +
-                                       MENU_TEXT_X_OFFSET * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                       MENU_TEXT_X_OFFSET * HUD_MULT_X +
                                        total_column_width + MenuNumber[id]->ColumnSize[Column],
                                    MenuNumber[id]->y_pos +
                                        MENU_HEADER_Y * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)),
@@ -399,7 +438,7 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
                 break;
             case FO_CENTRE:
                 CFont::PrintString(MenuNumber[id]->x_pos +
-                                       MENU_TEXT_X_OFFSET * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                       MENU_TEXT_X_OFFSET * HUD_MULT_X +
                                        total_column_width + MenuNumber[id]->ColumnSize[Column] * 0.5f,
                                    MenuNumber[id]->y_pos +
                                        MENU_HEADER_Y * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)),
@@ -407,7 +446,7 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
                 break;
             default:
                 CFont::PrintString(MenuNumber[id]->x_pos +
-                                       MENU_TEXT_X_OFFSET * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                       MENU_TEXT_X_OFFSET * HUD_MULT_X +
                                        total_column_width,
                                    MenuNumber[id]->y_pos +
                                        MENU_HEADER_Y * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)),
@@ -470,14 +509,14 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
                     CMessages::InsertPlayerControlKeysInString(TempString);
 
                     float adptsize = MENU_TEXT_SCALE;
-                    CFont::SetScale(MENU_TEXT_SCALE * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)),
+                    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X,
                                     RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
 
                     float width = CFont::GetStringWidth(TempString, true, false);
                     while (width > MenuNumber[id]->ColumnSize[Column])
                     {
                         adptsize -= MENU_TEXT_SCALE_STEP;
-                        CFont::SetScale(adptsize * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)),
+                        CFont::SetScale(adptsize * HUD_MULT_X,
                                         RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
                         width = CFont::GetStringWidth(TempString, true, false);
                     }
@@ -492,21 +531,21 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
                     case FO_RIGHT:
                         CFont::PrintString(MenuNumber[id]->x_pos +
                                                MENU_TEXT_X_OFFSET *
-                                                   (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                                   HUD_MULT_X +
                                                total_column_width + MenuNumber[id]->ColumnSize[Column],
                                            MenuNumber[id]->y_pos + y, TempString);
                         break;
                     case FO_CENTRE:
                         CFont::PrintString(MenuNumber[id]->x_pos +
                                                MENU_TEXT_X_OFFSET *
-                                                   (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                                   HUD_MULT_X +
                                                total_column_width + MenuNumber[id]->ColumnSize[Column] * 0.5f,
                                            MenuNumber[id]->y_pos + y, TempString);
                         break;
                     default:
                         CFont::PrintString(MenuNumber[id]->x_pos +
                                                MENU_TEXT_X_OFFSET *
-                                                   (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                                   HUD_MULT_X +
                                                total_column_width,
                                            MenuNumber[id]->y_pos + y, TempString);
                         break;
@@ -557,13 +596,13 @@ void CMenuSystem::DisplayGridMenu(uint8 id, bool8 selected)
             }
 
             CSprite2d::DrawRect(CRect(MenuNumber[id]->x_pos +
-                                          GRID_SWATCH_INSET * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                          GRID_SWATCH_INSET * HUD_MULT_X +
                                           MenuNumber[id]->ColumnSize[0] * Column,
                                       (MenuNumber[id]->y_pos +
                                        GRID_SWATCH_INSET * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)) +
                                        MenuNumber[id]->ColumnSize[0] * Row),
                                       MenuNumber[id]->x_pos + MenuNumber[id]->ColumnSize[0] -
-                                          GRID_SWATCH_INSET * (RsGlobal.screenWidth * (1.0f / DEFAULT_HUD_WIDTH)) +
+                                          GRID_SWATCH_INSET * HUD_MULT_X +
                                           MenuNumber[id]->ColumnSize[0] * Column,
                                       MenuNumber[id]->y_pos + MenuNumber[id]->ColumnSize[0] -
                                           GRID_SWATCH_INSET * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT)) +
@@ -592,18 +631,20 @@ void CMenuSystem::ActivateItems(uint8 id, bool8 active1, bool8 active2, bool8 ac
     MenuNumber[id]->ItemActive[10] = active11;
     MenuNumber[id]->ItemActive[11] = active12;
 
-    while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-            !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-           MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+    while (MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu &&
+           (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+            !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
         MenuNumber[id]->CurrentSelectedItem++;
 
     if (MenuNumber[id]->CurrentSelectedItem >= MenuNumber[id]->TotalItemsInThisMenu)
     {
         MenuNumber[id]->CurrentSelectedItem = 0;
 
-        while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-               MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu)
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+        while (MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu &&
+               (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
             MenuNumber[id]->CurrentSelectedItem++;
     }
 
@@ -613,20 +654,24 @@ void CMenuSystem::ActivateItems(uint8 id, bool8 active1, bool8 active2, bool8 ac
 
 void CMenuSystem::ActivateOneItem(uint8 id, uint8 item, bool8 active)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     MenuNumber[id]->ItemActive[item] = active;
 
-    while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-            !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-           MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+    while (MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu &&
+           (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+            !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
         MenuNumber[id]->CurrentSelectedItem++;
 
     if (MenuNumber[id]->CurrentSelectedItem >= MenuNumber[id]->TotalItemsInThisMenu)
     {
         MenuNumber[id]->CurrentSelectedItem = 0;
 
-        while ((!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
-                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]) &&
-               MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu)
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as InputStandardMenu's: the bound first
+        while (MenuNumber[id]->CurrentSelectedItem < MenuNumber[id]->TotalItemsInThisMenu &&
+               (!MenuNumber[id]->ItemActive[MenuNumber[id]->CurrentSelectedItem] ||
+                !MenuNumber[id]->Item[0][MenuNumber[id]->CurrentSelectedItem][0]))
             MenuNumber[id]->CurrentSelectedItem++;
     }
 
@@ -636,6 +681,8 @@ void CMenuSystem::ActivateOneItem(uint8 id, uint8 item, bool8 active)
 
 void CMenuSystem::HighlightOneItem(uint8 id, uint8 item, bool8 highlight)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     MenuNumber[id]->ItemHighlight[item] = highlight;
     MenuNumber[id]->ItemActive[item] = true;
 }
@@ -686,6 +733,8 @@ void CMenuSystem::InsertOneMenuItem(uint8 id, uint8 column, uint8 item, char *It
 void CMenuSystem::InsertOneMenuItemWithNumber(UInt8 MenuIndex, UInt8 ColumnIndex, UInt8 RowIndex, char *String,
                                               Int32 FirstNumber, Int32 SecondNumber)
 {
+    if (MenuIndex >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     if (String)
         strcpy(MenuNumber[MenuIndex]->Item[ColumnIndex][RowIndex], String);
     else
@@ -712,6 +761,8 @@ void CMenuSystem::InsertMenu(uint8 id, uint8 column, char *Header, char *Item1, 
                              char *Item5, char *Item6, char *Item7, char *Item8, char *Item9, char *Item10,
                              char *Item11, char *Item12)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     UInt8 row_loop;
 
     if (Header)
@@ -793,11 +844,15 @@ void CMenuSystem::InsertMenu(uint8 id, uint8 column, char *Header, char *Item1, 
 
 void CMenuSystem::SetColumnWidth(uint8 id, uint8 column, uint16 size)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     MenuNumber[id]->ColumnSize[column] = size;
 }
 
 void CMenuSystem::SetColumnOrientation(uint8 id, uint8 column, uint8 orientation)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     MenuNumber[id]->ItemOrientation[column] = orientation;
 }
 
@@ -808,6 +863,8 @@ void CMenuSystem::SetHeaderOrientation(uint8 id, uint8 column, uint8 orientation
 
 void CMenuSystem::SetActiveMenuItem(uint8 id, int8 item)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
+        return;
     MenuNumber[id]->CurrentSelectedItem = item;
 }
 
@@ -865,5 +922,7 @@ void CMenuSystem::FillGridWithCarColours(uint8 id)
 
 uint8 CMenuSystem::GetCarColourFromGrid(uint8 id, uint8 col_id)
 {
+    if (id >= MAX_NUM_MENUS)  // #5338: MENU_NONE from CreateNewMenu (157 as a uint8), whose items are never accepted
+        return 0;
     return MenuNumber[id]->CarColsNum[col_id];
 }

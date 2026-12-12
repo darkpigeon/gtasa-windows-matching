@@ -9,7 +9,7 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/pipe/p2
 
 /* The helpers are static, as in Android and in the SDK's p2dep.obj. _rxChaseDependencies calls them
  * out of line, so VC6 emits them; it inlines _ReqAddEntry,
- * _IoSpecSearch4Cluster and _PropDownElimPath everywhere else, as the original does (sa_modern#822) */
+ * _IoSpecSearch4Cluster and _PropDownElimPath everywhere else, as the original does (#822) */
 
 /* PC's code returns NULL once, at the end, where Android returns it after each failed allocation: the SDK's p2dep.obj
  * (and the game) share one `xor eax, eax` epilogue */
@@ -734,11 +734,11 @@ static RwUInt32 _ForAllNodesWriteClusterAllocations(RxPipeline *pipeline, RwScop
 
 /* The original inlines _PropagateDependenciesAndKillDeadPaths but calls _ReqCreate, _ReqAddEntry and
  * _IoSpecSearch4Cluster from it, while it inlines _ReqAddEntry and _IoSpecSearch4Cluster into the smaller
- * _ForAllNodeReqsAddOutputClustersAndBuildContinuityBitfields (the sa_modern#822 helpers static, as in the SDK). It matches with
- * the propagation's first loop reading the clusters through node->nodeDef->io (sa_modern#2538): `iospec->` reads under VC6 give
+ * _ForAllNodeReqsAddOutputClustersAndBuildContinuityBitfields (the #822 helpers static, as in the SDK). It matches with
+ * the propagation's first loop reading the clusters through node->nodeDef->io (#2538): `iospec->` reads under VC6 give
  * node ebp and iospec ebx where the original has node in ebx and iospec and cluster in their slots (solo93,
  * 2026-11-15), and r15c compiles of Android's p2dep.cpp show the nodeDef reads are libGTASA's too (its location lists
- * and the rows 530:35/57 and 541:61, sa_modern#3396) */
+ * and the rows 530:35/57 and 541:61, #3396) */
 RwUInt32 _rxChaseDependencies(RxPipeline *pipeline)
 {
     RwScopeTrace *sthead = NULL;

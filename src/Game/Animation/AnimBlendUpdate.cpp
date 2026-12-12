@@ -12,11 +12,11 @@
 #include "../Maths/Vector.h"
 #include "../RwStuff/handy.h"
 #include "../Task/TaskAnims.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84bef0-84bf90, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84bef0-84bf90, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the root keyframe's height adjustment between -0.8f and -0.4f (its
+// The numbers left bare in this file (#4452): the root keyframe's height adjustment between -0.8f and -0.4f (its
 // 2.5f and 2.0f), as Android has them
 
 void CAnimBlendAssociation::UpdateTimeStep(float fTimeStep, float oneOverTotalTime)

@@ -22,7 +22,7 @@
 // for handling.cfg's units: the original's file works them out at startup after MIN_HORIZONTAL_ACCEL (84f6a0)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: a bounding box's 8 corners by index, the
+// The numbers left bare in this file (#4452) are Android's literals too: a bounding box's 8 corners by index, the
 // world box's and the nearest distance's starting values (999999, 99999999), and GetVisibleEffects' buffer of 2048
 // near objects
 

@@ -13,10 +13,10 @@
 #include "../Objects/Object.h"
 #include "../Peds/PlayerPed.h"
 #include "../Maths/Maths.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (853e50-853ef0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (853e50-853ef0, #383)
 #include "handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the 50 units deepest a group starts (and 2
+// The numbers left bare in this file (#4452) are Android's literals too: the 50 units deepest a group starts (and 2
 // off the bottom), the 0.2 under the surface a jellyfish keeps, a follower's 5 percent chance to change speed and its
 // 1.1 catch-up past 2 units, a 10 percent collision check, the 3-unit sphere for on screen, the bursts' tenths
 // (m_speedBurstMult * 0.1f), the 1000 ms a second, percentage rolls and the creatures' tuning table

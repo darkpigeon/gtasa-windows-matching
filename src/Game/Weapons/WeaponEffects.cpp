@@ -3,7 +3,7 @@
 
 #include "../Core/Timer.h"
 #include "../RwStuff/TxdStore.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (855c60-855d00, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (855c60-855d00, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #include "../Core/World.h"
@@ -23,11 +23,11 @@ RwTexture *gpCrossHairTexFlight[2];
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's WeaponEffects.cpp has 60 of their 64 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: the crosshair's colour and alpha, its triangle's 3 points, the 1024 ms spin,
 // the trigger's alpha and size growth (70 plus a quarter of the ms, 512 ms a unit), and the 100 ms clear delay
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2928; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2928; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_479 is written as a free function with its placeholder name:
 // nothing in the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
 void nullsub_479()
@@ -119,6 +119,12 @@ void CWeaponEffects::ClearAllCrosshairs()
         ClearCrossHairImmediately(C);
 }
 
+// the lock-on marker's turn a time step (#4956): 0.05 rad a frame at PC's 25 fps, a frame being 2.0 of time step
+#define TARGET_ROTATE_PER_TIME_STEP 0.025f
+// its turn a time step while it clears: 0.75 rad a frame at 25 fps
+#define TARGET_CLEAR_ROTATE_PER_TIME_STEP 0.375f
+// its shrink a time step while it clears: 0.9 a frame at 25 fps, per time step its square root
+#define TARGET_CLEAR_SCALE_PER_TIME_STEP 0.9486833f
 
 // Maths.h's DEGTORAD: libGTASA's rows 477:66, 479:66 and 481:66 put the multiply and the divide in one column (was
 // written out, `(i * 120.0f) * PI / 180.0f`)
@@ -143,7 +149,13 @@ void CWeaponEffects::Render()
 
     for (Int32 C = 0; C < NUM_CROSSHAIRS; C++)
     {
-        if (gCrossHair[C].clearTargetTimer && gCrossHair[C].clearTargetTimer < CTimer::GetTimeInMilliseconds())
+        // PC: `clearTargetTimer < GetTimeInMilliseconds()`, so a target mark due to clear when the clock wrapped at
+        // 2^32 ms (49.7 days) stayed until the next shot (#4427, wrapA): the signed difference; 0 is "none", and -1
+        // (MarkTarget's) "held", which PC's unsigned test never passed. The signed difference alone took -1 for a time
+        // just past, so every mark was cleared on the frame it was made: no lock-on marker, no heat-seeker or Hydra
+        // lock (m_bLockedOn is set here) from #5494 to #4427's tgtA
+        if (gCrossHair[C].clearTargetTimer && gCrossHair[C].clearTargetTimer != (uint32)-1 &&
+            CTimer::HasPassed(gCrossHair[C].clearTargetTimer))
         {
             gCrossHair[C].m_bRender = false;
             gCrossHair[C].clearTargetTimer = 0;
@@ -177,14 +189,19 @@ void CWeaponEffects::Render()
                     float faBorderMult[2] = {0.95f, 1.05f};
                     for (i = 0; i < 2; i++)
                     {
+                        // Fix from SilentPatch (MIT, by Silent): the heat-seeker's crosshair scales to the resolution.
+                        // Its sizes are pixels, at most 28 by 20 times SizeMult, so at a higher resolution PC's was
+                        // small; scaled by the HUD's scale here and in the three draws below
                         CSprite::RenderOneXLUSprite_Rotate_Aspect(
                             ScreenCoords.x, ScreenCoords.y, ScreenCoords.z,
-                            SizeMult * CMaths::Min(28.0f, ScaleX) * faBorderMult[i],
-                            SizeMult * CMaths::Min(20.0f, ScaleY) * faBorderMult[i], 0, 0, 0, 255, 0.01f, 0.0f, 255);
+                            SCALE_HUD_X(SizeMult * CMaths::Min(28.0f, ScaleX) * faBorderMult[i]),
+                            SCALE_HUD_Y(SizeMult * CMaths::Min(20.0f, ScaleY) * faBorderMult[i]), 0, 0, 0, 255, 0.01f,
+                            0.0f, 255);
                     }
                     CSprite::RenderOneXLUSprite_Rotate_Aspect(
-                        ScreenCoords.x, ScreenCoords.y, ScreenCoords.z, SizeMult * CMaths::Min(28.0f, ScaleX),
-                        SizeMult * CMaths::Min(20.0f, ScaleY), gCrossHair[C].m_red, gCrossHair[C].m_green,
+                        ScreenCoords.x, ScreenCoords.y, ScreenCoords.z,
+                        SCALE_HUD_X(SizeMult * CMaths::Min(28.0f, ScaleX)),
+                        SCALE_HUD_Y(SizeMult * CMaths::Min(20.0f, ScaleY)), gCrossHair[C].m_red, gCrossHair[C].m_green,
                         gCrossHair[C].m_blue, 255, 0.01f, 0.0f, gCrossHair[C].m_alpha);
 
                     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(gpCrossHairTexFlight[1]));
@@ -204,12 +221,14 @@ void CWeaponEffects::Render()
                     {
                         CSprite::RenderOneXLUSprite_Rotate_Aspect(
                             ScreenCoords.x - newx, ScreenCoords.y - newy, ScreenCoords.z,
-                            SizeMult * CMaths::Min(28.0f, ScaleX) * faBorderMult[i],
-                            SizeMult * CMaths::Min(20.0f, ScaleY) * faBorderMult[i], 0, 0, 0, 255, 0.01f, rotate, 255);
+                            SCALE_HUD_X(SizeMult * CMaths::Min(28.0f, ScaleX) * faBorderMult[i]),
+                            SCALE_HUD_Y(SizeMult * CMaths::Min(20.0f, ScaleY) * faBorderMult[i]), 0, 0, 0, 255, 0.01f,
+                            rotate, 255);
                     }
                     CSprite::RenderOneXLUSprite_Rotate_Aspect(
                         ScreenCoords.x - newx, ScreenCoords.y - newy, ScreenCoords.z,
-                        SizeMult * CMaths::Min(28.0f, ScaleX), SizeMult * CMaths::Min(20.0f, ScaleY),
+                        SCALE_HUD_X(SizeMult * CMaths::Min(28.0f, ScaleX)),
+                        SCALE_HUD_Y(SizeMult * CMaths::Min(20.0f, ScaleY)),
                         gCrossHair[C].m_red, gCrossHair[C].m_green, gCrossHair[C].m_blue, gCrossHair[C].m_alpha, 0.01f,
                         rotate, 255);
                 }
@@ -218,7 +237,7 @@ void CWeaponEffects::Render()
             }
             else
             {
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
                 // libGTASA's DWARF declares an unused float m_fSpread here (385, the block's
                 // start, before the render-state rows from 387; its location list holds 1.0f), as Android's text
                 // has it. Declared here or after any of the next five statements, it makes 10 bytes differ from
@@ -235,7 +254,9 @@ void CWeaponEffects::Render()
                     if (CGameLogic::IsCoopGameGoingOn())
                     {
                         // PC's: one size, 15 (8d6140), where Android has 15, 7.5 and 1.5
-                        static float TEST_EXTRA_TRI_SIZE = 15.0f;
+                        // Fix from SilentPatch (MIT, by Silent): the arrow to an off-screen target scales to the
+                        // resolution (by its height, as the triangles below), where PC's is 15 pixels at every one
+                        const float TEST_EXTRA_TRI_SIZE = SCALE_HUD_Y(15.0f);
                         CVector vecCamOffset;
                         vecCamOffset = gCrossHair[C].m_vecTargetPos - TheCamera.GetMatrix().GetTranslate();
                         float fOffsetRight = DotProduct(TheCamera.GetMatrix().GetRight(), vecCamOffset);
@@ -289,6 +310,11 @@ void CWeaponEffects::Render()
                         fInnerRadius = fTargetSizeMult * TARGET_AIM_RADIUS_MULT;
                         fOuterRadius = fInnerRadius + gCrossHair[C].m_fScale * 20.0f;
                     }
+                    // Fix from SilentPatch (MIT, by Silent): the gamepad's aiming crosshair scales to the resolution,
+                    // by its height (the triangles are drawn in pixels, so a width scale would stretch them). PC's
+                    // radii are pixels at every resolution, so at a higher one the crosshair was small
+                    fInnerRadius *= HUD_MULT_Y;
+                    fOuterRadius *= HUD_MULT_Y;
                     RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDZERO);
                     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
                     for (Int32 i = 0; i < 3; i++)
@@ -330,14 +356,21 @@ void CWeaponEffects::Render()
                                                              gCrossHair[C].m_red, gCrossHair[C].m_green,
                                                              gCrossHair[C].m_blue, 255, 1.0f, gCrossHair[C].m_alpha);
                     }
+                    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC turns the
+                    // pad's lock-on marker by a fixed angle each frame it is drawn (0.05 rad; 0.75 rad, with a shrink
+                    // of 0.9, in the 400 ms it clears), so it spins with the frame rate: 71 degrees a second at 25 fps,
+                    // 400 at 140, 857 at 300, about 5,100 uncapped, and a cleared marker shrinks to its floor at once.
+                    // Here the turns are so much a time step and the shrink is raised to the time step, from PC's
+                    // values a frame at its 25 fps (a frame of 2.0 of time step), so at 25 fps nothing changes.
+                    // increment's pulse is left as it is: the loop's top zeroes it on every frame it could be drawn
                     if (gCrossHair[C].clearTargetTimer > 0 && gCrossHair[C].clearTargetTimer != (uint32)-1)
                     {
-                        gCrossHair[C].m_fRotate += 0.75f;
+                        gCrossHair[C].m_fRotate += TARGET_CLEAR_ROTATE_PER_TIME_STEP * CTimer::GetTimeStep();
                         increment[C] += 2.0f;
-                        gCrossHair[C].m_fScale *= 0.9f;
+                        gCrossHair[C].m_fScale *= CMaths::Pow(TARGET_CLEAR_SCALE_PER_TIME_STEP, CTimer::GetTimeStep());
                     }
                     else
-                        gCrossHair[C].m_fRotate += 0.05f;
+                        gCrossHair[C].m_fRotate += TARGET_ROTATE_PER_TIME_STEP * CTimer::GetTimeStep();
                     if (gCrossHair[C].m_fRotate > TWOPI)
                         gCrossHair[C].m_fRotate = 0.0f;
                     if (gCrossHair[C].clearTargetTimer == 0)
@@ -371,10 +404,13 @@ void CWeaponEffects::Render()
         RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
         RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(gpCrossHairTex));
         // PC draws the passenger's crosshair whatever the ammo, at half Android's size
+        // Fix from SilentPatch (MIT, by Silent): the passenger's crosshair and lock-on box scale to the resolution;
+        // PC's sizes are pixels
         CSprite::RenderOneXLUSprite_Rotate_Aspect(
             (TheCamera.Cams[TheCamera.ActiveCam].X_Targetting + 1.0f) * RsGlobal.screenWidth * 0.5f,
-            (TheCamera.Cams[TheCamera.ActiveCam].Y_Targetting + 1.0f) * RsGlobal.screenHeight * 0.5f, 100.0f, 10.0f,
-            10.0f, 255, 128, 0, 128, 0.01f, (CTimer::GetTimeInMilliseconds() % 1024) * (TWOPI / 1024.0f), 255);
+            (TheCamera.Cams[TheCamera.ActiveCam].Y_Targetting + 1.0f) * RsGlobal.screenHeight * 0.5f, 100.0f,
+            SCALE_HUD_X(10.0f), SCALE_HUD_Y(10.0f), 255, 128, 0, 128, 0.01f,
+            (CTimer::GetTimeInMilliseconds() % 1024) * (TWOPI / 1024.0f), 255);
         CPed *p2ndPed = CWorld::Players[1].pPed;
         if (CWorld::Players[0].pPed->m_pMyVehicle &&
             CWorld::Players[0].pPed->m_pMyVehicle->pDriver != CWorld::Players[0].pPed)
@@ -407,8 +443,9 @@ void CWeaponEffects::Render()
                 float SizeMult = MAX(1.0f, 3.0f - TimeAlreadyTriggered / 512.0f);
                 Int32 Alpha = MIN(255, 70 + TimeAlreadyTriggered / 4);
                 CSprite::RenderOneXLUSprite_Rotate_Aspect(
-                    ScreenCoords.x, ScreenCoords.y, ScreenCoords.z, SizeMult * ScaleX, SizeMult * ScaleY, Alpha, 0, 0,
-                    Alpha, 0.01f, (CTimer::GetTimeInMilliseconds() % 1024) * (TWOPI / 1024.0f), 255);
+                    ScreenCoords.x, ScreenCoords.y, ScreenCoords.z, SCALE_HUD_X(SizeMult * ScaleX),
+                    SCALE_HUD_Y(SizeMult * ScaleY), Alpha, 0, 0, Alpha, 0.01f,
+                    (CTimer::GetTimeInMilliseconds() % 1024) * (TWOPI / 1024.0f), 255);
             }
         }
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)true);

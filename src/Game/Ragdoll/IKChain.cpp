@@ -13,13 +13,13 @@
 #include "../Peds/PedIntelligence.h"
 #include "../RwStuff/handy.h"
 #include "../Task/TaskBasic.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (851a90-851b30, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (851a90-851b30, #383)
 #include "../Vehicles/handlingMgr.h"
 
 // Android calls it where the source has it, and it leaves nothing behind
 #define TestMatrix(m)
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the near-zero lengths (0.00001f), the
+// The numbers left bare in this file (#4452) are Android's literals too: the near-zero lengths (0.00001f), the
 // radians to degrees (180 / PI), the facing and reach tests (0.997f, 0.95f, a blend past 0.98f), CanAccept's 999 for no
 // range and the look ats' 20-unit range
 
@@ -159,7 +159,14 @@ void IKChain_c::MoveBonesToTarget()
         float dot = RwV3dDotProduct(&boneToTarget, &boneToEffector);
         if (dot < 0.997f)
         {
-            float angle = CMaths::ACos(dot) * (180.0f / PI) * m_speed * pCurrNode->GetSpeed();
+            // A fix of PC's own bug (#4843): RwV3dNormalize's square root table leaves the two vectors up to 1.2e-4 off
+            // unit length, so when the target is within a degree or so of straight behind the bone (opposite the
+            // effector) their dot product can be below -1, and acos gives a NaN. The NaN angle makes the bone node's
+            // quaternion NaN, and nothing sets it again while the chain lives (BoneNode_c::Init): each frame
+            // BlendKeyframe copies it into the animation, so the arm's bone matrices are NaN, and so is any shot fired
+            // from the hand (CWeapon::FireInstantHit's line of sight from NaN to NaN, which hung the game before
+            // #4845). The dot is held at -1, as CPedIK::ExtractYawAndPitchWorld holds its own
+            float angle = CMaths::ACos(MAX(dot, -1.0f)) * (180.0f / PI) * m_speed * pCurrNode->GetSpeed();
 
             RwV3d rotAxis;
             RwV3dCrossProduct(&rotAxis, &boneToEffector, &boneToTarget);

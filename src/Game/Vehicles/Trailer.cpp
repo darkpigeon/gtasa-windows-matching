@@ -30,7 +30,7 @@ const float TRAILER_TOWBAR_OFFSET_Y = -0.05f;
 float CTrailer::m_fTrailerSuspensionForce = 1.5f;
 float CTrailer::m_fTrailerDampingForce = 0.1f;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the ride height's 4.0f (Automobile.cpp's
+// The numbers left bare in this file (#4452) are Android's literals too: the ride height's 4.0f (Automobile.cpp's
 // form), the supports' 0.1f (extended past it they go on at full rate, and they only push once the shortest support
 // ratio is above it), the 0.35f ground normal, the quarter of the traction the supports get, ProcessCarWheelPair's
 // 1000.0f friction and the prop's 0.1f top speed
@@ -68,7 +68,7 @@ float RELINK_TRAILER_DIFF_LIMIT_Z = 1.0f;
 // pFrame (191 in libGTASA's DWARF) starts at m_aCarNodes[20] and then walks the parents, and pParentFrame (192) is
 // its copy. As pFrame is set more than once, the copy is kept as a range of its own that starts in the if's block, so
 // the spill store of pParentFrame goes there, after the parent's read, as in the original; initialised from the member,
-// pParentFrame was folded into the test's value and stored in the test's block (the symptom of 2026-11-15-0847 (docs/symptoms/README.md) *).
+// pParentFrame was folded into the test's value and stored in the test's block (docs/symptoms/2026-11-15-0847-*).
 // The Abs's sum in parentheses puts `pop edi` and `mov ecx, 4` where the original has them (38 bytes without).
 void CTrailer::SetupSuspensionLines()
 {
@@ -467,6 +467,14 @@ bool CTrailer::GetTowHitchPos(CVector &vecResult, bool bGenericPosOk, CVehicle *
 
 bool CTrailer::GetTowBarPos(CVector &vecResult, bool bGenericPosOk, CVehicle *pVeh)
 {
+    // Fix from SilentPatch (MIT, by Silent): an artict3 tows another trailer from its hook, the misc_b frame its model
+    // has at the back (CAR_MISC_B), so artict3s chain. PC's trailer gives a tow bar only when asked for the generic
+    // position, which a trailer's search for its tractor (ScanForTowLink) doesn't ask, so no trailer took another
+    if (GetModelIndex() == MODEL_ARTICT3 && m_aCarNodes[CAR_MISC_B])
+    {
+        vecResult = RwFrameGetLTM(m_aCarNodes[CAR_MISC_B])->pos;
+        return true;
+    }
 
     if (bGenericPosOk || GetModelIndex() == MODEL_BAGBOXA || GetModelIndex() == MODEL_BAGBOXB)
     {

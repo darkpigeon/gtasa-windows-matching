@@ -8,7 +8,7 @@
 #include "../Peds/PlayerPed.h"
 #include "../Maths/Vector.h"
 #include "../Renderer/weather.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c1b0-84c250, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c1b0-84c250, #383)
 #include "../Vehicles/handlingMgr.h"
 
 typedef struct
@@ -24,7 +24,7 @@ static float AE_BOOM_MIKE_LENGTH = 0.5f;
 static float AE_MIN_MIKE_DIST_TO_PLAYER = 0.5f;
 static float AE_1ST_PERSON_PULLBACK_DIST = 2.0f;
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the doppler's 1000.0 turns its distance a
+// The numbers left bare in this file (#4452) are Android's literals too: the doppler's 1000.0 turns its distance a
 // millisecond into metres a second; gAudioFreeSpacePathLoss's dB values (and its size, AE_PATH_LOSS_MAX_DISTANCE times
 // AE_PATH_LOSS_STEPS_PER_METRE); gAudioZoneToReverbEnvironmentMap's depths by zone (-12, -20, -30 and -100 for none),
 // which GetReverbEnvironmentAndDepth also gives under water (-12) and outside any zone on the main map (-100). Named
@@ -237,6 +237,13 @@ float CAEAudioEnvironment::GetDistanceAttenuation(float fDistance)
 
     if (fDistance >= AE_PATH_LOSS_MAX_DISTANCE)
         fAttenuation = AE_VOLUME_SILENT;
+    // the ports (#4427): a NaN distance fails the test above and comes here. PC's __ftol2 turns NaN into the 64-bit
+    // integer 0x8000000000000000, and its low half is 0, so PC reads entry 0 (no attenuation). On i686, clang's
+    // conversion gives INT_MIN and the address wraps back to entry 0. On x86-64 it reads 8 GB before the table and
+    // crashes. arm64 converts NaN to 0. So a NaN reads entry 0 here as on PC. A negative distance (no stock roll-off
+    // makes one) reads PC's neighbouring globals there and entry 0 here
+    else if (!(fDistance >= 0.0f))
+        fAttenuation = gAudioFreeSpacePathLoss[0];
     else
         fAttenuation = gAudioFreeSpacePathLoss[(Int32)CMaths::Floor(fDistance * AE_PATH_LOSS_STEPS_PER_METRE)];
 

@@ -7,7 +7,7 @@
 #include "../Core/controllerconfig.h"
 #include "../Core/Camera.h"
 // not in Android's: the original's file works out Camera.h's and then handlingMgr.h's constants at startup (855e40-855ee0,
-// sa_modern#383). Reading Camera.h (for TheCamera) gives it MIN_HORIZONTAL_ACCEL, and the exe has no other slot for it between
+// #383). Reading Camera.h (for TheCamera) gives it MIN_HORIZONTAL_ACCEL, and the exe has no other slot for it between
 // WeaponInfo.cpp's initialisers and these; protCheck.cpp, next in link order, reads neither header, as in Android's
 #include "../Vehicles/handlingMgr.h"
 #include "../FrontEnd/Frontend.h"
@@ -15,7 +15,7 @@
 // Android's (event.cpp:6); nothing on PC reads it
 RwInt32 LastFiveKeyPresses[5];
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the keys below 255 that go into CPad's ASCII states, as Android has them
+// The numbers left bare in this file (#4452): the keys below 255 that go into CPad's ASCII states, as Android has them
 
 // PC's, not in Android's event.cpp: a key goes into CPad::TempKeyState, and with pad one mapped to pad two the letter
 // keys drive pad two's PCTempKeyState. Not static, as KeyboardHandler calls them with the standard convention.

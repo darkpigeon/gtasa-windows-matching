@@ -1,0 +1,70 @@
+// The PSP port's performance settings and budgets (after reVC-psp's src/skel/psp/psptune.h). The defaults are for a
+// steady 30 fps on a PSP-2000/3000/Go (GTASA_PSP_LITE: the PSP-1000's 32 MB); each can be changed without a rebuild
+// in psp_settings.txt in the user folder ("User Files" beside the EBOOT), which the first start writes with its help.
+#pragma once
+
+struct PspTune
+{
+    float drawDistance;     // the furthest the world is drawn, in metres (PC's time cycle goes to 3000)
+    float lodScale;         // multiplies the models' draw distances (PC's menu Draw Distance: 0.925 to 1.8)
+    float minDrawDistance;  // the shortest autoQuality goes down to
+    float pedDensity;       // multiplies the population's ped density
+    float carDensity;       // multiplies the traffic density
+    int shadows;            // 0 none, 1 the player's and cars' (PC's real-time shadows off), 2 PC's
+    int particles;          // 0 reduced, 1 full
+    int carReflections;     // the cars' environment map
+    int heatHaze;           // PC's post effects: heat haze, water ripples (each a full-screen copy)
+    int colourFilter;       // 0 off, 1 PC's time cycle grading (a full-screen pass)
+    float nearClip;         // the camera's near plane (PC 0.1 to 0.9 by camera), further = less depth fighting
+    int audio;              // the sound on or off
+    int music;              // the streams: radio, cutscene music, mission speech (MP3 on the Media Engine)
+    int sfxCacheKB;         // memory for the sound effect banks
+    int audioRate;          // the mixer's output rate: 44100, 22050
+    int streamingKB;        // memory for streamed models and textures (0: what's left, platform/main_psp.cpp)
+    int autoQuality;        // lowers the draw distance and model detail when a frame is late
+    int fpsTarget;          // 30 or 20
+    int halfRateHud;        // 1: the HUD and radar built every other frame and replayed in between
+    int showFps;            // 1: frames per second and the frame's parts in the log every 60 frames
+    int fpsCounter;         // 1: the frames per second on screen
+    int cpuMhz;             // 333 (or 222 to save the battery)
+    int vsync;              // wait for the vertical blank when showing a frame
+};
+
+extern PspTune pspTune;
+// what auto quality is using now
+extern float pspDynDrawDistance;
+extern float pspDynLodScale;
+
+void pspLoadTune(void);
+void pspApplyTune(void);  // the densities and detail, at the start of play
+int pspStreamingBudget(void);  // bytes for CStreaming's models and textures
+void pspMemMark(const char *what);  // logs the heap's use
+int pspFreeHeapKB(void);
+int pspLargestFreeKB(void);
+void pspLog(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void pspLogFlush(void);
+unsigned int pspTimeUs(void);
+
+// the frame profiler (microseconds a frame, logged with showFps): what the game spends its frame on
+enum
+{
+    PSPPROF_PROCESS,   // CGame::Process: the world, peds, cars, scripts, streaming's requests
+    PSPPROF_RENDER,    // the scene's render lists
+    PSPPROF_EFFECTS,   // the world's effects (particles, coronas, shadows)
+    PSPPROF_2D,        // HUD, radar, text, menus
+    PSPPROF_GEWAIT,    // the GE: waiting for the last frame's list to finish
+    PSPPROF_STREAM,    // the CD stream's reads (its thread's)
+    PSPPROF_AUDIO,     // the mixer's (its thread's)
+    PSPPROF_SLOTS = 8
+};
+extern unsigned int pspProf[PSPPROF_SLOTS];
+#define PSPPROF_DECL unsigned int pspT_ = pspTimeUs()
+#define PSPPROF_LAP(n)                         \
+    do {                                       \
+        unsigned int t_ = pspTimeUs();         \
+        pspProf[n] += t_ - pspT_;              \
+        pspT_ = t_;                            \
+    } while (0)
+
+// auto quality's measure of the last frame (platform/main_psp.cpp, from psCameraShowRaster)
+void pspAutoQualityFrame(unsigned int frameUs);

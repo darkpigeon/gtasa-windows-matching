@@ -1,7 +1,7 @@
 // Weapon.h ahead of TaskJumpFall.h (which brings in Physical.h through Ped.h): the original has Weapon.h's
 // WeaponGroupSharesAmmo copy (454920) ahead of Physical.h's SetIgnoresExplosions (454940), and its object has Camera.h's
 // _$E initialiser that nothing here reads, so it parsed Camera.h, and the Weapon.h and Physical.h that need it, itself
-// (rule E1, sa_modern#4475). Include order fitted to the original's layout
+// (rule E1, #4475). Include order fitted to the original's layout
 #include "../Weapons/Weapon.h"
 #include "../Task/TaskJumpFall.h"
 #include "../Core/Pad.h"
@@ -55,7 +55,7 @@
 #include "../Core/ModelIds.h"
 // CutsceneMgr.h last: the unit parses it itself (build.SHORT_PCH_UNITS), and the original's copy run ends with
 // CCutsceneMgr::IsCutsceneLoaded (454a60), after CWeaponModelInfo::GetWeaponInfo (454a50) and ahead of the file's own
-// functions (an include fitted to the original's layout, sa_modern#3751 fpa)
+// functions (an include fitted to the original's layout, #3751 fpa)
 #include "../Animation/CutsceneMgr.h"
 
 typedef struct
@@ -99,7 +99,7 @@ static WeaponPickupDisplay aWeaponDisplay[54] = {
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's pickups.cpp has 94 of their 94 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: the pickups processed in 32 (or 6) batches a frame, the regeneration times by
 // pickup type (1.5 s to 6 minutes), the help message's and collection buffers' frame counts, the pad shake, a money
 // pickup's 1440000 ms a game day, and the glow's random colour and 8192 ms pulse
@@ -498,7 +498,13 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 Pla
                 case PICKUP_MINE_ARMED:
                 {
                     bMineExplodes = false;
-                    if (CTimer::GetTimeInMilliseconds() > RegenerationTime)
+                    // A fix of PC's own (#4427, wrapA): PC tests only `now > RegenerationTime` here and below.
+                    // RegenerationTime is saved, and the clock wraps to 0 after 2^32 ms (49.7 days) or starts again
+                    // from 1 when a save's is over 4140000000 (savegame_overlay.cpp): a mine armed then stayed safe,
+                    // and a pickup taken then didn't come back, for 49.7 days. The clock's signed difference counts
+                    // too; PC's own test still holds for a mine armed long before
+                    if (CTimer::GetTimeInMilliseconds() > RegenerationTime ||
+                        CTimer::HasPassed(RegenerationTime))
                         bMineExplodes = true;
 
                     CVehiclePool &VehiclePool = CPools::GetVehiclePool();
@@ -586,7 +592,7 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 Pla
             {
                 bool bPickedUp = false;
 
-                // RV (gtasa-windows-matching#16): libGTASA's ModelIndex local isn't PC's: PC reads the model index again at each test, and
+                // RV (#3296): libGTASA's ModelIndex local isn't PC's: PC reads the model index again at each test, and
                 // Android's `uint32 ModelIndex = pObject->GetModelIndex();` gives other bytes here (rvn, 2026-11-21)
                 if (pObject->GetModelIndex() == MI_PICKUP_BRIBE)
                 {
@@ -618,10 +624,10 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 Pla
                 {
                     if (pPlayerVehicle == NULL && pPlayerPed->IsAlive())
                     {
-                        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#3090).
+                        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3090).
                         // Android has one `&&`, and libGTASA can't tell: the bribe and plain arms' tests are tail-merged
                         // into one block at line 0, and Android's file under r15c gives that same block with the `&&`,
-                        // the plain arm nested, or both nested (r3, sa_modern#3090). With the `&&` cl 13 colours the weapon part
+                        // the plain arm nested, or both nested (r3, #3090). With the `&&` cl 13 colours the weapon part
                         // differently, and about 1,700 other forms of the test don't match (hd4, hd6, hd8)
                         if (ABS(pPlayerPed->GetPosition().z - pObject->GetPosition().z) < 2.0f)
                             if ((pPlayerPed->GetPosition().x - pObject->GetPosition().x) *
@@ -709,7 +715,7 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 Pla
                                         }
                                     }
 
-                                    // ME (gtasa-windows-matching#16): libGTASA's vecOut is mobile's touch test here (Android's IsReleased
+                                    // ME (#3296): libGTASA's vecOut is mobile's touch test here (Android's IsReleased
                                     // of the swap-weapons widget); PC tests the button buffer alone (rvn, 2026-11-21)
                                     if (CollectPickupBuffer == 0)
                                         bPickedUp = false;
@@ -893,7 +899,7 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 Pla
                             if (!CHud::HelpMessageShown())
                                 CHud::SetHelpMessage(gGxtString, false, false, false);
 
-                            // ME (gtasa-windows-matching#16): libGTASA's vecOut is mobile's touch test here (Android's IsReleased of the
+                            // ME (#3296): libGTASA's vecOut is mobile's touch test here (Android's IsReleased of the
                             // purchase widget); PC tests the button buffer alone (rvn, 2026-11-21)
                             if (CollectPickupBuffer)
                             {
@@ -939,15 +945,22 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle, Int32 Pla
 
             if (State == PUSTATE_ON)
             {
+                // PC: `now > RegenerationTime`: a dropped weapon or money made in the 20-120 s before the clock's
+                // wrap went at once (the sum came out small), and one made before it stayed for 49.7 days. Its time
+                // is always fresh, so the clock's signed difference alone; 0 (CPickups::PassTime's) still counts as
+                // passed (#4427)
                 if ((Type == PICKUP_ONCE_TIMEOUT || Type == PICKUP_ONCE_TIMEOUT_SLOW || Type == PICKUP_MONEY) &&
-                    CTimer::GetTimeInMilliseconds() > RegenerationTime)
+                    (RegenerationTime == 0 || CTimer::HasPassed(RegenerationTime)))
                     Remove();
             }
         }
     }
-    else if (CTimer::GetTimeInMilliseconds() > RegenerationTime)
+    // PC: `now > RegenerationTime`: a pickup taken in the 30 s-6 min before the clock's wrap came back at once, and one
+    // taken before it not for 49.7 days, nor any taken before a load that started the clock again from 1. The time is
+    // set when it's taken, so the clock's signed difference alone; 0 (CPickups::PassTime's) still counts (#4427)
+    else if (RegenerationTime == 0 || CTimer::HasPassed(RegenerationTime))
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3091).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3091).
         // the brackets round the first `.x` order the calls and the GetCoorsX() stores as the original
         DistanceSqr = ((FindPlayerCoors().x) - GetCoorsX()) * (FindPlayerCoors().x - GetCoorsX()) +
                       (FindPlayerCoors().y - GetCoorsY()) * (FindPlayerCoors().y - GetCoorsY());
@@ -1080,7 +1093,7 @@ void CPickups::DoPickUpEffects(CEntity *pEntity)
     Int16 Index;  // into aWeaponDisplay: a weapon type, or one of the slots past the weapons for the other pickups
     float a, ca, sa;
     float Distance;
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA's DWARF declares an unused bool bDoLightEffect here (2147, const 1, between Distance
     // and bShine), as Android's text has it. Declared here (the only position its line allows), or anywhere else among
     // the locals, it is 8 bytes off from +258: a spill slot moves from [esp+0x10] to [esp+0x14] (no added store)
@@ -1103,8 +1116,10 @@ void CPickups::DoPickUpEffects(CEntity *pEntity)
             {
                 Int32 Colour = CGeneral::GetRandomNumberInRange(100, 150);
                 float Size = (CMaths::Sin((CTimer::GetTimeInMilliseconds() & 8191) * (6.28f / 8192.0f)) + 1.7f) * 3.7f;
-                // original bug: the corona's ID is the address of the local pPickUp, not of the pickup
-                CCoronas::RegisterCorona((u_native)&pPickUp + PICKUP_CORONA_ID_OFFSET, NULL, Colour, Colour * 0.7f,
+                // the pickup's own address makes the corona's ID. PC (and Android) took the address of the local
+                // pPickUp, the same for every pickup (CEntity::PreRender calls this for each from one stack depth),
+                // so all the camera pickups shared one corona: only one glowed, at the last one drawn
+                CCoronas::RegisterCorona((u_native)pPickUp + PICKUP_CORONA_ID_OFFSET, NULL, Colour, Colour * 0.7f,
                                          Colour * 0.7f, 255, pEntity->GetPosition(), Size, 100.0f,
                                          CCoronas::CORONATYPE_HEADLIGHT, CCoronas::FLARETYPE_NONE,
                                          CCoronas::CORREFL_NONE, CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF, 0.0f,
@@ -1121,7 +1136,11 @@ void CPickups::DoPickUpEffects(CEntity *pEntity)
     if (((CObject *)pEntity)->m_nObjectFlags.bDoPreRenderButDontRender)
         return;
 
-    // PC leaves Index unset for the bribe, info, kill frenzy, property and save game pickups, where Android sets it to 0
+    // PC left Index unset for the bribe, info, kill frenzy, property and save game pickups; it is 0 for them now, as on
+    // Android. The stock game never reads it for them: Index is read only for a pickup's floating message (a price, out
+    // of stock or a revenue), and no stock script gives these models a pickup type that shows one. A script mod that
+    // does (CREATE_PICKUP with an info model and the out-of-stock shop type, say) made PC read aWeaponDisplay at a garbage
+    // index for the message's colour.
     if (pEntity->GetModelIndex() == MI_PICKUP_ADRENALINE)
     {
         Index = WEAPONTYPE_LAST_WEAPONTYPE;  // the first slot past the weapons
@@ -1132,9 +1151,11 @@ void CPickups::DoPickUpEffects(CEntity *pEntity)
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_BRIBE)
     {
+        Index = 0;
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_INFO || pEntity->GetModelIndex() == MI_PICKUP_KILLFRENZY)
     {
+        Index = 0;
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_HEALTH || pEntity->GetModelIndex() == MI_PICKUP_BONUS)
     {
@@ -1142,6 +1163,7 @@ void CPickups::DoPickUpEffects(CEntity *pEntity)
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_PROPERTY)
     {
+        Index = 0;
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_PROPERTY_FORSALE)
     {
@@ -1153,6 +1175,7 @@ void CPickups::DoPickUpEffects(CEntity *pEntity)
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_SAVEGAME)
     {
+        Index = 0;
     }
     else if (pEntity->GetModelIndex() == MI_PICKUP_CLOTHES)
     {
@@ -1355,8 +1378,8 @@ void CPickups::DoMineEffects(CEntity *pEntity)
     pEntity->GetMatrix().GetUp().z = 1.0f;
 }
 
-// A stand-in for code the PC binary proves was there and neither binary's text recovers (was FAKEMATCH sa_modern#2610),
-// accepted on class K's footing (gtasa-windows-matching#16, 2026-11-20: the maintainer ruled the volatile be swapped for sa_modern#2631's
+// A stand-in for code the PC binary proves was there and neither binary's text recovers (was FAKEMATCH #2610),
+// accepted on class K's footing (#3296, 2026-11-20: the maintainer ruled the volatile be swapped for #2631's
 // late-folded reader). The original stores WeaponType (`mov ecx, [eax*4 + aMessages.WeaponType]; mov [esp + 0Ch],
 // ecx`, in the scale conversion's slot) and never reads it, and libGTASA has no rows for pickups.cpp 2560-2770, the
 // else arm, so code clang compiled out was there; bDebug and its reader are guesses standing in for it. The NULL test
@@ -1367,12 +1390,12 @@ void CPickups::DoMineEffects(CEntity *pEntity)
 // the PrintString call (+0x128) and its pGxtString-first arm one at the load (+0x62), which libGTASA lacks. Jump
 // threading turns that test into the original's branches, which puts the store arm between the insert arm and the
 // Amount arm at order regs, so the late layout pass pulls the shared gGxtString copy and the font calls up behind the
-// Amount arm as the original has them (the symptom of 2026-11-15-0711 (docs/symptoms/README.md) *). With the store dropped the arm is a bare
+// Amount arm as the original has them (docs/symptoms/2026-11-15-0711-*). With the store dropped the arm is a bare
 // `continue` and nothing is pulled. The increments are swapped for the latch's `add esi, 24h` order.
 // (deadst, 2026-11-15) Not an escape: `&WeaponType` in `if (0)` or under a false flag keeps the store but gives the
 // local a slot of its own (`sub esp, 14h`, 4 bytes off). A late-folded reader whose LIVE code uses the value twice
 // matches with no volatile: `bool bDebug = false;` and, after the load, `if (WeaponType) s = aMessages[WeaponType].Amount;
-// else s = NumMessages; if (bDebug) printf("%d", s);` (the symptom of 2026-11-15-1112 (docs/symptoms/README.md) *). A reader that uses it once
+// else s = NumMessages; if (bDebug) printf("%d", s);` (docs/symptoms/2026-11-15-1112-*). A reader that uses it once
 // (`if (bDebug) printf("%d", WeaponType)`, before or after the loop, or a `?:` in the dead block) leaves nothing.
 // That reader is the one used below.
 void CPickups::RenderPickUpText()
@@ -1664,7 +1687,10 @@ bool CPickups::GivePlayerGoodiesWithPickUpMI(UInt16 MI, Int32 Player)
     }
     else if (MI == MI_PICKUP_HEALTH)
     {
-        CStats::UpdateStatsAddToHealth(CWorld::Players[Player].MaxHealth - pPlayerPed->m_nHealth);
+        // the ports (#4670): cl converts the float to the unsigned parameter through __ftol2's 64-bit integer, so a
+        // health over the maximum (a negative difference) wraps to a huge count, which raises max health at once; clang
+        // leaves it undefined, and arm64 makes it 0
+        CStats::UpdateStatsAddToHealth((uint32)(Int64)(CWorld::Players[Player].MaxHealth - pPlayerPed->m_nHealth));
         pPlayerPed->m_nHealth = CWorld::Players[Player].MaxHealth;
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_PICKUP_HEALTH, 0.0f, 1.0f);
         return true;

@@ -7,17 +7,17 @@
 #include "../Maths/Maths.h"
 #include "../Maths/Vector.h"
 #include "../ModelInfo/ModelInfo.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84a0a0-84a140, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84a0a0-84a140, #383)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the grid's neighbours a row away (- 1 and + 1).
+// The numbers left bare in this file (#4452) are Android's literals too: the grid's neighbours a row away (- 1 and + 1).
 // Named since: the diagonal neighbours, a row and a column away, as PEDPATH_GRID_SIZE - 1 and + 1 (pedpath.h)
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2902; closed as unimprovable, maintainer 2026-11-19).
+// PC-only stub with no name or use in any source (was FAKEMATCH #2902; closed as unimprovable, maintainer 2026-11-19).
 // It's written as a free function with an invented name: nothing in the exe refers to it, so its class, name and
 // parameters are unknown. Its address (452f90) is between pathfind.cpp's run and this file's; it's this file's first
 // definition because cl emits it in place here, where in pathfind.cpp the original would have had to hold it behind
-// LoadPathFindData(int), the end of that unit's deepest chain (sa_modern#3750).
+// LoadPathFindData(int), the end of that unit's deepest chain (#3750).
 void EmptyPedPathFunction() // real name unknown: an empty function nothing calls (was sub_452F90)
 {
 }
@@ -204,7 +204,7 @@ void CPedPath::AddBuildingBlockadeSectorList(CPtrList &list, CPedPathNode (*aNod
 // The original calls PossiblyAddThisNode eight times, where cl inlines it unless each call weighs 74 or more: a call's
 // weight goes down as its block's estimated frequency goes up, everything after a `for` with an increment counts as
 // inside that loop, and a loop with two exit tests counts for less
-// (the symptom of 2026-11-13-0801 (docs/decompiling.md; listed in docs/symptoms/README.md)*). So the sector and aDistList loops can't be Android's `for`s,
+// (docs/symptoms/2026-11-13-0801-the-inline-weight-*). So the sector and aDistList loops can't be Android's `for`s,
 // while the node loop is one, as AdvanceCurrentScanCode is inlined after it.
 UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors, CVector TargetCoors, CVector *pCoorsList,
                              Int16 *pNumNodesGiven, Int16 NumNodesRequested)
@@ -260,14 +260,14 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors, CVector TargetCoors
     nRight = MIN((Int32)SECTOR_FROM_COORD(BottomRightPoint.x), NUM_SECTORS_X - 1);
     nBottom = MIN((Int32)SECTOR_FROM_COORD(BottomRightPoint.y), NUM_SECTORS_Y - 1);
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2181).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2181).
     // `while` loops here and for aDistList below, where Android has `for`s: C2 takes a `for` with an
     // increment for an irreducible loop, so code after it gets 5x the flow ahead of it, and the eight calls' blocks go
     // from 1.46 (weighted 74) to 22 (56). Android's line table says the original has Android's three `for`s (each
     // increment or test on its header line), and with them no form of the search gets the calls under 1.48 without
     // four more tests ahead of them (docs/symptoms/2026-11-14-*-cl-13s-block-frequency-*), so something else kept
     // its eight calls out of line. No `for` with an increment avoids the leak: the front end always lays it out
-    // increment first (the symptom of 2026-11-14-1150 (docs/symptoms/README.md) *)
+    // increment first (docs/symptoms/2026-11-14-1150-*)
     if (Flag != PPFLG_CANJUMPCARS)
     {
         LoopY = nTop;
@@ -348,7 +348,7 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors, CVector TargetCoors
     {
         pCurrentNode = pStartNode;
         *pNumNodesGiven = 0;
-        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2182).
+        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2182).
         // A store nothing reads, to Android's unused NodeCoors. The original adds the two
         // z coordinates as Target + Start, which needs StartCoors.z referred to by name somewhere in the function
         NodeCoors.z = StartCoors.z;

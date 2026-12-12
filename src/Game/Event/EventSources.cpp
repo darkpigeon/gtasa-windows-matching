@@ -23,7 +23,7 @@ int CEventSource::ComputeEventSourceType(const CEvent &event, const CPed &pedAct
         else if (pPedCreatedEvent->IsPlayer())
             iSourceType = EVENT_SOURCE_PLAYER;
     }
-    // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#1751).
+    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #1751).
     // The store isn't needed; it keeps the 0 in ebx for the no-player end. The original's names, its
     // GetType test and its one `if` across two lines (EventSources.cpp:14 and 18) don't make it go
     else

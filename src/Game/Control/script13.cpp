@@ -73,7 +73,7 @@ extern "C" bool gAllowScriptedFixedCameraCollision;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script13.cpp has 3 of their 3 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints left are the local text buffers' sizes and the custom plate's 8 characters (commented where they're read).
 
 Int8 CRunningScript::ProcessCommands2600To2699(Int32 CurrCommand)
@@ -121,7 +121,7 @@ Int8 CRunningScript::ProcessCommands2600To2699(Int32 CurrCommand)
         ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
         Char *pString = TheText.Get(TextLabel);
 
-        // ME (gtasa-windows-matching#16): libGTASA's pWidgetHelpText is mobile's help-widget queue test here (Android's text); PC compares
+        // ME (#3296): libGTASA's pWidgetHelpText is mobile's help-widget queue test here (Android's text); PC compares
         // the text with CHud's help message (rvn2, 2026-11-21)
         LatestCmpFlagResult = FALSE;
         if (CHud::HelpMessageShown())
@@ -135,7 +135,10 @@ Int8 CRunningScript::ProcessCommands2600To2699(Int32 CurrCommand)
     }
         return 0;
     case COMMAND_IS_WIDESCREEN_ON_IN_OPTIONS:
-        UpdateCompareFlag(FrontEndMenuManager.m_PrefsUseWideScreen);
+        // false: the scripts ask to frame a shot for PC's Widescreen row, whose 16:9 world showed less height than
+        // 4:3's (the roulette table's camera moves back). The row is gone and the Hor+ world (#5554) keeps 4:3's
+        // height, so 4:3's shot is the one that fits
+        UpdateCompareFlag(false);
         return 0;
     case COMMAND_DRAW_SUBTITLES_BEFORE_FADE:
         CollectParameters(1);
@@ -288,7 +291,7 @@ Int8 CRunningScript::ProcessCommands2600To2699(Int32 CurrCommand)
 
             CVector vecTemp = vec;
             vecTemp -= vec2;
-            // RV (gtasa-windows-matching#16): libGTASA adds vec2 into vec (its vadd order; Android's `vec += vec2`) and bounds the search
+            // RV (#3296): libGTASA adds vec2 into vec (its vadd order; Android's `vec += vec2`) and bounds the search
             // with vec; that form gives other bytes here (15 at +5bc; rvn2, lds9, 2026-11-21)
             vec2 += vec;
 
@@ -419,7 +422,7 @@ Int8 CRunningScript::ProcessCommands2600To2699(Int32 CurrCommand)
         static int32 nDebugInt32;
         nDebugInt32++;
         return 0;
-    // ME (gtasa-windows-matching#16): libGTASA's ScriptDebugLog, currentMissionSlot, WidgetPos, TempString, MenuIndex, ItemIndex and the
+    // ME (#3296): libGTASA's ScriptDebugLog, currentMissionSlot, WidgetPos, TempString, MenuIndex, ItemIndex and the
     // other locals of its later lines belong to mobile's own commands from IS_WIDGET_PRESSED on (widgets, logs, shops,
     // checkpoints; Android's text), which PC's switch doesn't have (rvn2, 2026-11-21)
     }
@@ -624,7 +627,8 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand)
         {
             uint16 width = ScriptParams[2];
 
-            width = width * HUD_MULT_X;
+            // PC's stretched screen: the HUD draws the menu inside the 4:3 transform (#5554, HUD_STRETCH_X)
+            width = width * HUD_STRETCH_X;
 
             CMenuSystem::SetColumnWidth(ScriptParams[0], ScriptParams[1], width);
         }
@@ -683,7 +687,7 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand)
         return 0;
     case COMMAND_CREATE_CAR_GENERATOR_WITH_PLATE:
     {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
         // libGTASA's DWARF declares CustomPlateString (606) in the inner block, after the
         // CreateCarGenerator call, as Android's text has it; declared there, cl 13's frame is 36 bytes off from +17
         Char CustomPlateString[9];  // a plate's 8 characters (CustomCarPlateMgr.h's CARPLATE_NUM_CHARS) and a terminator
@@ -715,7 +719,9 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand)
             }
             CustomPlateString[8] = 0;
 
-            CTheCarGenerators::AddSpecialPlate(CarGeneratorIndex, CustomPlateString);
+            // none for a generator that wasn't made: PC kept one of the 15 plates for index -1 (#4427)
+            if (CarGeneratorIndex >= 0)
+                CTheCarGenerators::AddSpecialPlate(CarGeneratorIndex, CustomPlateString);
 
             ScriptParams[0] = CarGeneratorIndex;
         }
@@ -1119,9 +1125,13 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand)
     case COMMAND_SET_HAS_BEEN_OWNED_FOR_CAR_GENERATOR:
         CollectParameters(2);
         {
-            CCarGenerator *CurrCarGen = CTheCarGenerators::GetCarGenerator(ScriptParams[0]);
+            // -1 from a CREATE_CAR_GENERATOR that failed: PC set generator 65535 (#4427, see CreateCarGenerator)
+            if (ScriptParams[0] >= 0)
+            {
+                CCarGenerator *CurrCarGen = CTheCarGenerators::GetCarGenerator(ScriptParams[0]);
 
-            CurrCarGen->SetPlayerHasAlreadyOwnedCar(ScriptParams[1]);
+                CurrCarGen->SetPlayerHasAlreadyOwnedCar(ScriptParams[1]);
+            }
         }
         return 0;
     case COMMAND_SET_UP_CONVERSATION_NODE_WITH_SCRIPTED_SPEECH:

@@ -5,7 +5,7 @@
 #include "../../plcore/baerr.h"
 
 /* The numbers left in this file: the pipeline heap's first 4096 bytes, a pipeline's 64 nodes at most and the free
-   list's block size (gtasa-windows-matching#32) */
+   list's block size (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/pipe/p2/p2core.c#1 $";
@@ -517,7 +517,7 @@ RxPipeline *RxPipelineExecute(RxPipeline *pipeline, void *data, RwBool heapReset
         const RxNodeDefinition *nodeDef = node->nodeDef;
         RwUInt32 exitCode = nodeDef->nodeMethods.nodeBody(node, &_rxExecCtxGlobal.params);
 
-        /* The store is of the result itself (sa_modern#446). VC6 tests a call result used once with test eax, eax; the
+        /* The store is of the result itself (#446). VC6 tests a call result used once with test eax, eax; the
          * original's cmp eax, edi needs exitCode to be a variable with a second reference (the logging compiler's
          * allocator shows the live range only then), and this store, which VC6 turns into the 0 it knows exitCode
          * holds, is the one second reference that leaves nothing else in the code. Android's = FALSE is its

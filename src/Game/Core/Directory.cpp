@@ -49,7 +49,7 @@ void CDirectory::ReadDirFile(const char *pFilename)
 
     fid = CFileMgr::OpenFile(pFilename, "rb");
 
-    char tag[5] = "";  // gtasa-windows-matching#32: the 4-byte tag and a terminator
+    char tag[5] = "";  // #4452: the 4-byte tag and a terminator
     int32 numEntries;
     CFileMgr::Read(fid, tag, 4);
     CFileMgr::Read(fid, (char *)&numEntries, sizeof(numEntries));

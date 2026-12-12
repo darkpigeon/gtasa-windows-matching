@@ -16,7 +16,7 @@
 
 #define MAX_PIXEL_FORMATS 128 /* _rwD3D9PixelFormatInfo's entries, one per D3DFORMAT below the FOURCC ones */
 
-/* The bare numbers left (gtasa-windows-matching#32) are what they say: bit depths (8, 16, 24, 32, 64, 128 bits a pixel, a Z buffer's 16
+/* The bare numbers left (#4452) are what they say: bit depths (8, 16, 24, 32, 64, 128 bits a pixel, a Z buffer's 16
    or 32), as the SDK writes them; a palette's 256 entries; the 2D quad's 4 vertices (its corners are the subscripts);
    and the free lists' block sizes and alignments */
 
@@ -24,7 +24,7 @@
    has _rwD3D9PixelFormatInfo and _RwD3D9RasterExtOffset as commons, which the game's copy has in its own .bss after
    _RwD3D9QuadVerts, so they have a value here, and so does every global after them (cl 13 puts zero-initialised ones
    after the plain ones, in definition order). The zero initialisers are notes, not tags: class K, maintainer
-   2026-11-20 on gtasa-windows-matching#16, a zero initialiser the original's .bss layout requires. _RwD3D9CurrentRasterTarget, a static in
+   2026-11-20 on #3296, a zero initialiser the original's .bss layout requires. _RwD3D9CurrentRasterTarget, a static in
    the SDK object (right after _RwD3D9QuadVerts there), isn't one in the game's copy: as `static ... = NULL;`
    D3D9RasterClearGeneric's list walk comes out with ecx where the original has ebp (4 bytes at 4cb129), and as the
    SDK's plain static it also moves next to _RwD3D9QuadVerts, where the original has the former commons. The palette
@@ -84,6 +84,181 @@ struct _rwD3D9Palette
 
 RwBool _rwD3D9RasterLock(void *pixelsIn, void *rasterIn, RwInt32 accessMode);
 RwBool _rwD3D9RasterUnlock(void *unused1, void *rasterIn, RwInt32 unused3);
+
+/* ---- Smooth Gradients (#5614, d3d9device.c) ----
+
+   Not PC's. While Display Setup > Advanced's row has the camera drawing into a 16-bit target (d3d9device.c's
+   _rwD3D9SmoothGradients), the camera textures of PC's 32-bit formats are D3DFMT_A16B16G16R16 render targets too, so
+   the post effects' copies of the frame (StretchRect, which keeps the format) and their passes over it keep 16 bits,
+   unorm, clamped as PC's 8-bit ones are. Their RenderWare format stays PC's 8888 or 888: a lock of the camera's raster
+   or of such a texture gives its pixels at 8 bits, converted here (D3D9SmoothRead), as PC's lock gave them, and a
+   write is converted back at the unlock */
+extern RwBool _rwD3D9SmoothGradients;
+LPDIRECT3DSURFACE9 _rwD3D9SmoothReadableSurface(LPDIRECT3DSURFACE9 surface);
+void _rwD3D9SmoothFillAlpha(LPDIRECT3DSURFACE9 surface);
+
+/* whether a top raster is a camera texture of PC's X8R8G8B8 made 16-bit, whose alpha has to read as 1 as PC's does
+   (d3d9device.c's _rwD3D9SmoothFillAlpha) */
+RwBool
+_rwD3D9SmoothOpaqueRaster(const RwRaster *topRaster)
+{
+    const _rwD3D9RasterExt *rasExt = RASTEREXTFROMRASTER(topRaster);
+
+    return topRaster->cType == rwRASTERTYPECAMERATEXTURE && rasExt->d3dFormat == D3DFMT_A16B16G16R16 &&
+           _rwRasterConvTable[FMT2TBL(RwRasterGetFormat(topRaster))].format == D3DFMT_X8R8G8B8;
+}
+
+/* the same, for any raster: its top raster's level 0 alpha set to 1 if it's such a texture */
+static void
+D3D9SmoothOpaqueAfterWrite(RwRaster *raster)
+{
+    RwRaster *topRaster = raster;
+    LPDIRECT3DSURFACE9 surface;
+
+    while (topRaster->parent != topRaster)
+    {
+        topRaster = topRaster->parent;
+    }
+
+    if (_rwD3D9SmoothOpaqueRaster(topRaster) && !RASTEREXTFROMRASTER(topRaster)->cube &&
+        SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel((LPDIRECT3DTEXTURE9)RASTEREXTFROMRASTER(topRaster)->texture, 0,
+                                                    &surface)))
+    {
+        _rwD3D9SmoothFillAlpha(surface);
+        IDirect3DSurface9_Release(surface);
+    }
+}
+
+/* a camera texture's D3D format: its RenderWare format's, 16 bits a channel while the 16-bit target is in use */
+static D3DFORMAT
+D3D9SmoothCameraTextureFormat(D3DFORMAT format, RwBool cube)
+{
+    if (_rwD3D9SmoothGradients && !cube && (format == D3DFMT_A8R8G8B8 || format == D3DFMT_X8R8G8B8))
+    {
+        return D3DFMT_A16B16G16R16;
+    }
+
+    return format;
+}
+
+/* a 16-bit render target's pixels (multisampled ones resolved) into a system memory surface of 8-bit ARGB or XRGB,
+   each channel rounded */
+static HRESULT
+D3D9SmoothRead(LPDIRECT3DSURFACE9 surface, LPDIRECT3DSURFACE9 to)
+{
+    D3DSURFACE_DESC desc;
+    LPDIRECT3DSURFACE9 wide;
+    D3DLOCKED_RECT from, dst;
+    RwUInt32 x, y;
+    HRESULT hr;
+
+    surface = _rwD3D9SmoothReadableSurface(surface);
+    IDirect3DSurface9_GetDesc(surface, &desc);
+
+    hr = IDirect3DDevice9_CreateOffscreenPlainSurface(_RwD3DDevice, desc.Width, desc.Height, D3DFMT_A16B16G16R16,
+                                                      D3DPOOL_SYSTEMMEM, &wide, NULL);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    hr = IDirect3DDevice9_GetRenderTargetData(_RwD3DDevice, surface, wide);
+    if (SUCCEEDED(hr) && SUCCEEDED(hr = IDirect3DSurface9_LockRect(wide, &from, NULL, D3DLOCK_READONLY)))
+    {
+        if (SUCCEEDED(hr = IDirect3DSurface9_LockRect(to, &dst, NULL, 0)))
+        {
+            for (y = 0; y < desc.Height; y++)
+            {
+                const RwUInt16 *in = (const RwUInt16 *)((const RwUInt8 *)from.pBits + y * from.Pitch);
+                RwUInt8 *out = (RwUInt8 *)dst.pBits + y * dst.Pitch;
+
+                for (x = 0; x < desc.Width; x++, in += 4, out += 4)
+                {
+                    /* A16B16G16R16's words are red, green, blue, alpha; ARGB8's bytes blue, green, red, alpha */
+                    out[0] = (RwUInt8)((in[2] * 255u + 32767u) / 65535u);
+                    out[1] = (RwUInt8)((in[1] * 255u + 32767u) / 65535u);
+                    out[2] = (RwUInt8)((in[0] * 255u + 32767u) / 65535u);
+                    out[3] = (RwUInt8)((in[3] * 255u + 32767u) / 65535u);
+                }
+            }
+
+            IDirect3DSurface9_UnlockRect(to);
+        }
+
+        IDirect3DSurface9_UnlockRect(wide);
+    }
+
+    IDirect3DSurface9_Release(wide);
+
+    return hr;
+}
+
+/* an unlock's write: the 8-bit system memory surface widened, and copied into the 16-bit target (UpdateSurface's
+   rectangle and point, as PC's unlock copies the 8-bit one) */
+static HRESULT
+D3D9SmoothWrite(LPDIRECT3DSURFACE9 from8, const RECT *rect, LPDIRECT3DSURFACE9 surface, const POINT *point)
+{
+    D3DSURFACE_DESC desc;
+    LPDIRECT3DSURFACE9 wide;
+    D3DLOCKED_RECT from, dst;
+    RwUInt32 x, y;
+    HRESULT hr;
+
+    IDirect3DSurface9_GetDesc(from8, &desc);
+
+    hr = IDirect3DDevice9_CreateOffscreenPlainSurface(_RwD3DDevice, desc.Width, desc.Height, D3DFMT_A16B16G16R16,
+                                                      D3DPOOL_SYSTEMMEM, &wide, NULL);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    if (SUCCEEDED(hr = IDirect3DSurface9_LockRect(from8, &from, NULL, D3DLOCK_READONLY)))
+    {
+        if (SUCCEEDED(hr = IDirect3DSurface9_LockRect(wide, &dst, NULL, 0)))
+        {
+            for (y = 0; y < desc.Height; y++)
+            {
+                const RwUInt8 *in = (const RwUInt8 *)from.pBits + y * from.Pitch;
+                RwUInt16 *out = (RwUInt16 *)((RwUInt8 *)dst.pBits + y * dst.Pitch);
+
+                for (x = 0; x < desc.Width; x++, in += 4, out += 4)
+                {
+                    out[0] = (RwUInt16)(in[2] * 257u);
+                    out[1] = (RwUInt16)(in[1] * 257u);
+                    out[2] = (RwUInt16)(in[0] * 257u);
+                    out[3] = (RwUInt16)(desc.Format == D3DFMT_X8R8G8B8 ? 65535u : in[3] * 257u);
+                }
+            }
+
+            IDirect3DSurface9_UnlockRect(wide);
+        }
+
+        IDirect3DSurface9_UnlockRect(from8);
+    }
+
+    if (SUCCEEDED(hr))
+    {
+        hr = IDirect3DDevice9_UpdateSurface(_RwD3DDevice, wide, rect, surface, point);
+    }
+
+    IDirect3DSurface9_Release(wide);
+
+    return hr;
+}
+
+/* the 8-bit format a lock of a 16-bit camera surface gives: the camera's back buffer's, or the texture's RenderWare
+   format's */
+static D3DFORMAT
+D3D9SmoothLockFormat(const RwRaster *topRaster)
+{
+    if ((topRaster->cType & rwRASTERTYPEMASK) == rwRASTERTYPECAMERA)
+    {
+        return Present.BackBufferFormat;
+    }
+
+    return _rwRasterConvTable[FMT2TBL(RwRasterGetFormat(topRaster))].format;
+}
 
 /* The game's index buffers and textures (TexturePool.cpp) */
 #include "TexturePool.h"
@@ -460,11 +635,19 @@ _rwD3D9RasterLock(void *pixelsIn, void *rasterIn, RwInt32 accessMode)
 
         IDirect3DSurface9_GetDesc(surface, &desc);
 
-        hr = IDirect3DDevice9_CreateOffscreenPlainSurface(_RwD3DDevice, desc.Width, desc.Height, desc.Format,
+        /* Smooth Gradients' 16-bit surfaces (#5614) are locked as 8-bit ones, converted */
+        hr = IDirect3DDevice9_CreateOffscreenPlainSurface(_RwD3DDevice, desc.Width, desc.Height,
+                                                          desc.Format == D3DFMT_A16B16G16R16
+                                                              ? D3D9SmoothLockFormat(topRaster)
+                                                              : desc.Format,
                                                           D3DPOOL_SYSTEMMEM, &rasExt->lockedSurface, NULL);
         if (SUCCEEDED(hr))
         {
-            if (accessMode & rwRASTERLOCKREAD)
+            if ((accessMode & rwRASTERLOCKREAD) && desc.Format == D3DFMT_A16B16G16R16)
+            {
+                D3D9SmoothRead(surface, rasExt->lockedSurface);
+            }
+            else if (accessMode & rwRASTERLOCKREAD)
             {
                 IDirect3DDevice9_GetRenderTargetData(_RwD3DDevice, surface, rasExt->lockedSurface);
             }
@@ -649,9 +832,21 @@ _rwD3D9RasterUnlock(void *unused1 __RWUNUSED__, void *rasterIn, RwInt32 unused3 
 
             if (SUCCEEDED(hr))
             {
+                D3DSURFACE_DESC desc;
+
+                /* Smooth Gradients' 16-bit surfaces (#5614): the 8-bit pixels widened */
+                IDirect3DSurface9_GetDesc(surface, &desc);
+
                 if (topRaster == raster)
                 {
-                    IDirect3DDevice9_UpdateSurface(_RwD3DDevice, rasExt->lockedSurface, NULL, surface, NULL);
+                    if (desc.Format == D3DFMT_A16B16G16R16)
+                    {
+                        D3D9SmoothWrite(rasExt->lockedSurface, NULL, surface, NULL);
+                    }
+                    else
+                    {
+                        IDirect3DDevice9_UpdateSurface(_RwD3DDevice, rasExt->lockedSurface, NULL, surface, NULL);
+                    }
                 }
                 else
                 {
@@ -666,7 +861,14 @@ _rwD3D9RasterUnlock(void *unused1 __RWUNUSED__, void *rasterIn, RwInt32 unused3 
                     point.x = raster->nOffsetX;
                     point.y = raster->nOffsetY;
 
-                    IDirect3DDevice9_UpdateSurface(_RwD3DDevice, rasExt->lockedSurface, &rect, surface, &point);
+                    if (desc.Format == D3DFMT_A16B16G16R16)
+                    {
+                        D3D9SmoothWrite(rasExt->lockedSurface, &rect, surface, &point);
+                    }
+                    else
+                    {
+                        IDirect3DDevice9_UpdateSurface(_RwD3DDevice, rasExt->lockedSurface, &rect, surface, &point);
+                    }
                 }
 
                 if ((raster->cType & rwRASTERTYPEMASK) == rwRASTERTYPECAMERATEXTURE)
@@ -949,9 +1151,13 @@ rwD3D9RasterRenderQuad(RwRaster *raster, const RwRect *rect, RwBool scale, RwBoo
             IDirect3DDevice9_StretchRect(_RwD3DDevice, _RwD3D9RenderSurface, &srcRect, surface, &dstRect, filter);
 
             IDirect3DSurface9_Release(surface);
+
+            D3D9SmoothOpaqueAfterWrite(topRaster); /* Smooth Gradients' X8R8G8B8 stand-ins (#5614) */
         }
         else
         {
+            D3D9SmoothOpaqueAfterWrite(_RwD3D9CurrentRasterTarget); /* Smooth Gradients' X8R8G8B8 stand-ins (#5614) */
+
             _rwD3D9SetRenderTarget(0, _RwD3D9RenderSurface);
             _rwD3D9SetDepthStencilSurface(_RwD3D9DepthStencilSurface);
         }
@@ -1003,14 +1209,14 @@ rwD3D9RasterCopyQuad(RwRaster *raster, const RwRect *rect, RwBool scale)
         srcSurface = _RwD3D9RenderSurface;
     }
 
-    /* The target's surface. FAKEMATCH (gtasa-windows-matching#13), a probe in place of an invented inline helper (cl 13 writes out every
+    /* The target's surface. FAKEMATCH (#2892), a probe in place of an invented inline helper (cl 13 writes out every
        inline a unit calls, and the original has no copy of one): the `if` repeats the loop's test and the arm stores
        dstTopRaster again. The original reads the target's parent through the global's register ahead of the copy to
        ebp (`mov ecx, [ebx]; cmp ecx, ebx; mov ebp, ebx`): a CSE'd parent read that seeds the loop's first step, so the
        global carries all three references (colouring priority 33, ahead of the cube/face byte's 32 that takes ecx)
        and dstTopRaster only its stores (36, ebp), as an inlined parameter would. cl 13 folds a local copy of G away
        unless it's used outside its block; the one later use (dstRect's offsets) spills it over the surface calls, 141.
-       Closest readable: the plain walk, 25; `dst = G; if (G->parent != G) do`, 24 (rgx, gtasa-windows-matching#13 comment 7207970920) */
+       Closest readable: the plain walk, 25; `dst = G; if (G->parent != G) do`, 24 (rgx, #2892 comment 7207970920) */
     {
         /* real name unknown: a name for the global's value in the walk */
         RwRaster *targetRaster;
@@ -1132,6 +1338,12 @@ rwD3D9RasterCopyQuad(RwRaster *raster, const RwRect *rect, RwBool scale)
         IDirect3DSurface9_Release(srcSurface);
     }
 
+    /* Smooth Gradients' 16-bit stand-in for an X8R8G8B8 camera texture (#5614): its alpha 1 again */
+    if (SUCCEEDED(hr))
+    {
+        D3D9SmoothOpaqueAfterWrite(dstTopRaster);
+    }
+
     return SUCCEEDED(hr);
 }
 
@@ -1218,7 +1430,7 @@ _rwD3D9RasterRenderScaled(void *rasterIn, void *rectIn, RwInt32 flags __RWUNUSED
    exit as the original does (rwv, 2026-11-24: with the early `return FALSE` on a failed lock, cl folds the same test
    into a setne; that took a goto). Two plain statements that were tagged too, minDistance and index set after the
    parent walk and raster read again after the palette search, are accepted as the original's under class P1 (maintainer
-   2026-11-20 on gtasa-windows-matching#16): PC-only plain C, and every other form measured differs (rtg, 2026-11-20: both at their
+   2026-11-20 on #3296): PC-only plain C, and every other form measured differs (rtg, 2026-11-20: both at their
    declarations or before the walk, 1105 bytes; without the re-read, 87 sequence lines). The original keeps the target
    in ebp from the lock to the unlock and reloads it from the global once, after the palette search; a local with its
    own range (weight 2 per reference) is coloured through the 32/16 loops where the global's own constant-like range
@@ -1320,7 +1532,7 @@ D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor)
                from the global with nothing in between). Through the global, raster's colour priority is 33, below the
                8-bit row counter's 36, so the counter takes edi and raster ebp, as in 1.0. Through raster, the tests
                lift raster to 41: it takes edi, and a zero is held in ebx from the case start, 353 bytes off (rgc,
-               2026-11-26; this replaced a volatile read of pixels at the unlock, was FAKEMATCH sa_modern#2726) */
+               2026-11-26; this replaced a volatile read of pixels at the unlock, was FAKEMATCH #2726) */
             if (_RwD3D9CurrentRasterTarget->depth == 32)
             {
                 RwInt32 x, y;
@@ -1378,7 +1590,7 @@ D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor)
 
                 palette = (const RwRGBA *)RASTEREXTFROMRASTER(topRaster)->palette->entries;
 
-                /* Set after the walk, where the original sets them: class P1 (was FAKEMATCH sa_modern#2726), see above */
+                /* Set after the walk, where the original sets them: class P1 (was FAKEMATCH #2726), see above */
                 minDistance = 0xFFFFFFFF;
                 index = 0;
 
@@ -1404,7 +1616,7 @@ D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor)
                     }
                 }
 
-                /* Read again, so raster isn't kept across the palette search: class P1 (was FAKEMATCH sa_modern#2726) */
+                /* Read again, so raster isn't kept across the palette search: class P1 (was FAKEMATCH #2726) */
                 raster = _RwD3D9CurrentRasterTarget;
 
                 for (y = 0; y < rect->h; y++)
@@ -1789,7 +2001,9 @@ rwD3D9CreateCameraTextureRaster(RwRaster *raster, _rwD3D9RasterExt *rasExt)
 
     if (!(rasFormat & (rwRASTERFORMATPAL4 | rwRASTERFORMATPAL8)))
     {
-        rasExt->d3dFormat = _rwRasterConvTable[FMT2TBL(rasFormat)].format;
+        /* 16 bits a channel with Smooth Gradients' 16-bit target (#5614) */
+        rasExt->d3dFormat =
+            D3D9SmoothCameraTextureFormat(_rwRasterConvTable[FMT2TBL(rasFormat)].format, rasExt->cube);
         rasExt->alpha = _rwRasterConvTable[FMT2TBL(rasFormat)].alpha;
 
         _rwD3D9CheckRasterSize(&raster->width, &raster->height, raster->cType | rasFormat);
@@ -2559,7 +2773,7 @@ _rwD3D9CheckRasterFormat(void *rasterIn, RwInt32 flags)
    the depth isn't that the format can't be 32, and jumps to `return FALSE` (`retarget known`, 1 byte), where the
    original goes on to the second test; and with the format assigned first in the default arms, cl merges the
    16-bit test's `raster->depth = 16` into the default arm's (`merge tail n=1`, 62 bytes), where the original keeps
-   both (the symptom of 2026-11-13-1403 (docs/decompiling.md; listed in docs/symptoms/README.md)*) */
+   both (docs/symptoms/2026-11-13-1403-a-test-cl-threads-*) */
 /* Sets the raster's type, flags, format and depth from the flags it's created with, if the device has the format */
 /* real name unknown: not in the RW 3.6 SDK's d3d9raster.obj; named in RenderWare's style from what it does (was sub_4cc5c0) */
 static RwBool
@@ -2803,8 +3017,8 @@ rwD3D9SetRasterFormat(RwRaster *raster, RwInt32 flags)
    compiler folded it. Not folded by: a local per case or one before the switch (hoisted), an inlined static helper
    returning the format, RwInt32/RwInt8/RwUInt16/RwInt16 casts, `>> 8` on both sides, == 0, two single-bit tests.
    (asm2, 2026-11-15) Matches with the palette test's format in a local and an invented debug flag's join between the
-   shift and the test, so the demanded-bits pass (the symptom of 2026-11-15-1257 (docs/symptoms/README.md) ) never sees the test with the shift and
-   keeps `xor eax, eax; mov ah` (a volatile byte read still folds). Tagged with the RwInt16 cast under sa_modern#2670.
+   shift and the test, so the demanded-bits pass (symptoms/2026-11-15-1257) never sees the test with the shift and
+   keeps `xor eax, eax; mov ah` (a volatile byte read still folds). Tagged with the RwInt16 cast under #2670.
    (r6, 2026-11-18) The SDK's rwcore.lib d3d9raster.obj numbers its case labels $L52749, 52758, 52781: by the
    front end's counter (each declaration, cast and `if` costs one, symptom 2026-11-18-1436) the palette case's text
    costs 9, ours 12, and the camera texture case's 23, ours 23. The mip test without the RwInt16 conversion counts 22
@@ -2812,7 +3026,7 @@ rwD3D9SetRasterFormat(RwRaster *raster, RwInt32 flags)
    gives the SDK's `xor edx, edx; mov dh; not edi; shr edi, 0Fh`; RwUInt16, RwInt32 and RwUInt32 casts the former.
    (rt2670, 2026-11-18) These are hints, not evidence: that object is a different revision of this file built with
    VC6 (it calls RWERROR twice where the game's copy never calls RwErrorSet, has a 0x48 frame and a rectClear per
-   case; r6b), while the game's copy is cl 13. Its counts and code describe that revision's text, so both sa_modern#2670
+   case; r6b), while the game's copy is cl 13. Its counts and code describe that revision's text, so both #2670
    parts below stayed tagged. (fmb, 2026-11-24) With the format in a local, the two palette flags tested one at a time
    (`!(format & rwRASTERFORMATPAL4) && !(format & rwRASTERFORMATPAL8)`) give the same bytes as the debug-flag join. */
 /* Gives every raster in video memory back what _rxD3D9VideoMemoryRasterListRelease took, after a device reset */
@@ -2838,7 +3052,7 @@ _rxD3D9VideoMemoryRasterListRestore(void)
             case rwRASTERTYPETEXTURE:
             {
                 /* The format in a local, and the palette flags tested one at a time, keep the shifted format in a
-                   register (fmb, 2026-11-24; was FAKEMATCH sa_modern#2670's invented debug-flag join) */
+                   register (fmb, 2026-11-24; was FAKEMATCH #2670's invented debug-flag join) */
                 RwInt32 format = RwRasterGetFormat(raster);
                 if (!(format & rwRASTERFORMATPAL4) && !(format & rwRASTERFORMATPAL8))
                 {
@@ -2862,10 +3076,19 @@ _rxD3D9VideoMemoryRasterListRestore(void)
             case rwRASTERTYPECAMERATEXTURE:
                 if (rasExt->texture == NULL)
                 {
-                    /* Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2670). */
+                    /* Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2670). */
                     /* the RwInt16 cast keeps the mipmap flag as the shifted format's sign bit
                        (the SDK revision's count and VC6 code fit it: a hint, not evidence, see above) */
                     const RwUInt32 levels = ((RwInt16)RwRasterGetFormat(raster) & rwRASTERFORMATMIPMAP) ? 0 : 1;
+
+                    /* Smooth Gradients' 16 bits a channel (#5614) while its target is in use, and back to the
+                       RenderWare format's when it no longer is: the row may have changed since it was made */
+                    if ((_rwD3D9SmoothGradients || rasExt->d3dFormat == D3DFMT_A16B16G16R16) &&
+                        !(RwRasterGetFormat(raster) & (rwRASTERFORMATPAL4 | rwRASTERFORMATPAL8)))
+                    {
+                        rasExt->d3dFormat = D3D9SmoothCameraTextureFormat(
+                            _rwRasterConvTable[FMT2TBL(RwRasterGetFormat(raster))].format, rasExt->cube);
+                    }
 
                     if (rasExt->cube)
                     {

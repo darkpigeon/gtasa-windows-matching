@@ -25,7 +25,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "../Core/General.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (854750-8547f0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (854750-8547f0, #383)
 #include "../Vehicles/handlingMgr.h"
 #include "zonecull.h"
 #include "../Animation/CutsceneMgr.h"
@@ -188,6 +188,8 @@ Int32 CPostEffects::m_DarknessFilterAlpha = 170;
 static Int32 hpX[NUM_HEAT_HAZE_PARTICLES];
 static Int32 hpY[NUM_HEAT_HAZE_PARTICLES];
 static Int32 hpS[NUM_HEAT_HAZE_PARTICLES];
+// each heat haze particle's rise left over from the frames before, under a pixel (HeatHazeFX, #4956)
+static float hpYFraction[NUM_HEAT_HAZE_PARTICLES];
 
 static float fDayNightBalanceParamOld;
 
@@ -202,7 +204,7 @@ static float gfFogRadius = 0.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PostEffects.cpp has 64 of their 64 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: the members' starting strengths, alphas, hours and offsets (named where they're
 // defined), colour channels with full alpha and the colour lifts clamped to 255 (night and infrared vision's 64 grey,
 // the water's 184, the night vision's 8 a pass), the heat haze types' settings, the grain's reseed every 100 pixels,
@@ -838,9 +840,12 @@ void CPostEffects::Render()
 
         fXoffsetFactor = gfWaterGreen / fWaterGreenMax;
 
+        // Fix from SilentPatch (MIT, by Silent): the ripple has as many waves on the screen at every resolution.
+        // UnderWaterRipple's sine runs over the screen's rows in pixels, so at a higher resolution the same frequency
+        // made more, finer waves; the frequency is scaled down by the screen's height against 480
         UnderWaterRipple(col, m_xoffset * fXoffsetFactor * HUD_MULT_X,
                          m_yoffset * HUD_MULT_Y, m_waterStrength, m_waterSpeed,
-                         m_waterFreq);
+                         m_waterFreq / (SCREEN_HEIGHT / DEFAULT_SCREEN_HEIGHT));
     }
     else
         gfWaterGreen = 0.0f;
@@ -872,19 +877,23 @@ void CPostEffects::Render()
         {
             CVisibilityPlugins::RenderWeaponPedsForPC();
             CVisibilityPlugins::ResetWeaponPedsForPC();
-            CFileMgr::SetDirMyDocuments();
-            uint32 file_count = 1;
-            sprintf(gString, "Gallery\\gallery%d.jpg", file_count);
-            // the file is opened in the `while` test, as libGTASA has it: fp's declaration line (DWARF 3106) has no
-            // code, and both of the loop's fopen calls sit on the test's row (3107:18, the test at :5)
-            FILE *fp;
-            while ((fp = fopen(gString, "r")))
+            // (fix) no photo written when the user's folder isn't there: PC wrote it into the current folder's Gallery,
+            // the game's (CFileMgr::SetDirMyDocuments)
+            if (CFileMgr::SetDirMyDocuments())
             {
-                file_count++;
+                uint32 file_count = 1;
                 sprintf(gString, "Gallery\\gallery%d.jpg", file_count);
-                fclose(fp);
+                // the file is opened in the `while` test, as libGTASA has it: fp's declaration line (DWARF 3106) has no
+                // code, and both of the loop's fopen calls sit on the test's row (3107:18, the test at :5)
+                FILE *fp;
+                while ((fp = fopen(gString, "r")))
+                {
+                    file_count++;
+                    sprintf(gString, "Gallery\\gallery%d.jpg", file_count);
+                    fclose(fp);
+                }
+                JPegCompressScreenToFile(TheCamera, gString);
             }
-            JPegCompressScreenToFile(TheCamera, gString);
             CFileMgr::SetDir("");
         }
         CTimer::Resume();
@@ -1100,7 +1109,7 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
     if (bAlphaMaskMode)
     {
         // Accepted as the original's: RV, PC's own code excludes mobile's form
-        // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3489).
+        // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
         // libGTASA's DWARF declares colDummy as a CRGBA (4252); an RwRGBA: its bytes are set in
         // place, where CRGBA's constructor is a call on PC (with `CRGBA colDummy(...)` cl differs, 460 bytes)
         RwRGBA colDummy = {0, 0, 0, 0};
@@ -1261,7 +1270,15 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
             TempBufferVerticesStored += 4;
             TempBufferIndicesStored += 6;
 
-            hpY[i] -= (Int32)(hpS[i] * (CTimer::GetTimeStep() * 0.5f));
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC moves each
+            // particle up its hpS pixels a 25 fps frame times the frame's share of one, cut to whole pixels, so the
+            // faster the frame rate, the more of the rise was cut off: the shimmer rose 6% slower at 30 fps, 10% at 60,
+            // 16% at 140 and 27% at 300, and from some 425 fps on (every speed's share under a pixel) it stood still.
+            // Here the fraction is carried to the next frame. At 25 fps (whole pixels) nothing changes
+            float rise = hpS[i] * (CTimer::GetTimeStep() * 0.5f) + hpYFraction[i];
+            Int32 wholeRise = (Int32)rise;
+            hpYFraction[i] = rise - wholeRise;
+            hpY[i] -= wholeRise;
             if (hpY[i] < 0)
             {
                 hpX[i] = CGeneral::GetRandomNumberInRange(0, RwRasterGetWidth(pRasterFrontBuffer) - scanSizeX);
@@ -1841,6 +1858,18 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 }
 
+// The grain's own random numbers (#4427, detA): MSVC's rand() generator, the one PC's Grain used through srand and
+// rand, so the noise is PC's number for number. PC reseeded the game's own rand() here, from the clock (time(NULL) and
+// the real milliseconds), on every frame with grain: rain, night and infrared vision, a script's grain. Every random
+// number the game took after such a frame followed the wall clock, so two runs with the same inputs played
+// differently. The game's rand() is left alone now
+static UInt32 grainRandSeed;
+static Int32 GrainRand()
+{
+    grainRandSeed = grainRandSeed * 214013u + 2531011u;
+    return (Int32)((grainRandSeed >> 16) & 0x7fff);
+}
+
 // PC's grain, where Android's is empty: m_pGrainRaster, refilled with noise when update is set, tiled over the screen
 void CPostEffects::Grain(int32 strengthMask, bool update)
 {
@@ -1850,17 +1879,17 @@ void CPostEffects::Grain(int32 strengthMask, bool update)
     {
         RwUInt8 *pPixels = RwRasterLock(m_pGrainRaster, 0, rwRASTERLOCKWRITE);
         RwUInt32 count = 0;
-        srand((unsigned int)(time(NULL) + CTimer::GetTimeInMilliseconds()));
-        srand(CTimer::GetCurrentTimeInMilleseconds());
+        grainRandSeed = (UInt32)(time(NULL) + CTimer::GetTimeInMilliseconds());  // PC's srand, at once replaced
+        grainRandSeed = CTimer::GetCurrentTimeInMilleseconds();
         for (Int32 i = 0; i < GRAIN_RASTER_SIZE * GRAIN_RASTER_SIZE * GRAIN_PIXEL_BYTES; i += GRAIN_PIXEL_BYTES)
         {
             if (++count >= 100)
             {
                 count = 0;
                 grainSeed++;
-                srand((unsigned int)(time(NULL) + grainSeed + CTimer::GetTimeInMilliseconds()));
+                grainRandSeed = (UInt32)(time(NULL) + grainSeed + CTimer::GetTimeInMilliseconds());
             }
-            pPixels[i] = pPixels[i + 1] = pPixels[i + 2] = pPixels[i + 3] = rand();
+            pPixels[i] = pPixels[i + 1] = pPixels[i + 2] = pPixels[i + 3] = GrainRand();
         }
         RwRasterUnlock(m_pGrainRaster);
     }
@@ -1905,7 +1934,9 @@ void CPostEffects::UnderWaterRipple(RwRGBA col, float xoffset, float yoffset, in
 
     for (y = 0; y < RwRasterGetHeight(pRasterFrontBuffer); y += yoffset)
     {
-        xofs = xoffset * CMaths::Sin(CTimer::GetTimeInMilliseconds() * speed + y * freq);
+        // the clock's low 24 bits (#4956, CTimer::GetTimeInMillisecondsForPhase): late in the game the ripple went in
+        // steps, and its rows' offsets in the sine were lost in the clock's (at 40 days: steps of 0.4 and 0.5 rad)
+        xofs = xoffset * CMaths::Sin(CTimer::GetTimeInMillisecondsForPhase() * speed + y * freq);
         u = (xofs + xoffset) / RwRasterGetWidth(pRasterFrontBuffer);
         v = (float)y / RwRasterGetHeight(pRasterFrontBuffer);
 
@@ -1933,7 +1964,7 @@ void CPostEffects::UnderWaterRipple(RwRGBA col, float xoffset, float yoffset, in
     }
 
     // the last row's offset isn't scaled by xoffset, as in the original
-    xofs = CMaths::Sin(CTimer::GetTimeInMilliseconds() * speed + y * freq);
+    xofs = CMaths::Sin(CTimer::GetTimeInMillisecondsForPhase() * speed + y * freq);
 
     u = (xofs + xoffset) / RwRasterGetWidth(pRasterFrontBuffer);
     v = (float)y / RwRasterGetHeight(pRasterFrontBuffer);

@@ -1,4 +1,4 @@
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (850620-8506c0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (850620-8506c0, #383)
 #include "../Core/Camera.h"
 #include <new>
 #include "../Audio/AERadioTrackManager.h"
@@ -39,6 +39,24 @@
 // PC's save is always this long (198 KB), the checksum in its last 4 bytes. Our name, not the original's
 #define SAVE_FILE_SIZE 0x31800
 
+// (fix) PC wrote a save straight over the slot's file: OpenFileForWriting emptied it ("wb") before a byte of the new
+// save was written. A save cut short (the game killed or crashing, the power gone, a full disk) left a short file
+// the menu shows as corrupted, and the slot's old save was lost with it. The new save is written to a file of its own
+// beside the slot's, which replaces it only once it is whole; one cut short leaves the old save as it was. The file
+// itself is PC's, byte for byte. Our name
+static char SaveTempName[MAX_PATH + 4];
+
+// the slot's file replaced by the whole new one, or (whole false: the save failed) the new one thrown away. Our name
+static bool FinishSaveFile(bool whole, const char *slotFileName)
+{
+    if (whole && MoveFileExA(SaveTempName, slotFileName,
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return true;
+
+    DeleteFileA(SaveTempName);
+    return false;
+}
+
 static void MakeSaveNameSave(char *pName);
 
 // The end is `if (!bCloseSuccess) return false;` with FixPadsAfterSave after it: Android's line table (libGTASA.so) has
@@ -60,6 +78,7 @@ bool CGenericGameStorage::GenericSave(int SlotNum)
         if (!SaveDataToWorkBuffer(ms_BlockTagName, SAVE_BLOCK_TAG_LENGTH))
         {
             CloseFile();
+            FinishSaveFile(false, ms_ValidSaveName);
             return false;
         }
 
@@ -152,6 +171,7 @@ bool CGenericGameStorage::GenericSave(int SlotNum)
         if (ms_bFailed)
         {
             CloseFile();
+            FinishSaveFile(false, ms_ValidSaveName);
             return false;
         }
     }
@@ -166,6 +186,7 @@ bool CGenericGameStorage::GenericSave(int SlotNum)
             if (!SaveWorkBuffer(false))
             {
                 CloseFile();
+                FinishSaveFile(false, ms_ValidSaveName);
                 return false;
             }
         }
@@ -179,6 +200,7 @@ bool CGenericGameStorage::GenericSave(int SlotNum)
     if (!SaveWorkBuffer(true))
     {
         CloseFile();
+        FinishSaveFile(false, ms_ValidSaveName);
         return false;
     }
 
@@ -186,7 +208,8 @@ bool CGenericGameStorage::GenericSave(int SlotNum)
 
     strncpy(ms_SaveFileNameJustSaved, ms_ValidSaveName, MAX_PATH - 1);
 
-    if (!bCloseSuccess)
+    // (fix) the slot's file replaced by the new save, now that it's whole (SaveTempName above)
+    if (!FinishSaveFile(bCloseSuccess, ms_ValidSaveName))
         return false;
 
     CPad::FixPadsAfterSave();
@@ -344,7 +367,7 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion)
     return true;
 }
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: ReportError's and GetCurrentVersionNumber's
+// The numbers left bare in this file (#4452) are Android's literals too: ReportError's and GetCurrentVersionNumber's
 // text buffers (40, 100), the test that a block read is a whole number of 4 bytes (Android's align4bytes),
 // MakeValidSaveName's room for ".b" and its NUL (MAX_PATH - 3), and the GTA_PORT static_asserts' sizes, PC's as its
 // saves have them
@@ -531,7 +554,12 @@ bool CGenericGameStorage::LoadDataFromWorkBuffer(void *pData, int32 SizeOfData)
 
     if (ms_WorkBufferPos + SizeOfData > ms_WorkBufferSize)
     {
-        int32 bufferSpaceLeft = SAVE_WORK_BUFFER_SIZE - ms_WorkBufferPos;
+        // A memory-safety fix of PC's own code (#4427, saveA): PC takes what's left of the work buffer as its whole
+        // size, SAVE_WORK_BUFFER_SIZE. The file's last piece is shorter (a save is 202,752 bytes, 3 pieces and 49,152),
+        // so a read past the file's end, which a count from a broken save asks for, called itself with the same size
+        // forever (a stack overflow); and a read longer than a piece copied past the work buffer. What's left is the
+        // piece's own size here, a longer read goes on piece by piece, and the end of the file fails the load
+        int32 bufferSpaceLeft = ms_WorkBufferSize - ms_WorkBufferPos;
 
         if (!LoadDataFromWorkBuffer(pData, bufferSpaceLeft))
             return false;
@@ -540,7 +568,11 @@ bool CGenericGameStorage::LoadDataFromWorkBuffer(void *pData, int32 SizeOfData)
         pData = (uint8 *)pData + bufferSpaceLeft;
 
         if (!LoadWorkBuffer())
+        {
+            ms_bFailed = true;
             return false;
+        }
+        return LoadDataFromWorkBuffer(pData, SizeOfData);
     }
 
     memcpy(pData, &ms_WorkBuffer[ms_WorkBufferPos], SizeOfData);
@@ -593,8 +625,11 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName, UInt32 SlotNumber)
 {
     if (FileName)
     {
-        strcpy(ms_LoadFileName, FileName);
-        sprintf(ms_LoadFileNameWithPath, "%s%i%s", DefaultPCSaveFileName, SlotNumber + 1, ".b");
+        // (fix) bounded: SAVE_FILE_NAME_LENGTH
+        strncpy(ms_LoadFileName, FileName, sizeof(ms_LoadFileName) - 1);
+        ms_LoadFileName[sizeof(ms_LoadFileName) - 1] = '\0';
+        snprintf(ms_LoadFileNameWithPath, sizeof(ms_LoadFileNameWithPath), "%s%i%s", DefaultPCSaveFileName,
+                 SlotNumber + 1, ".b");
     }
 
     ms_FileHandle = CFileMgr::OpenFile(ms_LoadFileName, "rb");
@@ -618,7 +653,9 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName, UInt32 SlotNumber)
 
 bool CGenericGameStorage::OpenFileForWriting()
 {
-    ms_FileHandle = CFileMgr::OpenFile(ms_ValidSaveName, "wb");
+    // (fix) PC opened the slot's own file: the save goes to a file beside it first (SaveTempName above)
+    sprintf(SaveTempName, "%s.tmp", ms_ValidSaveName);
+    ms_FileHandle = CFileMgr::OpenFile(SaveTempName, "wb");
     if (ms_FileHandle == 0)
     {
         PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_OPEN_ERR);
@@ -642,7 +679,17 @@ bool CGenericGameStorage::CloseFile()
         ms_WorkBuffer = NULL;
     }
 
-    if (CFileMgr::CloseFile(ms_FileHandle) != 0)
+    // (fix) PC closed ms_FileHandle again when a failed write or read had closed it already: SaveWorkBuffer and
+    // LoadWorkBuffer close the file on an error, then GenericSave and GenericLoad close it on their way out. A save to a
+    // full disk closed the same FILE twice, which frees it twice (glibc aborts the game). The handle is cleared once
+    // closed, and closing it again does nothing
+    if (ms_FileHandle == 0)
+        return true;
+
+    s_native file = ms_FileHandle;
+    ms_FileHandle = 0;
+
+    if (CFileMgr::CloseFile(file) != 0)
         return false;
     return true;
 }
@@ -679,7 +726,7 @@ void CGenericGameStorage::MakeValidSaveName(int SlotNumber)
 
     BuildSaveName[0] = '\0';
 
-    sprintf(BuildSaveName, "%s%i", DefaultPCSaveFileName, SlotNumber + 1);
+    snprintf(BuildSaveName, sizeof(BuildSaveName), "%s%i", DefaultPCSaveFileName, SlotNumber + 1);  // (fix) bounded
 
     if (strlen(BuildSaveName) >= MAX_PATH - 3)
         BuildSaveName[MAX_PATH - 3] = '\0';
@@ -701,8 +748,8 @@ uint32 CGenericGameStorage::GetCurrentVersionNumber()
     char versionStr[40];
 
     // PC's version is the key of the build's date and time: the original used __DATE__ and __TIME__, and these literals
-    // are the original build's values (no redefinition of the macros or other system for them; maintainer, gtasa-windows-matching#16,
-    // closing sa_modern#775)
+    // are the original build's values (no redefinition of the macros or other system for them; maintainer, #3296,
+    // closing #775)
     sprintf(versionStr, "%s%s", "Apr 28 2005", "10:28:55");
 
     return CKeyGen::GetKey(versionStr);
@@ -729,8 +776,13 @@ bool CGenericGameStorage::CheckDataNotCorrupt(int SlotNumber, char *FileName)
     if (PcSaveHelper.GetErrorCode() != NO_ERR_SUCCESS)
         bFailed = true;
 
-    // the file's last four bytes are the checksum of all the bytes before them: take them out of the sum
-    if (ms_WorkBufferSize < SAVE_CHECKSUM_SIZE)
+    // the file's last four bytes are the checksum of all the bytes before them: take them out of the sum.
+    // (fix) PC tested only the last buffer's size, which OpenFileForReading sets to a whole buffer before any read: a
+    // file with nothing in it (an empty or not 4-byte aligned first buffer: a save made on a full disk by PC's exe,
+    // which emptied the slot's file before writing) read no buffer, and its "checksum" was compared with whatever the
+    // fresh work buffer held. Zeroed memory passed, so the menu listed the empty file as a good save and loading it
+    // started a new game. A file of which no buffer was read is corrupted
+    if (ms_FilePos == 0 || ms_WorkBufferSize < SAVE_CHECKSUM_SIZE)
         bFailed = true;
 
     if (bFailed)
@@ -751,3 +803,7 @@ bool CGenericGameStorage::CheckDataNotCorrupt(int SlotNumber, char *FileName)
     return false;
 }
 
+// the ports read and write PC's saves (#4421, #4468): the simple variables open each one, with a SYSTEMTIME at 0x11e
+// (16 bytes of WORDs; a platform layer that defines its own must keep that)
+static_assert(sizeof(SYSTEMTIME) == 0x10, "SYSTEMTIME is 0x10 bytes in PC's saves");
+static_assert(sizeof(CSimpleVariablesSaveStructure) == 0x138, "CSimpleVariablesSaveStructure is 0x138 bytes in PC's saves");

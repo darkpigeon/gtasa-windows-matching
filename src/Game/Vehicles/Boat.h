@@ -53,7 +53,7 @@ public:
     };
     CBoat::CBoatFlags m_nBoatFlags;  // 0x5ac
     uint8 nCurrentLOD;  // 0x5ad
-    RwFrame *m_aBoatNodes[12];  // 0x5b0: HierarchyIds.h's MAX_BOAT_NODES, not included here (gtasa-windows-matching#32)
+    RwFrame *m_aBoatNodes[12];  // 0x5b0: HierarchyIds.h's MAX_BOAT_NODES, not included here (#4452)
     CDoor BoatDoor;  // 0x5e0
     tBoatHandlingData *pBoatHandling;  // 0x5f8
     float fLockedHeading;  // 0x5fc
@@ -94,7 +94,7 @@ public:
     void DisplayHandlingData();
     void ModifyHandlingValue(const bool &bPlus);
     // not declared: libGTASA's NextHandlingField and PrevHandlingField (its Boat.h:140, :147), which PC has nothing of
-    // (sa_modern#2746, mvt)
+    // (#2746, mvt)
     void DebugCode();
     void PruneWakeTrail();
     void AddWakePoint(CVector pos);

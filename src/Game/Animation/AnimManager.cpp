@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the anim files' four-character chunk tags
+// The numbers left bare in this file (#4452) are Android's literals too: the anim files' four-character chunk tags
 // (ANP2, ANP3, KRTS, KRT0, KR00) and the file name's 260 (Windows' MAX_PATH, which this file doesn't include)
 
 CAnimBlendHierarchy CAnimManager::ms_aAnimations[NUM_ANIMATIONS];
@@ -25,7 +25,7 @@ int32 CAnimManager::ms_numAnimations;
 CLinkList<CAnimBlendHierarchy *> CAnimManager::ms_animCache;
 int32 CAnimManager::ms_numAnimAssocDefinitions;
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2908; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2908; closed as unimprovable, maintainer 2026-11-19)
 // AnimManagerReturnZero is written as a free function with an invented name: nothing
 // in the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
 int AnimManagerReturnZero() // real name unknown: named from what it does; nothing calls it (was sub_4D38D0)
@@ -98,7 +98,7 @@ void CAnimManager::RemoveFromUncompressedCache(CAnimBlendHierarchy *pAnim)
 // Android's two direct strcasecmp calls (here and in GetFirstAssocGroup) are _stricmp, not the old name the files
 // before this one use: the original's LIBCMT has stricmp.obj between VehicleModelInfo.cpp's _ctype.obj and
 // AEUserRadioTrackManager.cpp's memmove.obj, so an object between those two asked for __stricmp, and this is the only
-// one there that calls it other than through CGeneral::faststricmp (sa_modern#3752)
+// one there that calls it other than through CGeneral::faststricmp (#3752)
 CAnimBlock *CAnimManager::GetAnimationBlock(const char *pName)
 {
     for (int32 i = 0; i < ms_numAnimBlocks; i++)
@@ -130,8 +130,8 @@ AssocGroupId CAnimManager::GetFirstAssocGroup(const char *pName)
 
 // libGTASA's DWARF defines GetAnimation(const char*) at :196, ahead of GetAnimation(uint32) at :218, and Android has
 // the same order. This one calls the uint32 one ahead of its definition, so cl holds it to the original's 4d42f0,
-// well after the uint32 one's 4d39f0. sa_modern#4122 put the uint32 one first while it waited on GetHashKey's precompiled body,
-// which sa_modern#4332's precompiled-header order has since moved ahead of it
+// well after the uint32 one's 4d39f0. #4122 put the uint32 one first while it waited on GetHashKey's precompiled body,
+// which #4332's precompiled-header order has since moved ahead of it
 CAnimBlendHierarchy *CAnimManager::GetAnimation(const char *pName, const CAnimBlock *pAnimBlock)
 {
     return GetAnimation(CKeyGen::GetUppercaseKey(pName), pAnimBlock);
@@ -622,7 +622,7 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
                 // an if/else, not SetCompressed(iFlags & ...): libGTASA tests iFlags at 1112 (`if(` columns) and its one
                 // merged inlined SetCompressed has call line 1118, the else arm's. In a function with EH, cl 13 keeps the
                 // bool argument of an inline as a `$T` byte range, which the colourer puts in al; the folded if/else has
-                // none, and the flag takes the scratch rotation's cl (the symptom of 2026-11-15-0704 (docs/symptoms/README.md) *)
+                // none, and the flag takes the scratch rotation's cl (docs/symptoms/2026-11-15-0704-*)
                 if (iFlags & CANIMBLEN_FLAG_COMPRESSED)
                     pAnim->SetCompressed(true);
                 else

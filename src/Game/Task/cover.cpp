@@ -12,7 +12,7 @@
 #include "../ModelInfo/ModelInfo.h"
 // formation.h after ModelInfo.h, by the original's layout: its CPointList() copy is first in cover.obj's run (6986e0,
 // ahead of ~CPointList() and CCoverPoint()). Ahead of ModelInfo.h it's the unit's first `??_H` user, so cl holds it past
-// CCover's functions (imp2's G3); after it, Camera.h's CCam() is (sa_modern#3750)
+// CCover's functions (imp2's G3); after it, Camera.h's CCam() is (#3750)
 #include "TaskAllocator/formation.h"
 #include "../Objects/CutsceneObject.h"
 #include "../Objects/Object.h"
@@ -27,9 +27,9 @@
 // Android's definitions, in its order. The original's .bss (c197a0-c1a2c0) has bRenderCoverPoints, m_NumPoints, two
 // dwords nothing on PC reads (c197a8, c197ac), the header constants, then m_aPoints and m_ListOfProcessedBuildings:
 // with the precompiled header that's the plain ones last defined first, then the `= 0` ones in definition order, so
-// the two dwords are LastTimeRecorded and SlowestTimeRecorded with zero initialisers (class K, gtasa-windows-matching#16).
+// the two dwords are LastTimeRecorded and SlowestTimeRecorded with zero initialisers (class K, #3296).
 // bRenderCoverPoints is read by nothing on PC, but its slot at c197a0 is what puts m_aPoints 8-aligned at c197c8,
-// where the original's code reads it, 0x24 after m_NumPoints (sa_modern#3736)
+// where the original's code reads it, 0x24 after m_NumPoints (#3736)
 CCoverPoint CCover::m_aPoints[NUM_COVERPOINTS];
 Int32 CCover::m_NumPoints;
 CPtrListDoubleLink CCover::m_ListOfProcessedBuildings;
@@ -37,7 +37,7 @@ bool CCover::bRenderCoverPoints;
 Int32 CCover::LastTimeRecorded = 0;
 Int32 CCover::SlowestTimeRecorded = 0;
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: a cover direction's wrap-around at 255 (a byte),
+// The numbers left bare in this file (#4452), Android's literals too: a cover direction's wrap-around at 255 (a byte),
 // and the nearest-point search's far-away start (99999.9f)
 
 void CCover::Init()
@@ -569,7 +569,9 @@ bool CCover::FindCoordinatesCoverPoint(CCoverPoint *pCoverPoint, CPed *pPed, CVe
 
 UInt8 CCover::FindDirFromVector(CVector Dir)
 {
-    return CMaths::ATan2(-Dir.x, Dir.y) * (COVER_DIRS_PER_TURN / TWOPI);
+    // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); a negative angle
+    // (down to -64) wraps into the byte, where arm64 makes it 0
+    return (UInt8)ClFtol(CMaths::ATan2(-Dir.x, Dir.y) * (COVER_DIRS_PER_TURN / TWOPI));
 }
 
 CVector CCover::FindVectorFromDir(UInt8 Dir)

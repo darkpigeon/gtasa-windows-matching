@@ -46,7 +46,7 @@ public:
     // operators are declared here (38-42) and defined after the class, where their inlined copies' rows are (+= at 129,
     // -= 138, *=(float) 147, /= 165; nothing is inlined from 156, the gap operator*=(const CVector &) fits). Under the
     // DWARF's MagnitudeSqr (after the class) these members are what GetControllerSettingTextKeyBoard and
-    // CTaskSimpleFight::FightStrike need (the symptom of 2026-11-14-1226 (docs/symptoms/README.md) *)
+    // CTaskSimpleFight::FightStrike need (docs/symptoms/2026-11-14-1226-*)
     CVector &operator+=(const CVector &v);
     CVector &operator-=(const CVector &v);
     CVector &operator*=(const CVector &v);
@@ -72,7 +72,7 @@ public:
         z = a.z * f;
     }
     // Android's and libGTASA's FromDivide declaration is left out: no file defines it, nothing inlines it and PC has no
-    // copy (a count payment for LinkList.h, sa_modern#3750)
+    // copy (a count payment for LinkList.h, #3750)
     // Android declares it with no body and libGTASA inlines it nowhere, but PC's copy (70f890), at the head of
     // StencilShadows.cpp's run, is an inline's. In the class: the DWARF declares FromDivide, FromCross and FromUnitCross
     // at Vector.h:69, 77 and 84, seven lines apart as FromAdd's, FromSubtract's and FromMultiply's in-class bodies are
@@ -184,7 +184,7 @@ inline CVector &CVector::operator/=(float f)
 }
 
 // The sum is in parentheses: VC10 gives the Steam exe's Magnitude callers (4619c0) only with them here and none
-// round MagnitudeSqr() in Magnitude, and cl 13 gives 1.0's with them too (the symptom of 2026-11-14-1034 (docs/symptoms/README.md) *)
+// round MagnitudeSqr() in Magnitude, and cl 13 gives 1.0's with them too (docs/symptoms/2026-11-14-1034-*)
 inline float CVector::MagnitudeSqr() const
 {
     return (x * x + y * y + z * z);

@@ -36,7 +36,7 @@ RwImVertexIndex RopeIndices[64] = {
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Ropes.cpp has 62 of their 62 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 void CRopes::Init()
 {
@@ -102,7 +102,7 @@ bool CRopes::IsCarriedByRope(CPhysical *pPhysical)
 // Not libGTASA's form: its DWARF (DoControlsApply at 474) lists only `this`, and its rows (476-479) are the if/return
 // true/return false form with no local. The crane-test local and `? true : false` are a readable form for Update's
 // inlined copies: with one return the inline gives Update a C2 temporary, not a return local, which DotPr's site needs
-// (rd3 sa_modern#4226, sa_modern#2739; aud100 7210954473; the note before Update). cl 13 types `||` as int: without `?:`, eax out of line
+// (rd3 #4226, #2739; aud100 7210954473; the note before Update). cl 13 types `||` as int: without `?:`, eax out of line
 bool CRope::DoControlsApply()
 {
     bool bCraneControlled = (RopeType == ROPETYPE_CRANEDOCKS && CRopes::PlayerControlsCrane == CONTROL_DOCKCRANE) ||
@@ -369,6 +369,12 @@ void CRopes::Shutdown()
     }
 }
 
+// true when the rope is there (updated or made), false when all 8 are taken. A fix of PC's own (#4427, the wiki's
+// Fixes page): CreateRopeForSwatPed and CHeli's swat drop tested it with `>= 0`, as Android's do, so with the ropes
+// taken a swat cop still went down a rope that wasn't there and the script got the rope's ID; and the cranes' and
+// winches' accessors (CObject's and CVehicle's rope height, carried object, pick-up and release) indexed aRopes with
+// FindRope's -1 when theirs wasn't made, writing in the 0x328 bytes before the array. They test it now, and the
+// accessors do nothing (or give 0 or NULL) for a missing rope
 Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors, bool bKeepAliveForAWhile,
                            UInt8 ArgFixedAtNode, bool bArgSitOnGround, CPhysical *pArgConnectedTo, Int32 LifeTime)
 {
@@ -469,17 +475,17 @@ Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors, bool 
     return false;
 }
 
-// (rd3, 2026-11-27) MATCHES with libGTASA's statements and no probe (closes sa_modern#2739). DotPr's site needs WeightSpeed's
+// (rd3, 2026-11-27) MATCHES with libGTASA's statements and no probe (closes #2739). DotPr's site needs WeightSpeed's
 // and Diff's split members numbered in other C2 pool slots: 3 to 14 never-freed C2 temporaries more ahead of
 // `WeightSpeed -= RopeBaseSpeed` and no more local symbols. DoControlsApply's crane-test local adds them in its inlined
 // copy in the controls block. A local symbol fewer fixes DotPr too, but moves the ped search's
-// (PickUpCoors - EndOfRopeCoors).x into the previous pool (13 bytes at +110c). The other forms tried are on sa_modern#2739.
+// (PickUpCoors - EndOfRopeCoors).x into the previous pool (13 bytes at +110c). The other forms tried are on #2739.
 // (rope557, 2026-11-15) MATCHES. The blend's lea: the scheduler cuts regions at 81 nodes, and the original's second
-// region starts at the Forward.z faddp, which needs 12 more nodes ahead of it: the sa_modern#615 nodes of bracketed products,
-// which libGTASA's columns confirm. GapZ's slot: the ped path reads RoofCoors.z (RV, was FAKEMATCH sa_modern#2739).
+// region starts at the Forward.z faddp, which needs 12 more nodes ahead of it: the #615 nodes of bracketed products,
+// which libGTASA's columns confirm. GapZ's slot: the ped path reads RoofCoors.z (RV, was FAKEMATCH #2739).
 // (wl12a, 2026-11-15) 10 -> 2 masked instructions with two dead flag blocks (invented: they would need a FAKEMATCH
 // tag). The first, after Diff.Normalise(), reads WeightSpeed.y, .x, Diff.y, WeightSpeed.z, Diff.z: split members are
-// numbered at their first read (sa_modern#2643), so Diff.z/y and WeightSpeed.z/y now come below DotPr and Diff.x above it, which
+// numbered at their first read (#2643), so Diff.z/y and WeightSpeed.z/y now come below DotPr and Diff.x above it, which
 // gives `DotPr * Diff`'s loads and keeps the DotPr sum's z, x, y order (the mul rank is 2*first + 4*second operand,
 // in units of 16). The second, eight dead SetMoveSpeed calls just before the `Remove()` test, raises RopeBaseSpeed.y/z's
 // late numbers past the 2048 wrap ($2441 -> $2473: they must be at least 2048 + WeightSpeed.y/z + 1) while the
@@ -487,7 +493,7 @@ Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors, bool 
 // or of `WeightSpeed += RopeBaseSpeed`, break that or the DotPr sum). Left: the blend's `lea ecx, [esp + 0xa4]` one
 // line early (dead calls or reads inside the blend at any of its ten lines don't move it) and GapZ's slot (esp+2ch,
 // WeightSpeed.z's, in the original; 70h here), a frame-packing question. Variants: build/w12/rope*.py.
-// (wl11, 2026-11-15) Not sa_modern#2579's rank rule: the commute lines of `WeightSpeed -= DotPr * Diff` (and of
+// (wl11, 2026-11-15) Not #2579's rank rule: the commute lines of `WeightSpeed -= DotPr * Diff` (and of
 // `WeightSpeed += RopeBaseSpeed`) have no `[tvN+0]` address temporary, only front-end symbols (DotPr $396, Diff's
 // split members y $400, x $402, z $406), so no late-temp shift turns one component; the gap stays the split members'
 // numbering (Diff.y and Diff.z below DotPr's rank, Diff.x above it).
@@ -503,7 +509,7 @@ Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors, bool 
 // expression, so symbol numbering, not a source order. Nothing in this file's text left for VC10 to point at.
 // (clangcol, 2026-11-14) The original's DWARF and columns leave Diff's construction no other shape: line 690 is
 // `CVector Diff = pWeightPhys->GetPosition() - aCoors[0];` (operator- inlined there with v1 the position and v2
-// aCoors[0], Normalise at 691), so its members' numbering comes from elsewhere. They also settle sa_modern#454's form: DotPr at
+// aCoors[0], Normalise at 691), so its members' numbering comes from elsewhere. They also settle #454's form: DotPr at
 // 692 is `DotProduct(Diff, WeightSpeed)` (the inline's v1 has a location, r0 = &Diff at sp+276, and Diff's loads sit at
 // v1's columns 77/91/105), and 695 is `WeightSpeed -= DotPr * Diff;` (operator*(float, const CVector &) inlined). That
 // call is 74 bytes off here (either order), the written-out sum 58.
@@ -544,7 +550,7 @@ Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors, bool 
 // (steam3, 2026-11-14) Steam's 56da80 (certain): VC10 is 28 instructions off, all x87 operand orders (the damped
 // speed blend, the move-speed sum in SetMoveSpeed) and slot names; writing those statements' operands the other way
 // round leaves VC10 at 26-28 and cl 13 at 10, so they're Steam's CVector operators, not this text. No lead.
-// (na13, 2026-11-12) Not the function-wide count of the symptom of 2026-11-12-1543 (docs/symptoms/README.md) : one or two stores to distinct globals
+// (na13, 2026-11-12) Not the function-wide count of docs/symptoms/2026-11-12-1543: one or two stores to distinct globals
 // after the loop leave all four spots as they are (88 and 89 bytes, the stores' own), and three or four move the frame.
 // In `DotPr * Diff` the original loads DotPr first for z and y but Diff first for x, so it isn't one operand order.
 void CRope::Update()
@@ -561,7 +567,12 @@ void CRope::Update()
     float DistToCam = (TheCamera.GetPosition() - aCoors[0]).Magnitude2D();
     if (DistToCam < 200.0f)
     {
-        if (!bUpdatedThisFrame && CTimer::GetTimeInMilliseconds() > TimeToBeKeptAliveTill)
+        // PC: `GetTimeInMilliseconds() > TimeToBeKeptAliveTill`, so a rope kept alive when the clock wrapped at 2^32 ms
+        // (49.7 days, which a save carries on) hung its loose end in the air for good (#4427, wrapA): the signed
+        // difference; 0, "not kept alive", keeps PC's own test
+        if (!bUpdatedThisFrame &&
+            (TimeToBeKeptAliveTill == 0 ? CTimer::GetTimeInMilliseconds() > 0
+                                        : CTimer::HasPassed(TimeToBeKeptAliveTill)))
         {
             aSpeeds[0].z -= CTimer::GetTimeStep() * 0.0015f;
             aCoors[0] += aSpeeds[0] * CTimer::GetTimeStep();
@@ -679,7 +690,7 @@ void CRope::Update()
                     CVector Diff = pWeightPhys->GetPosition() - aCoors[0];
                     Diff.Normalise();
                     // libGTASA's DotPr (692, the inline's v1 is Diff). Update matches with it and no probe since
-                    // DoControlsApply's crane-test local (rd3, sa_modern#2739)
+                    // DoControlsApply's crane-test local (rd3, #2739)
                     float DotPr = DotProduct(Diff, WeightSpeed);
                     if (DotPr > 0.0f)
                         WeightSpeed -= DotPr * Diff;
@@ -692,18 +703,25 @@ void CRope::Update()
                     // products bracketed)
                     if (m_pWinchCarriedObject)
                     {
+                        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC turns
+                        // the carried object a tenth of the way a frame, so a car the magnet or a crane holds 60 degrees
+                        // off the rope's line hangs along it (within 10 degrees) after 0.76 s at 25 fps, 0.14 s at 140
+                        // and 0.06 s at 300, where it snaps round. Here it keeps
+                        // ROPE_CARRIED_TURN_KEEP_PER_TIME_STEP of the way a time step (0.9 of it over 2.0, PC's 25 fps
+                        // frame), so it turns as fast at every rate and at 25 fps nothing changes
+                        float fTurn = 1.0f - CMaths::Pow(ROPE_CARRIED_TURN_KEEP_PER_TIME_STEP, CTimer::GetTimeStep());
                         CMatrix OriginalMatrix(pWeightPhys->GetMatrix());
                         pWeightPhys->GetMatrix().ForceUpVector(-Diff);
                         CMatrix NewMatrix(pWeightPhys->GetMatrix());
-                        pWeightPhys->GetMatrix().xx = (0.1f * NewMatrix.xx) + (0.9f * OriginalMatrix.xx);
-                        pWeightPhys->GetMatrix().yx = (0.1f * NewMatrix.yx) + (0.9f * OriginalMatrix.yx);
-                        pWeightPhys->GetMatrix().zx = (0.1f * NewMatrix.zx) + (0.9f * OriginalMatrix.zx);
-                        pWeightPhys->GetMatrix().xy = (0.1f * NewMatrix.xy) + (0.9f * OriginalMatrix.xy);
-                        pWeightPhys->GetMatrix().yy = (0.1f * NewMatrix.yy) + (0.9f * OriginalMatrix.yy);
-                        pWeightPhys->GetMatrix().zy = (0.1f * NewMatrix.zy) + (0.9f * OriginalMatrix.zy);
-                        pWeightPhys->GetMatrix().xz = (0.1f * NewMatrix.xz) + (0.9f * OriginalMatrix.xz);
-                        pWeightPhys->GetMatrix().yz = (0.1f * NewMatrix.yz) + (0.9f * OriginalMatrix.yz);
-                        pWeightPhys->GetMatrix().zz = (0.1f * NewMatrix.zz) + (0.9f * OriginalMatrix.zz);
+                        pWeightPhys->GetMatrix().xx = (fTurn * NewMatrix.xx) + ((1.0f - fTurn) * OriginalMatrix.xx);
+                        pWeightPhys->GetMatrix().yx = (fTurn * NewMatrix.yx) + ((1.0f - fTurn) * OriginalMatrix.yx);
+                        pWeightPhys->GetMatrix().zx = (fTurn * NewMatrix.zx) + ((1.0f - fTurn) * OriginalMatrix.zx);
+                        pWeightPhys->GetMatrix().xy = (fTurn * NewMatrix.xy) + ((1.0f - fTurn) * OriginalMatrix.xy);
+                        pWeightPhys->GetMatrix().yy = (fTurn * NewMatrix.yy) + ((1.0f - fTurn) * OriginalMatrix.yy);
+                        pWeightPhys->GetMatrix().zy = (fTurn * NewMatrix.zy) + ((1.0f - fTurn) * OriginalMatrix.zy);
+                        pWeightPhys->GetMatrix().xz = (fTurn * NewMatrix.xz) + ((1.0f - fTurn) * OriginalMatrix.xz);
+                        pWeightPhys->GetMatrix().yz = (fTurn * NewMatrix.yz) + ((1.0f - fTurn) * OriginalMatrix.yz);
+                        pWeightPhys->GetMatrix().zz = (fTurn * NewMatrix.zz) + ((1.0f - fTurn) * OriginalMatrix.zz);
                     }
                     else
                         pWeightPhys->GetMatrix().ForceUpVector(-Diff);
@@ -735,8 +753,16 @@ void CRope::Update()
             }
             else
             {
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). Once the magnet or
+                // a crane lets go (ReleasePickedUpObject), it picks nothing up for 60 frames, 2.4 s at PC's 25 fps; at
+                // 140 fps that's 0.43 s, and a car dropped from a Leviathan's magnet 25 m up had fallen under 2 m by
+                // then and was picked up again (at 300 fps and uncapped, before it had fallen 1 m). Here the 60 are
+                // counted in 40 ms of the game clock, PC's frame at its 25 fps
                 if (m_WinchDisabled)
-                    m_WinchDisabled--;
+                {
+                    if (CTimer::IsNewStep(ROPE_WINCH_DISABLED_FRAME_MS))
+                        m_WinchDisabled--;
+                }
                 else
                 {
                     bool bPickUpCars = false;
@@ -856,8 +882,8 @@ void CRope::Update()
                                         CVector(0.0f, 0.0f, CRopes::FindPickUpHeight(pPed)));
                                     m_pWinchHookObject->SetUsesCollision(false);
                                     // original bug: GapZ reads a vector that nothing sets on this path.
-                                    // Accepted as the original's: class RV, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH
-                                    // sa_modern#2739). RoofCoors in place of Android's CarriedObjectCoors: PC's frame excludes
+                                    // Accepted as the original's: class RV, maintainer 2026-11-20 on #3296 (was FAKEMATCH
+                                    // #2739). RoofCoors in place of Android's CarriedObjectCoors: PC's frame excludes
                                     // Android's form, as the read is at RoofCoors's slot (esp+2ch), and an unset
                                     // CarriedObjectCoors (one reference, no live range) is packed into the newest slot of
                                     // its size; reaching RoofCoors's would take 16+ references, which move the frame
@@ -989,7 +1015,8 @@ int CRopes::CreateRopeForSwatPed(const CVector &Coors)
     static UInt32 RopeNum = 0;
     int iRopeID = RopeNum + 100;
 
-    if (RegisterRope(iRopeID, ROPETYPE_OTHER, Coors, true, 0, false, NULL, 4000) >= 0)
+    // RegisterRope gives true or false (#4427, see there)
+    if (RegisterRope(iRopeID, ROPETYPE_OTHER, Coors, true, 0, false, NULL, 4000))
     {
         RopeNum = (RopeNum + 1) % 256;
     }

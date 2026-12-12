@@ -1,5 +1,5 @@
 /* Direct3D 9 first, so that rwcore.h gives the driver's macros */
-#include "../../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include "../../../driver/d3d9/D3D9pipe.h"
 #include "../../../driver/d3d9/nodeD3D9AtomicAllInOne.h"
 #include <rpskin.h>

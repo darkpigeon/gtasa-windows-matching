@@ -8,7 +8,7 @@
 static const uint8 MAX_KEYWORD_LENGTH = 14;  // a handling.cfg vehicle name's size (VehicleNames' rows)
 
 // handling.cfg's units. They're defined from other const floats, which cl doesn't fold, so every file that includes this
-// works them out when the game starts into its own .bss (five of each file's "Static initializers", 230 of them, sa_modern#383).
+// works them out when the game starts into its own .bss (five of each file's "Static initializers", 230 of them, #383).
 // Android's DWARF names GAME_ACCELERATION_CONST, G_fGravity and GAME_VELOCITY_CONST (handlingMgr.h:27-44, with Android's
 // folded values 0.0004f, 0.0039999997f and 0.00555556f); the HEADER_CONST_ names are placeholders
 // 3.6f before 50.0f: every file's .rdata has them in that order (AEVehicleAudioEntity.cpp's 84cd70 checks it)

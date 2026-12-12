@@ -22,9 +22,11 @@ extern uint32 TimeStartedCountingForFade;
 // the save slots (ms_Slots, ms_SlotFileName and ms_SlotSaveDate): PC's 8, Android's 9
 #define NUM_SAVE_SLOTS 8  // real name unknown
 // a slot's date and time line (ms_SlotSaveDate), and the load file's names (ms_LoadFileName and
-// ms_LoadFileNameWithPath: PC's 100 bytes, Android's MAX_PATH); the other file names are MAX_PATH long
+// ms_LoadFileNameWithPath), MAX_PATH long as the other file names. (fix) PC's were 100 bytes (Android's MAX_PATH): a
+// slot's full name, the user's folder with "\GTASAsf1.b", passed them from a folder of 89 bytes, and
+// OpenFileForReading's strcpy and sprintf ran over the names after them
 #define SAVE_SLOT_DATE_LENGTH 70  // real name unknown
-#define SAVE_FILE_NAME_LENGTH 100  // real name unknown
+#define SAVE_FILE_NAME_LENGTH MAX_PATH  // real name unknown
 // the mission name a slot shows (CSimpleVariablesSaveStructure's m_MissionName is cut to it), the 0 included
 #define SAVE_MISSION_NAME_LENGTH 24  // real name unknown
 // the tag ahead of each block ("BLOCK", ms_BlockTagName without its 0), and the checksum at the file's end
@@ -91,8 +93,8 @@ public:
     static bool SaveDataToWorkBuffer(void *pData, int32 SizeOfData);
     // the same: Android's is a template (T *) wrapping _LoadDataFromWorkBuffer, and PC's callers call 5d1300 itself.
     // Not a template, whose instances cl compiles at the unit's end, holding every caller for them, where the original
-    // has savegame_overlay.cpp's Loads in place among the Saves (sa_modern#3750); and not an inline wrapper either, which cl
-    // writes out in every unit calling it, where the original has no copy of one (sa_modern#3901)
+    // has savegame_overlay.cpp's Loads in place among the Saves (#3750); and not an inline wrapper either, which cl
+    // writes out in every unit calling it, where the original has no copy of one (#3901)
     static bool LoadDataFromWorkBuffer(void *pData, int32 SizeOfData);
     static bool CheckDataNotCorrupt(int SlotNumber, char *FileName);
     static char *GetNameOfSavedGame(int SlotNumber);

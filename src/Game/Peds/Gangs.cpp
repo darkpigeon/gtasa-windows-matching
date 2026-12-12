@@ -3,13 +3,13 @@
 #include "population.h"
 #include "../Control/carctrl.h"
 #include "../Renderer/Streaming.h"
-// the original's file works out Camera.h's constants at startup (850cc0, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (850cc0, #383)
 #include "../Core/Camera.h"
-// FAKEMATCH (gtasa-windows-matching#22): the original's unit parsed at least about 0x4264 more IL of its own ahead of
+// FAKEMATCH (#4331): the original's unit parsed at least about 0x4264 more IL of its own ahead of
 // ChooseGangPedModel (IplStore.obj's and Gangs.obj's copy order); Ped.h is one of several headers that give it
 #include "Ped.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): Initialise's gang numbers (PEDTYPE_GANG1 + n; gangwars.h names the first
+// The numbers left bare in this file (#4452): Initialise's gang numbers (PEDTYPE_GANG1 + n; gangwars.h names the first
 // five, and this file doesn't include it)
 
 // Android's (its Gangs.cpp:7-9), the file's .data (8d1344-8d1368)
@@ -88,7 +88,7 @@ uint32 CGangs::ChooseGangPedModel(Int16 GangIndex)
         for (Int32 i = 0; i < CPopulation::GetNumPedsInGroup(GangIndex + POPCYCLE_TYPEGROUPS, 0); i++)
         {
             Int32 ModelInArray = CCarCtrl::FindSequenceElement(i);
-            // RV (gtasa-windows-matching#16): libGTASA declares `MI` with GetPedGroupPed's result (DWARF 150) and tests and returns it; PC
+            // RV (#3296): libGTASA declares `MI` with GetPedGroupPed's result (DWARF 150) and tests and returns it; PC
             // reloads the group ped for the return (5de63e), so it evaluates the call again as written here
             if (CStreaming::HasModelLoaded(
                     CPopulation::GetPedGroupPed(GangIndex + POPCYCLE_TYPEGROUPS, ModelInArray, CPopulation::CurrentWorldZone)))

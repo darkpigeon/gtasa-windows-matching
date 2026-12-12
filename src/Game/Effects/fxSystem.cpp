@@ -13,13 +13,13 @@
 #include <new>
 #include <rphanim.h>
 #include <stdlib.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84b670-84b710, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84b670-84b710, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
 #include "../RwStuff/handy.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: rand() % 10000 * 0.0001f, a random fraction
+// The numbers left bare in this file (#4452) are Android's literals too: rand() % 10000 * 0.0001f, a random fraction
 // to four places, the particles' roll out of 100 (FX_LOW_QUALITY_SKIP_PERCENT in it) and a culled system's 0.25f
 // catch up
 

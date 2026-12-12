@@ -93,7 +93,7 @@ void CPools::ShutDown()
 // Each pool's count is read into a local nothing reads, the idiom of ShutDown's `spaces` line (Android has it too):
 // the release build keeps no check on them, but the original's object still emits every pool's GetNoOfUsedSpaces
 // right after its constructor and destructor (550300-550ef0), and writes this function after the pools' deleting
-// destructors, both of which cl does only when this function uses them (sa_modern#2018)
+// destructors, both of which cl does only when this function uses them (#2018)
 void CPools::CheckPoolsEmpty()
 {
     int32 spaces;
@@ -203,3 +203,17 @@ Int32 CPools::CheckBuildingAtomics()
     return -1;
 }
 
+// The pools sized by hand in Pools.h hold their largest classes, as measured for x86-64 (#4421): a class that outgrew
+// its pool's slot would be written past it
+#include "../Event/Events.h"
+#include "../Peds/PedAttractor.h"
+#include "../Task/TaskGoTo.h"
+#include "../Vehicles/Planes.h"
+static_assert(sizeof(CTaskSimpleSlideToCoord) <= sizeof(CTaskPool::StorageType), "CTaskPool's slot is too small");
+static_assert(sizeof(CEventDamage) <= sizeof(CEventPool::StorageType), "CEventPool's slot is too small");
+static_assert(sizeof(CPedScriptedAttractor) <= sizeof(CPedAttractorPool::StorageType),
+              "CPedAttractorPool's slot is too small");
+static_assert(sizeof(CPedTriggerScriptAttractor) <= sizeof(CPedAttractorPool::StorageType),
+              "CPedAttractorPool's slot is too small");
+static_assert(sizeof(CPlane) <= sizeof(CVehiclePool::StorageType), "CVehiclePool's slot is too small");
+static_assert(sizeof(CHeli) <= sizeof(CVehiclePool::StorageType), "CVehiclePool's slot is too small");

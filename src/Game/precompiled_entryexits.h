@@ -1,11 +1,11 @@
-// The one precompiled header's second approved exception (user, 2026-12-04, gtasa-windows-matching#34), with Game.cpp's
+// The one precompiled header's second approved exception (user, 2026-12-04, #4885), with Game.cpp's
 // (precompiled_game.h): the original's entryexits.obj has CRect's and CEntryExit's copies (43e020-43e090), then
 // Placeable.h's CPlaceable::SetHeading (43e0c0, a header the unit reads itself), then CVector2D() (43e0e0). Under one
 // precompiled header holding entryexits.h, Rect.h's bodies come after Vector2D.h's, as Rect.h includes it and
 // CRect(CVector2D, float) needs CVector2D complete, so CVector2D()'s copy can't come after CRect's whatever the unit
 // does. One precompiled header is shared by every unit, so no form in entryexits.cpp takes Vector2D.h out of Rect.h's
-// chain there (pch2, gtasa-windows-matching#34 7400193748 and later comments).
-// A precompiled header of entryexits.cpp's own (sa_modern#4475): precompiled.h's headers without entryexits.h, ColStore.h and
+// chain there (pch2, #4885 7400193748 and later comments).
+// A precompiled header of entryexits.cpp's own (#4475): precompiled.h's headers without entryexits.h, ColStore.h and
 // loadingscreen.h, with Vector2D.h ahead of matrix.h; entryexits.cpp reads entryexits.h and Rect.h (which ColStore.h
 // and loadingscreen.h's sprite2d.h bring) itself. build.py makes it with /Yc of PCH_UNIT, as it does the empty one, and
 // compiles build.ENTRYEXITS_PCH_UNITS with /FI and /Yu of it. The original's entryexits.obj starts its run with Rect.h's

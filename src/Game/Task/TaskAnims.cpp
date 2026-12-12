@@ -21,7 +21,7 @@
 #include <string.h>
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the blend deltas (4 and 8; the stand still's 8),
+// The numbers left bare in this file (#4452), Android's literals too: the blend deltas (4 and 8; the stand still's 8),
 // and MakeAbortable's test of a blend delta over 100.0f
 
 int32 CTaskComplexPlayHandSignalAnim::ms_animBlock = -1;
@@ -578,7 +578,7 @@ CTaskComplexPlayHandSignalAnim::CTaskComplexPlayHandSignalAnim(const AnimationId
 
 CTaskComplexPlayHandSignalAnim::~CTaskComplexPlayHandSignalAnim()
 {
-    // FAKEMATCH (gtasa-windows-matching#24): an invented dead forward call. It holds the destructor one round, to the original's 61bdf0
+    // FAKEMATCH (#4374): an invented dead forward call. It holds the destructor one round, to the original's 61bdf0
     // (after CTaskSimplePlayHandSignalAnim::ProcessPed), and emits no code. The original's hold likely came from
     // CStreaming::RemoveAnimations waiting, as pathfind's RemovePathRegion did
     if (0) UseFatHands(NULL);

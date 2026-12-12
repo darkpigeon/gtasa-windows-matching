@@ -68,8 +68,8 @@ protected:
     CVector m_vQueueDir;  // 0x68
     CVector m_vUseDir;  // 0x74
     int m_iMoveState;  // 0x80
-    char m_scriptName[64];  // 0x84: a buffer's size, Android's literal (gtasa-windows-matching#32)
-    // has a destructor, so it's left to the "Static initializers" chunk (PR sa_modern#548): c0985c
+    char m_scriptName[64];  // 0x84: a buffer's size, Android's literal (#4452)
+    // has a destructor, so it's left to the "Static initializers" chunk (PR #548): c0985c
     static std::vector<const CTask *> ms_tasks;
 public:
     static void Shutdown() { ms_tasks.clear(); }
@@ -85,7 +85,7 @@ public:
     CPed *GetTailOfQueue() const;
     int GetQueueSlot(const CPed *pPed) const;
     // each attractor's type is 2DEffect.h's ePedQueueType (QT_ATM 0 to QT_STEP 9), returned by number below as this
-    // header doesn't include it (gtasa-windows-matching#32)
+    // header doesn't include it (#4452)
     virtual int GetType() const = 0;  // vtable 0
     const char *GetScriptName() const { return m_scriptName; }
     // declared here and defined in PedAttractor.cpp, as libGTASA's DWARF has them (PedAttractor.h:74-75, the
@@ -230,7 +230,7 @@ class CPedShelterAttractor : public CPedAttractor
     static const float ms_fHeadingRange;
     static const float ms_fDeltaPos;
     static const float ms_fDeltaHeading;
-    // has a destructor, so it's left to the "Static initializers" chunk (PR sa_modern#548)
+    // has a destructor, so it's left to the "Static initializers" chunk (PR #548)
     static std::vector<CVector> ms_displacements;
 public:
     virtual ~CPedShelterAttractor() {}

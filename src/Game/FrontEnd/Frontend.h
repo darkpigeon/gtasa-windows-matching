@@ -6,11 +6,11 @@
 #include "../Core/Timer.h"
 
 // ahead of controllerconfig.h, which brings in windows.h's IsEqualGUID, CControllerConfig's constructor and its `??_H`
-// (definition order fitted to the original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, sa_modern#3750). The
+// (definition order fitted to the original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, #3750). The
 // original's copy (574340) comes out among Frontend.obj's held functions, after SmallMessageScreen, so in Frontend.cpp
 // its body sat below the precompiled CTimer::GetCurrentTimeInPauseMode (`.pch` 0xc02,
-// the symptom of 2026-11-25-1428 (docs/symptoms/README.md) *). After controllerconfig.h it was at 0x1214, in place. Frontend_PC.cpp, whose
-// GETTIMEINMILLISECONDS callers the original has in place, reads Pad.h, a header it uses, first for that (sa_modern#3751 fea);
+// docs/symptoms/2026-11-25-1428-*). After controllerconfig.h it was at 0x1214, in place. Frontend_PC.cpp, whose
+// GETTIMEINMILLISECONDS callers the original has in place, reads Pad.h, a header it uses, first for that (#3751 fea);
 // Radar.cpp is built under the empty .pch (EMPTY_PCH_UNITS, rdx), where nothing holds them
 inline UInt32 GETTIMEINMILLISECONDS()
 {
@@ -200,8 +200,9 @@ enum
 
 // the settings' ranges. The brightness (m_field3c) runs from 0 to BRIGHTNESS_MAX in steps of BRIGHTNESS_STEP, and the
 // gamma is it / BRIGHTNESS_GAMMA_SCALE; the volumes from 0 to VOLUME_MAX in steps of VOLUME_STEP; the draw distance
-// (m_PrefsLOD) from LOD_MIN to LOD_MAX in LOD_NUM_STEPS steps; the mouse's speed in MOUSE_ACCEL_NUM_STEPS steps of
-// MAX_HORIZ_MOUSE_ACCEL
+// (m_PrefsLOD) from LOD_MIN to LOD_MAX in LOD_NUM_STEPS steps; the mouse's speed (CCamera::m_fMouseAccelHorzntl) in
+// MOUSE_ACCEL_SLIDER_POSITIONS places up to MAX_HORIZ_MOUSE_ACCEL, MOUSE_ACCEL_STEPS_PER_DOUBLING of them to each
+// doubling (CMenuManager::CheckSliderMovement)
 #define BRIGHTNESS_MAX 384.0f  // real name unknown
 #define BRIGHTNESS_STEP 24.19f  // real name unknown
 #define BRIGHTNESS_GAMMA_SCALE 512.0f  // real name unknown
@@ -211,14 +212,19 @@ enum
 #define LOD_MAX 1.8f  // real name unknown
 #define LOD_NUM_STEPS 16.0f  // real name unknown
 #define LOD_RANGE 0.875f  // real name unknown: LOD_MAX - LOD_MIN, which the slider divides by
-#define MOUSE_ACCEL_NUM_STEPS 15.0f  // real name unknown
+#define MOUSE_ACCEL_SLIDER_POSITIONS 16  // the fix's own (#5525)
+#define MOUSE_ACCEL_STEPS_PER_DOUBLING 3.0f  // the fix's own (#5525)
 
 // the settings' defaults (SetDefaultPreferences): the brightness and its gamma (BRIGHTNESS_DEFAULT /
 // BRIGHTNESS_GAMMA_SCALE), the draw distance and the mouse's speed
 #define BRIGHTNESS_DEFAULT 256  // real name unknown
 #define GAMMA_DEFAULT 0.5f  // real name unknown
 #define LOD_DEFAULT 1.2f  // real name unknown
-#define MOUSE_ACCEL_DEFAULT 0.0025f  // real name unknown
+// MOUSE_ACCEL_DEFAULT: a fix of PC's own (#5525, the owner's ruling of 2026-12-08). PC's default was 0.0025, 0.31
+// degrees a count on foot (15 pixels on a 4K screen), which a smooth hand movement showed as steps; it's now a quarter
+// of that, 0.078 degrees a count, the slider's place 6 (CheckSliderMovement), where PC's is place 12. Only new settings
+// (no gta_sa.set, a damaged one, or the controls screen's Restore defaults) take it: a gta_sa.set's own speed is kept
+#define MOUSE_ACCEL_DEFAULT 0.000625f  // real name unknown (PC's 0.0025f)
 
 // the stats screen (PrintStats): its categories (CStats::ConstructStatLine's; with STATS_COUNT_LINES for its line it
 // returns the category's number of lines), and the scroll: StretchY(STATS_SCROLL_STEP) / the speed (m_field4: the
@@ -229,6 +235,9 @@ enum
 #define STATS_SCROLL_SPEED_FAST 20.0f  // real name unknown
 #define STATS_SCROLL_STEP 100.0f  // real name unknown
 #define STATS_SCROLL_TIME 40  // real name unknown
+// the stats' scroll takes a step once a frame that starts a new STATS_SCROLL_FRAME_MS of the pause-mode clock (#4956):
+// every other frame at PC's 25 fps, where a step waits for more than STATS_SCROLL_TIME
+#define STATS_SCROLL_FRAME_MS 80
 #define STATS_SCROLL_START (-120.0f)  // real name unknown
 // the stats' lines, centred on STATS_X STATS_LINE_SPACING apart, wrap round between STATS_TOP and the screen's bottom
 // with STATS_GAP_LINES lines' gap; they are drawn above STATS_BOTTOM, fading in from STATS_FADE_IN_START to
@@ -295,7 +304,15 @@ enum
 #define MAP_SCROLL_SPEED_KEYS 2  // real name unknown
 #define MAP_SCROLL_SPEED_MOUSE 50  // real name unknown
 #define MAP_PRESS_TIME 20  // real name unknown
-#define MAP_PRESS_DUE(last) (GETTIMEINMILLISECONDS() - (last) > MAP_PRESS_TIME)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The map's zoom and scroll take a
+// step in a frame more than MAP_PRESS_TIME ms after the last one, so at 25 fps every frame, at 60 every other frame and
+// at 300 one frame in 6 or 7: a held key zoomed and scrolled 25 steps a second at 25 fps and 47 at 140, and a mouse
+// wheel's notch, which lasts one frame, was lost in the frames between (half of them at 60 fps, three in four at 300,
+// all of them uncapped). Here a step is taken once a frame that starts a new MAP_PRESS_FRAME_MS of the pause-mode
+// clock, one of PC's 25 fps frames, so at 25 fps nothing changes, and a wheel's notch zooms in its frame whether a step
+// is due or not
+#define MAP_PRESS_FRAME_MS 40
+#define MAP_PRESS_DUE(last) CTimer::IsNewStepSince(GETTIMEINMILLISECONDS(), (last), MAP_PRESS_FRAME_MS)
 #define MAP_DPAD_SCALE 0.6f  // real name unknown
 #define MAP_MOUSE_DRAG_STEP 14.0f  // real name unknown
 
@@ -310,6 +327,9 @@ enum
 
 // the anti-aliasing setting's highest level (m_PrefsAntiAliasingDisp, 1 for none), if the card has that many
 #define ANTIALIASING_MAX_LEVEL 4  // real name unknown
+// the port's FXAA in the Antialiasing setting (Frontend_PC.cpp, docs/linux-port.md#antialiasing): above every sample
+// count, never in gta_sa.set; render_null.cpp takes it as no multisampling with FXAA
+#define ANTIALIASING_FXAA_LEVEL 256
 
 // the mission packs (MPACK//MPACK<n>//MPACK.DAT, n below this), MissionPack's size
 #define NUM_MISSION_PACKS 25  // real name unknown
@@ -352,6 +372,9 @@ enum
 #define HELPER_FADE_START 300  // real name unknown
 #define HELPER_FADE_STEP 2  // real name unknown
 #define HELPER_FADE_TIME 10  // real name unknown
+// the helper text's fade takes a step once a frame that starts a new HELPER_FADE_FRAME_MS of the pause-mode clock
+// (#4956): every frame at PC's 25 fps, whose frames are longer than HELPER_FADE_TIME
+#define HELPER_FADE_FRAME_MS 40
 
 // the frontend TXDs' sizes, for which LoadAllTextures and SwapTexturesRound make room in the streaming memory
 #define FRONTEND1_TXD_SIZE 0x21000  // real name unknown
@@ -401,7 +424,7 @@ public:
     // legend groups): MENUOPT_ONOFF_LEGEND toggles it, SetDefaultPreferences clears it after m_PrefsUseWideScreen, as
     // Android's do (was m_field4a)
     bool8 m_PrefsShowLegend;  // 0x4a: saved with the settings
-    bool8 m_PrefsUseWideScreen;  // 0x4b
+    bool8 m_PrefsUseWideScreen;  // 0x4b; PC's Widescreen row, kept in gta_sa.set and ignored (#5554: always on)
     bool8 m_PrefsFrameLimiter;  // 0x4c
     bool8 m_PrefsAutoRetune;  // 0x4d
     Int8 m_PrefsAudioOutputMode;  // 0x4e
@@ -493,7 +516,7 @@ public:
     struct MissionPackStruct
     {
         uint8 id;
-        char name[260];  // gtasa-windows-matching#32: Windows' MAX_PATH, as a literal
+        char name[260];  // #4452: Windows' MAX_PATH, as a literal
     };
 
 private:
@@ -573,7 +596,7 @@ public:
     void InitialiseChangedLanguageSettings(bool ReInitControls);
     uint8 GetNumberOfMenuOptions();
     void SaveSettings();
-    // libGTASA's DWARF declares this (Frontend.h:458); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (Frontend.h:458); no libGTASA unit defines it: a payment (#3499)
     void DoGameResume();
     void LoadSettings();
     // libGTASA's DWARF declares this (Frontend.h:322); no libGTASA unit defines it
@@ -605,11 +628,14 @@ public:
     void SaveStatsToFile();
     void DrawQuitGameScreen();
     // the copy at 52d1b0, which ControllerConfig.cpp's tests of m_field5c call; Android's menu is another and nothing
-    // names it, so the name follows sa_modern#3299's rule and needs no tag (sa_modern#2977)
+    // names it, so the name follows #3299's rule and needs no tag (#2977)
     // real name unknown: named from what it does: m_field5c is unnamed too (was sub_52D1B0)
     bool IsField5cSet() { return m_field5c ? true : false; }
 };
 
 extern CMenuManager FrontEndMenuManager;
+// the ports' languages (Frontend_PC.cpp): the language screen lists every LANGUAGE whose GXT is in text\, and
+// m_PrefsLanguage becomes the system's (a LANGUAGE) when its GXT is there, else English; InitialiseLanguage calls it
+void InitialiseLanguages(int32 SystemLanguage);
 // Frontend.cpp's
 extern bool gbModelViewer;

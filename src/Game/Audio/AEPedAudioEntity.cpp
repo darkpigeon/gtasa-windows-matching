@@ -112,9 +112,15 @@ static float AE_MAX_PED_SPEED = 0.7f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's AEPedAudioEntity.cpp has 27 of their 27 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 
-#define AE_PED_SOUND_STEP(step) (step)
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The jetpack's sounds
+// (UpdateJetPack), the swim wake (UpdateParameters) and the shirt flap of a fall, a skydive or a fast bike (Service)
+// follow their targets by fixed steps once a frame: the jetpack's roar 0.3 dB and its pitch 0.031, its thrust 15 / 5 dB
+// and its gas 6 / 7.1 dB, the wake 0.6 dB, the shirt flap 5 / 2 dB. So the jetpack's roar took 1.2 s to spool up at
+// 25 fps, 0.21 s at 140 and 0.1 s at 300. Here each step is a time step's, half PC's a frame, so at 25 fps (2.0 of time
+// step) nothing changes
+#define AE_PED_SOUND_STEP(step) ((step)*0.5f * CTimer::GetTimeStep())
 
 void CAEPedAudioEntity::Initialise(CEntity *pPed)
 {
@@ -219,12 +225,18 @@ void CAEPedAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
         case AUDIO_EVENT_PED_JACKED_CAR_KICK:
         case AUDIO_EVENT_PED_JACKED_BIKE:
         case AUDIO_EVENT_PED_JACKED_DOZER:
-            if (CTimer::GetTimeInMilliseconds() >= (UInt32)pSound->GetClientVariable())
+            // A fix of PC's own (#4427, wrapA): PC starts the sound once `now >= start`. The game clock is saved and
+            // wraps to 0 after 2^32 ms (49.7 days of play): a start set before the wrap stayed above the clock (the
+            // blow silent at frequency 0 until the sound went) and one past it came out small (at once). The time
+            // left is now the clock's signed difference from the start, PC's answer for these delays of a few seconds
+            if (CTimer::HasReached((UInt32)pSound->GetClientVariable()))
                 pSound->SetRelativeFrequency(1.0f);
             break;
         case AUDIO_EVENT_PED_SWIM_WAKE:
             fEventVolume = m_pAudioEventVolumes[AUDIO_EVENT_PED_SWIM_WAKE];
-            if (CTimer::GetTimeInMilliseconds() > m_nLastSwimWakeTriggerTimeMs + 100)
+            // PC: `now > last + 100` (#4427, wrapA): across the clock's 2^32 wrap the wake faded at once; the time
+            // since the last stroke (unsigned) gives PC's answer and stays right across it
+            if (CTimer::GetTimeInMilliseconds() - m_nLastSwimWakeTriggerTimeMs > 100)
             {
                 fEventVolume -= 20.0f;
                 fOldEmittedVolume = pSound->GetEmittedVolume();
@@ -256,7 +268,8 @@ void CAEPedAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
         case AUDIO_EVENT_PED_HIT_LOW_UNARMED:
         case AUDIO_EVENT_PED_HIT_MARTIAL_PUNCH:
         case AUDIO_EVENT_PED_HIT_MARTIAL_KICK:
-            if (CTimer::GetTimeInMilliseconds() >= (UInt32)pSound->GetClientVariable())
+            // PC: `now >= start` (#4427, wrapA, as the jacked blows above)
+            if (CTimer::HasReached((UInt32)pSound->GetClientVariable()))
                 pSound->SetRelativeFrequency(1.0f);
             break;
         }
@@ -1347,8 +1360,8 @@ void CAEPedAudioEntity::AddAudioEvent(tAudioEvent AudioEvent, float fVolumeOffse
     }
 }
 
-// The four clamps after the bike's go through CLAMP_TO_UNIT, a one-column macro (maintainer, ruling 9 on gtasa-windows-matching#16 covers
-// its body too, 2026-11-20; was FAKEMATCH sa_modern#2678). libGTASA's rows put each clamp at one column, so the original used a
+// The four clamps after the bike's go through CLAMP_TO_UNIT, a one-column macro (maintainer, ruling 9 on #3296 covers
+// its body too, 2026-11-20; was FAKEMATCH #2678). libGTASA's rows put each clamp at one column, so the original used a
 // macro; its name isn't known, and its body is spelled so that cl 13 threads it as the original does. The
 // original tests 1.0 < x, jumps straight to the store of 1.0 when that's true, and otherwise tests
 // 0.0 > x and then 1.0 < x again. C2 threads a jump from one float test into a later one only when both jumps have

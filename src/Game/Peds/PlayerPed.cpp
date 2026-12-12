@@ -100,7 +100,7 @@ static const float CHAINGUN_SPIN_MAXSPEED = 0.45f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PlayerPed.cpp has 91 of their 91 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 CPlayerPed::CPlayerPed(int32 nPlayerInfoIndex, bool bForReplay)
     : CPed(PEDTYPE_PLAYER1)
@@ -295,6 +295,8 @@ Bool8 CPlayerPed::CanPlayerStartMission()
     return false;
 }
 
+// a fading drunkenness loses 1 for every 40 ms of the game clock (#4956): PC's frame at its 25 fps
+#define DRUNK_FADE_FRAME_MS 40
 
 void CPlayerPed::ProcessControl()
 {
@@ -304,16 +306,24 @@ void CPlayerPed::ProcessControl()
     if (GetPlayerData()->m_nCarDangerCounter == 0)
         GetPlayerData()->m_pDangerCar = NULL;
 
-    if (GetPlayerData()->m_bFadeDrunkenness)
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC takes 1 off a fading
+    // drunkenness each frame, so a mission's drunk camera and blur wore off in 4 s at 25 fps (from 100) and in a
+    // third of a second at 300 fps. Here it's 1 for every 40 ms of the game clock (PC's 25 fps frame) the frame
+    // starts, so at 25 fps nothing changes
+    // Written out, not CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back) this difference is
+    // negative and the frame takes no step, where GetStepsElapsed counts the wrap's steps (docs/timers.md)
+    Int32 DrunkFadeSteps = CTimer::GetTimeInMilliseconds() / DRUNK_FADE_FRAME_MS -
+                           CTimer::GetPreviousTimeInMilliseconds() / DRUNK_FADE_FRAME_MS;
+    if (GetPlayerData()->m_bFadeDrunkenness && DrunkFadeSteps > 0)
     {
-        if (GetPlayerData()->m_nDrunkenness - 1 <= 0)
+        if (GetPlayerData()->m_nDrunkenness - DrunkFadeSteps <= 0)
         {
             GetPlayerData()->m_nDrunkenness = 0;
             CMBlur::ClearDrunkBlur();
             GetPlayerData()->m_bFadeDrunkenness = false;
         }
         else
-            GetPlayerData()->m_nDrunkenness -= 1;
+            GetPlayerData()->m_nDrunkenness -= DrunkFadeSteps;
     }
 
     if (GetPlayerData()->m_nDrunkenness)
@@ -446,7 +456,7 @@ void CPlayerPed::ProcessControl()
         CWeaponEffects::MarkTarget(GetPedType(), vecDrawTargetPos, Red, Green, Blue, 255, dist, 0);
     }
 
-    // both recovery calls take the rate from a local (was FAKEMATCH sa_modern#1208, an always-true `!= PEDMOVE_SPRINT` test):
+    // both recovery calls take the rate from a local (was FAKEMATCH #1208, an always-true `!= PEDMOVE_SPRINT` test):
     // a non-constant argument keeps the default's call out of line and merged with the NONE case's, as the original has
     float fRecoverRate = 1.0f;
     switch (GetMoveState())
@@ -543,7 +553,7 @@ void CPlayerPed::ProcessControl()
         }
 
         CVector2D vec2DMoveSpeed = CVector2D::ConvertTo2D(m_vecMoveSpeed);
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#4006).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #4006).
         // stands in for Android's `vec2DMoveSpeed.Magnitude()`, written out with the y term first:
         // with the minigun's GetAnimLoopStart/End calls above (the original's, by its copies at 608f00/61c0f0), the call
         // pops y first here (10 bytes at +a3f), and this order gives the original's
@@ -551,7 +561,11 @@ void CPlayerPed::ProcessControl()
         {
             if (GetPlayerData()->m_nStandStillTimer == 0)
                 GetPlayerData()->m_nStandStillTimer = CTimer::GetTimeInMilliseconds() + 500;
-            else if (CTimer::GetTimeInMilliseconds() > (UInt32)GetPlayerData()->m_nStandStillTimer)
+            // A fix of PC's own (#4427, wrapA): PC tests `now > m_nStandStillTimer` here (and the adrenaline's end and
+            // the recruit lock's timer the same way below), so once the game clock (saved with the game) wrapped to 0
+            // after 2^32 ms (49.7 days) a time from before the wrap stayed ahead of it for 49.7 days (and one that
+            // overflowed was behind it at once). CTimer::HasPassedOrUnset takes the clock's signed difference
+            else if (CTimer::HasPassedOrUnset((UInt32)GetPlayerData()->m_nStandStillTimer))
                 GetPlayerData()->m_bStoppedMoving = true;
         }
         else
@@ -671,7 +685,7 @@ void CPlayerPed::ReApplyMoveAnims()
 }
 
 
-// PC-only stubs with no name or use in any source (was FAKEMATCH sa_modern#2887; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stubs with no name or use in any source (was FAKEMATCH #2887; closed as unimprovable, maintainer 2026-11-19)
 // PlayerPedReturnMinusOne and EmptyPlayerPedFunction are written as free functions with invented names. Nothing in
 // the exe refers to either, so their class, names and parameter are unknown, and only their address puts them here.
 float PlayerPedReturnMinusOne() // real name unknown: named from what it does; nothing calls it (was sub_6096F0)
@@ -974,7 +988,7 @@ void CPlayerPed::SetRealMoveAnim()
 
     if (GetPlayerData()->m_bAdrenaline)
     {
-        if (CTimer::GetTimeInMilliseconds() > GetPlayerData()->m_AdrenalineEndTime &&
+        if (CTimer::HasPassedOrUnset(GetPlayerData()->m_AdrenalineEndTime) &&  // PC: now > end (#4427)
             !CCheat::IsCheatActive(CCheat::ADRENALINE_CHEAT))
         {
             GetPlayerData()->m_bAdrenaline = false;
@@ -1014,7 +1028,7 @@ bool CPlayerPed::DoesPlayerWantNewWeapon(eWeaponType newWeapon, bool bInCar)
     if (bInCar)
         return false;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2625).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2625).
     // tests the flag twice, the second time negated (lines 1754-1756, an && on each); dead as written. 
     // Android tests `m_nFlags & WEAPONINFO_AIMWITHARM` both times, and libGTASA's rows agree (no WeaponInfo.h row), but
     // PC's shr/test needs a bool, and that form tests the dword
@@ -1472,12 +1486,12 @@ bool LOSBlockedBetweenPeds(CEntity *pPed1, CEntity *pPed2)
     return false;
 }
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2887; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2887; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_409 is written as a free function with IDA's placeholder name: nothing in the exe says
 // whose it is, or that it belongs in this file beyond its address.
 void nullsub_409()
 {
-    // FAKEMATCH (gtasa-windows-matching#21): an invented dead call. Its IL holds the function in cl's second pass, after
+    // FAKEMATCH (#4323): an invented dead call. Its IL holds the function in cl's second pass, after
     // LOSBlockedBetweenPeds, as the original emits it (60b640); C2 deletes it, so the bytes are the same `ret`
     if (0)
         LOSBlockedBetweenPeds(NULL, NULL);
@@ -2003,7 +2017,8 @@ void CPlayerPed::Compute3rdPersonMouseTarget(bool bUseCrosshair)
             }
         }
     }
-    else if (m_pMouseLockOnRecruitPed && m_iMouseLockOnRecruitTimer < CTimer::GetTimeInMilliseconds())
+    // PC: timer < now (#4427)
+    else if (m_pMouseLockOnRecruitPed && CTimer::HasPassedOrUnset((uint32)m_iMouseLockOnRecruitTimer))
     {
         m_pMouseLockOnRecruitPed = NULL;
     }
@@ -2051,7 +2066,10 @@ void CPlayerPed::DrawTriangleForMouseRecruitPed() const
 
     CVector pos;
     CVector pos0, pos1, pos2;
-    if (m_pMouseLockOnRecruitPed->GetPedType() == PEDTYPE_GANG1)
+    // Fix from SilentPatch (MIT, by Silent): the triangle points down over the peds CJ can recruit. PC turned it over
+    // for PEDTYPE_GANG1 (the Ballas), but the recruitable peds are PEDTYPE_GANG2, CJ's Grove Street Families, as
+    // everywhere else in this file
+    if (m_pMouseLockOnRecruitPed->GetPedType() == PEDTYPE_GANG2)
     {
         pos = m_pMouseLockOnRecruitPed->GetPosition() + CVector(0.0f, 0.0f, 1.0f);
         pos0 = pos;
@@ -2124,7 +2142,7 @@ void CPlayerPed::CheatWantedLevel(Int32 NewLevel)
     GetPlayerWanted()->CheatWantedLevel(NewLevel);
 }
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2887; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2887; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_224 is written as a free function with its placeholder name: nothing in the exe refers to
 // it, so its class, name and parameters are unknown, and only its address puts it here.
 void nullsub_224()
@@ -2155,7 +2173,7 @@ bool CPlayerPed::DoesTargetHaveToBeBroken(CEntity *pTargetEnt, CWeapon *pWeapon)
 
 bool CPlayerPed::CanIKReachThisTarget(CVector Target, CWeapon *pWeapon, bool bTestYaw)
 {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2625).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2625).
     // Android tests `m_nFlags & WEAPONINFO_AIMWITHARM` here, and libGTASA's rows agree (no WeaponInfo.h
     // row), but PC's shr/test needs a bool, and that form tests the dword
     if (!CWeaponInfo::GetWeaponInfo(pWeapon->GetWeaponType(), GetWeaponSkill(pWeapon->GetWeaponType()))
@@ -2392,14 +2410,22 @@ void CPlayerPed::ProcessGroupBehaviour(CPad *pPad)
     if (CCamera::m_bUseMouse3rdPerson && pTargetEnt == NULL)
         pTargetEnt = m_pMouseLockOnRecruitPed;
 
-    // ME (gtasa-windows-matching#16): libGTASA's bIsMember, bHasGangMember, NumInGroup, nCurMember and pPed are mobile's group-member loop
+    // ME (#3296): libGTASA's bIsMember, bHasGangMember, NumInGroup, nCurMember and pPed are mobile's group-member loop
     // (Android's text), which PC's group controls, driven by the press time alone, don't have (spl, rvn, 2026-11-21)
     if (FindPlayerVehicle() == NULL)
     {
         if (pPad->GetGroupControlForward())
         {
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC disbands the
+            // group only on the frame the held time is exactly 1200 ms, so the frames' whole milliseconds have to
+            // add up to 1200 on the dot: at 25 fps (30 frames of 40 ms) they always do, but at 144 fps (frames of
+            // 6 and 7 ms), at 59.94 and at an uneven frame rate they mostly step over it, and holding the button
+            // then does nothing (the release only sends the group on below 1200 ms). Here the group is disbanded on
+            // the frame the held time reaches 1200 ms or passes it, once: at 25 fps nothing changes
+            UInt16 PressedBefore = GetPlayerData()->m_DPadUpPressedInMilliseconds;
             GetPlayerData()->m_DPadUpPressedInMilliseconds += CTimer::GetTimeElapsedInMillisecondsNonClipped();
-            if (GetPlayerData()->m_DPadUpPressedInMilliseconds == PLAYER_GROUP_DISBAND_HOLD_TIME &&
+            if (PressedBefore < PLAYER_GROUP_DISBAND_HOLD_TIME &&
+                GetPlayerData()->m_DPadUpPressedInMilliseconds >= PLAYER_GROUP_DISBAND_HOLD_TIME &&
                 !GetPlayerData()->m_GroupStuffDisabled)
                 DisbandPlayerGroup();
         }
@@ -2513,7 +2539,9 @@ void CPlayerPed::MakeThisPedJoinOurGroup(CPed *pCandidate)
 {
     if (pCandidate->m_nPedFlags.bDruggedUp)
     {
-        Say(CONTEXT_GLOBAL_DRUGGED_IGNORE, 0, 1.0f, false, false, false);
+        // Fix from SilentPatch (MIT, by Silent): the drugged-up gang member refuses, not CJ. PC had CJ say it, and CJ
+        // has no DRUGGED_IGNORE lines (only the gangs' table has them), so nothing was said
+        pCandidate->Say(CONTEXT_GLOBAL_DRUGGED_IGNORE, 0, 1.0f, false, false, false);
         return;
     }
 
@@ -2773,6 +2801,7 @@ bool CPlayerPed::HandleSprintEnergy(bool bSprint, float fRate)
     return false;
 }
 
+#define SPRINT_TAP_TIME_STEP 2.0f  // PC's 25 fps frame in time steps (#4956)
 
 float CPlayerPed::ControlButtonSprint(eSprintType nSprintType)
 {
@@ -2788,9 +2817,17 @@ float CPlayerPed::ControlButtonSprint(eSprintType nSprintType)
 
     if (pPad->SprintJustDown() && bCanSprint)
     {
-        GetPlayerData()->m_fSprintControlCounter =
-            CMaths::Min(PLAYER_SPRINT_SET[nSprintType].fMaxLimit,
-                        GetPlayerData()->m_fSprintControlCounter + PLAYER_SPRINT_SET[nSprintType].fTapAdd);
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The frame the sprint
+        // button goes down adds the tap and skips that frame's hold subtraction (fHoldSub a time step, below), so a
+        // tap is worth a frame's subtraction more than the button held: 1.4 at 25 fps, 1.2 at 30, 0.1 at 300. Tapped
+        // 5 times a second, the counter sits at 6.9 at 25 fps and 1.4 at 140 fps and above, and CJ's crawl swims
+        // 5.2 m/s against 4.6 (sprinting on foot and pedalling go through here too). Here the tap also gets the
+        // difference between a 25 fps frame's subtraction (SPRINT_TAP_TIME_STEP of time step) and this frame's, so
+        // every rate's tap is worth what 25 fps's is
+        GetPlayerData()->m_fSprintControlCounter = CMaths::Min(
+            PLAYER_SPRINT_SET[nSprintType].fMaxLimit,
+            GetPlayerData()->m_fSprintControlCounter + PLAYER_SPRINT_SET[nSprintType].fTapAdd +
+                PLAYER_SPRINT_SET[nSprintType].fHoldSub * (SPRINT_TAP_TIME_STEP - CTimer::GetTimeStep()));
     }
     else if (pPad->GetSprint() && bCanSprint)
     {
@@ -2844,6 +2881,9 @@ void CPlayerPed::ResetPlayerBreath()
     GetPlayerData()->m_bRequireHandleBreath = false;
 }
 
+// the step drowning damage is dealt in (#4956): PC's 25 fps frame, 40 ms, and its time step there
+#define PLAYER_DROWN_FRAME_MS 40
+#define PLAYER_DROWN_FRAME_TIME_STEP 2.0f
 
 void CPlayerPed::HandlePlayerBreath(bool bUnderwater, float fRate)
 {
@@ -2854,7 +2894,20 @@ void CPlayerPed::HandlePlayerBreath(bool bUnderwater, float fRate)
             GetPlayerData()->m_fBreath = CMaths::Max(0.0f, GetPlayerData()->m_fBreath - ts);
         else
         {
-            CWeapon::GenerateDamageEvent(this, this, WEAPONTYPE_DROWNING, (int32)(ts * 3.0f), PED_SPHERE_CHEST, 0);
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC deals the time
+            // step times 3 a frame, cut to whole health, so the faster the frame rate the more is cut off, and from
+            // 150 fps (a step under 1/3) none is left: out of breath, CJ drowned in 20 s at 25 and 30 fps, 25 s at
+            // 60, 21 s at 140 and never at 300 fps or uncapped. Here PC's 25 fps damage, 6 a frame (times fRate,
+            // cut as PC cuts it), is dealt once for every 40 ms of the game clock the frame passed, PC's frame at
+            // its 25 fps: 20 s at every rate
+            // Written out, not CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back) this difference
+            // is negative and the frame takes no step, where GetStepsElapsed counts the wrap's steps (docs/timers.md)
+            Int32 nSteps = (Int32)(CTimer::GetTimeInMilliseconds() / PLAYER_DROWN_FRAME_MS -
+                                   CTimer::GetPreviousTimeInMilliseconds() / PLAYER_DROWN_FRAME_MS);
+            if (nSteps > 0)
+                CWeapon::GenerateDamageEvent(this, this, WEAPONTYPE_DROWNING,
+                                             nSteps * (Int32)(PLAYER_DROWN_FRAME_TIME_STEP * fRate * 3.0f),
+                                             PED_SPHERE_CHEST, 0);
         }
     }
     else if (GetPlayerData()->m_fBreath < CStats::GetFatAndMuscleModifier(STAT_MODIFIER_BREATH_UNDERWATER))

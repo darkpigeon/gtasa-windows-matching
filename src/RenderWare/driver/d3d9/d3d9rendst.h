@@ -17,6 +17,9 @@ RwBool _rwD3D9RenderStateVertexAlphaEnable(RwBool enable);
 RwBool _rwD3D9RenderStateIsVertexAlphaEnable(void);
 void _rwD3D9RenderStateOpen(void);
 void _rwD3D9RenderStateReset(void);
+/* Smooth Gradients' swap pass (#5614, d3d9device.c): the stage's texture unbound, so the next RwD3D9SetTexture sets
+   its own again after the pass bound one of its own */
+void _rwD3D9RenderStateForgetTexture(RwUInt32 stage);
 RwBool _rwD3D9RWSetRenderState(RwRenderState state, void *param);
 RwBool _rwD3D9RWGetRenderState(RwRenderState state, void *param);
 void _rwD3D9SetTextureAnisotropyOffset(RwInt32 anisotTextureOffset);

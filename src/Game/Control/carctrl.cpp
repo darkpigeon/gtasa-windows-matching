@@ -4,7 +4,7 @@
 // player.h's CPlayerInfo::GetLastTargetVehicle (4208b0), ahead of pathfind.h's run (4208c0-420ac0). Each header has to
 // come in ahead of the next: Debug.h alone first puts DebugLog ahead of math.h's copies, and matrix.h brings Vector.h but
 // not Vector2D.h, whose copies would then come after GetUp. player.h was first for FindPlayerCoors's symbol number
-// (sa_modern#1328); with these ahead of it GetAIHeliToAttackPlayer keeps its bytes. Android's include list is sorted by path, so
+// (#1328); with these ahead of it GetAIHeliToAttackPlayer keeps its bytes. Android's include list is sorted by path, so
 // its order isn't evidence
 #include <math.h>
 #include "../Core/Debug.h"
@@ -55,7 +55,7 @@
 #include "../ModelInfo/ModelInfo.h"
 // TaskGoTo.h after Events.h: the original's layout places it there, as its carctrl.obj has
 // CTaskComplexWander::SetMoveState's copy (420fe0) after Events.h's run (420e60-420fd0) and ahead of PedIntelligence.h's
-// (420ff0-4210c0). It stood first while carctrl.cpp compiled under the full precompiled header, before sa_modern#4346
+// (420ff0-4210c0). It stood first while carctrl.cpp compiled under the full precompiled header, before #4346
 #include "../Task/TaskGoTo.h"
 // PedIntelligence.h ahead of VehicleModelInfo.h, as the original has its copies (420ff0-4210c0) ahead of
 // CVehicleModelInfo's (421110-421120); Events.h doesn't bring it in (Events.cpp)
@@ -102,16 +102,13 @@
 // first object, Building.cpp, has them at 858438 (LINK keeps the first object's copy). dxguid.lib has the same GUIDs,
 // which LINK would pull and put among the libraries' data. windows.h comes in ahead of <initguid.h>, or its own
 // headers' GUIDs would be made too
-#ifndef PLATFORM_LINUX // the Linux port defines no DirectX GUIDs (docs/linux-port.md)
-#include <windows.h>
-#include <initguid.h>
-#include "../../../deps/dx90bsdk/sdk/Include/dplobby.h"
-#endif
+// sa_modern leaves out dplobby.h, which the Windows SDK doesn't have: nothing here uses it, it was only read for where the
+// original's GUIDs are
 
 // Android's definitions (its 79-107), in its order, which the original's .bss (969070-9690e8) follows. Under the
 // precompiled header the plain ones come out last defined first (bSequenceOtherWay at 969070 to apCarsToKeep at
 // 969084), then those with a zero initialiser in definition order (gpTestCar at 96908c to bCarIsBeingCreated at
-// 9690cc: class K, gtasa-windows-matching#16), then the header constants. Nothing on PC reads gpTestCar, gpPhysicsCar, MiamiViceCycle or
+// 9690cc: class K, #3296), then the header constants. Nothing on PC reads gpTestCar, gpPhysicsCar, MiamiViceCycle or
 // LastTimeMiamiViceGenerated, but the original has them
 CAutomobile *gpTestCar = NULL;
 CAutomobile *gpPhysicsCar = NULL;
@@ -153,7 +150,7 @@ static const float PED_HORN_DISTANCE_SQR = 49.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's carctrl.cpp has 240 of their 247 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 // The bare ints are of the same kind: CGeneral::GetRandomNumber()'s masks and ranges are chances (a mask of 15 tested
 // against one value is one in 16), CTimer::m_FrameCounter's masks spread work over frames (every fourth, the eighth's
 // fourth...), and the few speeds and counts (CruiseSpeed's 3 / 4 and 100, a riot car's health up to 1000, a bounding
@@ -315,8 +312,14 @@ bool CCarCtrl::GenerateCarCreationCoors2(CVector Center, float DirectionX, float
     static CVector UpdateCoors;
     static UInt32 UpdateTime;
 
+    // A fix of PC's own (#4427, wrapA): PC compares the game clock with this file's times as plain numbers (`now >
+    // UpdateTime`, `now > last + interval`, `now > TempActionFinish`...). The clock is saved with the game and wraps to
+    // 0 after 2^32 ms (49.7 days), so times from before the wrap stayed ahead of it for 49.7 days (the car creation
+    // nodes never updated, no cop car, ambulance or fire truck made, wrecks and kept cars never removed, cars held in a
+    // temporary action for good) and ones that overflowed were behind it at once. Times go by CTimer::HasPassedOrUnset,
+    // the clock's signed difference; lengths from a past time by the time since it, the clock's unsigned difference
     if ((Center - UpdateCoors).Magnitude2D() > CAR_CREATION_NODES_UPDATE_DIST ||
-        CTimer::GetTimeInMilliseconds() > UpdateTime)
+        CTimer::HasPassedOrUnset(UpdateTime))
     {
         ThePaths.Find2NodesForCarCreation(Center, &StoredNearestNode, &StoredSecondNearestNode, true);
         ThePaths.Find2NodesForCarCreation(Center, &StoredNearestNode_IncludingSwitchedOff,
@@ -517,7 +520,7 @@ bool CCarCtrl::GenerateCarCreationCoors2(CVector Center, float DirectionX, float
             }
 
             DistanceAlongRoad += (pNewNode->GetCoors() - pCurrentNode->GetCoors()).Magnitude2D();
-            // The store before the copy (sa_modern#2129): libGTASA's rows allow either order (the store is 560, the copy has no
+            // The store before the copy (#2129): libGTASA's rows allow either order (the store is 560, the copy has no
             // row and 559 and 561-564 each leave a spare line), and only this one gives the original's registers.
             // Android's copy-first order keeps NewNode live past the copy, so CurrentNode loses ebp and gets an extra
             // copy at the loop's end (1045 bytes)
@@ -580,8 +583,7 @@ void CCarCtrl::GenerateRandomCars()
     CTrain::DoTrainGenerationAndRemoval();
     CPlane::DoPlaneGenerationAndRemoval();
 
-    if (CTimer::GetTimeInMilliseconds() / EMERGENCY_GEN_INTERVAL !=
-        CTimer::GetPreviousTimeInMilliseconds() / EMERGENCY_GEN_INTERVAL)
+    if (CTimer::IsNewStep(EMERGENCY_GEN_INTERVAL))
     {
         GenerateEmergencyServicesCar();
     }
@@ -599,9 +601,9 @@ void CCarCtrl::GenerateRandomCars()
 // (simsched, 2026-11-14) The last two differences, both found with libGTASA's columns:
 // - Interp's numerator is `((float)(Now - TimeToLeaveLink))`: libGTASA's row 1440 has its conversion, `-` and `/` at
 //   24/57/100, which only this text fits at one offset (Android's misses the `/` by one, `(float)(...)` alone too).
-//   Its brackets are one more scheduler node (sa_modern#615) in the block that starts at Interp's fdiv, so the block's first
+//   Its brackets are one more scheduler node (#615) in the block that starts at Interp's fdiv, so the block's first
 //   81-instruction region ends one instruction earlier: SetCoors.z's `mov ecx, ebp` falls into the next region and
-//   issues after the first product's `fmul; fstp`, as in the original (the sa_modern#2528 simulator gives the whole region's
+//   issues after the first product's `fmul; fstp`, as in the original (the #2528 simulator gives the whole region's
 //   order with the cut one node earlier, no other change).
 // - TotalCarsOnMap sums the counts in Android's order (Random + LawEnforcer + Mission + Ambulances + FireTrucks): cl
 //   loads them in reverse, which the masked diff hid (try-func's `data at 10 of .bss is at both` line).
@@ -635,7 +637,7 @@ void CCarCtrl::GenerateOneRandomCar()
     CVehicle *pPlayerVehicle;
     Int32 FractionMadDrivers;
     bool bRequiredInside;
-    // RV (gtasa-windows-matching#16): libGTASA's PlayerForGeneration is a function-local static (DIE order, 767), but PC keeps it as a
+    // RV (#3296): libGTASA's PlayerForGeneration is a function-local static (DIE order, 767), but PC keeps it as a
     // plain local (no .bss load or store), and `static` gives other bytes (sta, rvn, 2026-11-21)
     Int32 PlayerForGeneration;
     bool bTopDown = false;
@@ -668,8 +670,9 @@ void CCarCtrl::GenerateOneRandomCar()
         !CGangWars::GangWarFightingGoingOn() &&
         (FindPlayerWanted()->GetWantedLevel() > WANTED_LEVEL3 ||
          (FindPlayerWanted()->GetWantedLevel() > WANTED_LEVEL2 &&
-          CTimer::GetTimeInMilliseconds() > LastTimeLawEnforcerCreated + COP_CAR_GEN_INTERVAL_HIGH_WANTED) ||
-         CTimer::GetTimeInMilliseconds() > LastTimeLawEnforcerCreated + COP_CAR_GEN_INTERVAL))
+          CTimer::GetTimeInMilliseconds() - LastTimeLawEnforcerCreated > COP_CAR_GEN_INTERVAL_HIGH_WANTED) ||
+         // PC: now > last + interval
+         CTimer::GetTimeInMilliseconds() - LastTimeLawEnforcerCreated > COP_CAR_GEN_INTERVAL))
     {
         CarModel = ChoosePoliceCarModel(false);
         CarRating = CARRATING_COPS;
@@ -1164,9 +1167,16 @@ void CCarCtrl::GenerateOneRandomCar()
                             DIRB_TO_FLT(ThePaths.FindLinkPointer(pNewVehicle->AutoPilot.NewLink)->DirYb) *
                                 pNewVehicle->AutoPilot.InvertDirNewLink) *
                         (1000.0f / pNewVehicle->AutoPilot.ActualSpeed);
-                    pNewVehicle->AutoPilot.TimeToLeaveLink =
+                    // the ports (#4427, ubG): a time past 2^31 (4.29e9 was seen) keeps PC's low 32 bits of
+                    // __ftol2's 64-bit integer (dma.h's ClFtol), where x86's 32-bit conversion gives 0x80000000
+                    pNewVehicle->AutoPilot.TimeToLeaveLink = (Int32)ClFtol(
                         CTimer::GetTimeInMilliseconds() -
-                        FractionBetweenLinks * pNewVehicle->AutoPilot.TimeToGetToNextLink;
+                        FractionBetweenLinks * pNewVehicle->AutoPilot.TimeToGetToNextLink);
+                    // a fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): as
+                    // CAutoPilot::ModifySpeed's (autopilot.cpp), a leave time the float put past the clock is the
+                    // clock, or the car is put far off its curve here and every frame until the clock passes it
+                    if (!CTimer::HasReached(pNewVehicle->AutoPilot.TimeToLeaveLink))
+                        pNewVehicle->AutoPilot.TimeToLeaveLink = CTimer::GetTimeInMilliseconds();
 
                     Interp = ((float)(CTimer::GetTimeInMilliseconds() - pNewVehicle->AutoPilot.TimeToLeaveLink)) /
                              (float)pNewVehicle->AutoPilot.TimeToGetToNextLink;
@@ -1384,7 +1394,7 @@ void CCarCtrl::GenerateOneRandomCar()
                         pNewVehicle->AutoPilot.DrivingMode = CAutoPilot::DRIVINGMODE_AVOIDCARS_STOPFORPEDS_OBEYLIGHTS;
                     }
 
-                    // RV (gtasa-windows-matching#16): libGTASA's bPoliceChaseCreated (Android's flag, tested before the mad-driver arms)
+                    // RV (#3296): libGTASA's bPoliceChaseCreated (Android's flag, tested before the mad-driver arms)
                     // gives other bytes here; PC chains those arms onto the chase test (rvn, 2026-11-21)
                     if (!bIsBoat && CarRating != CARRATING_COPS &&
                         FindPlayerPed()->GetWantedLevel() == WANTED_CLEAN &&
@@ -1926,7 +1936,7 @@ void CCarCtrl::RemoveCarsIfThePoolGetsFull()
 // The last removal has its own `return`, as the five before it do (Android's has none): with it cl keeps the later copy
 // of each pair of identical removals (the upside-down test's for the fade-out's, the stuck aircraft's for the
 // off-screen one's) and the earlier one jumps forward, as in the original; without it both pairs keep the earlier copy
-// (docs/decompiling.md (symptom 2026-11-13-0452, listed in docs/symptoms/README.md))
+// (docs/symptoms/2026-11-13-0452-a-return-at-the-functions-end-turns-round-which-copies-the-tail-merges-keep.md)
 void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
 {
     CVector Player, TempVec;
@@ -1943,6 +1953,14 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
         return;
     }
 
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). Player is set only in the block below, which a
+    // locked vehicle, one that can't be deleted or one a crane is after skips, but the wreck's removal at the end
+    // (and the stuck car's test) read it whatever happened (Android's too). So for those, whether a wreck was removed
+    // 60 s after it was wrecked went by whatever the stack held: police and news helis are PERMANENT_VEHICLEs and
+    // locked, nothing else removes one once it's wrecked, and a wreck that never passed the test stayed in the world
+    // for good (one police Maverick that fell through it kept falling, past z -78,000). On PC the slot mostly still
+    // held the last vehicle's player position from the same loop of RemoveDistantCars, so it's set here first
+    Player = FindPlayerCentreOfWorld(CWorld::PlayerInFocus);
     if (!pVehicle->m_nVehicleFlags.bIsLocked && pVehicle->CanBeDeleted() &&
         !CCranes::IsThisCarBeingTargettedByAnyCrane(pVehicle))
     {
@@ -1964,7 +1982,7 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
             TheCamera.GetLookDirection() == LOOKING_BEHIND || pVehicle->GetVehicleCreatedBy() == PARKED_VEHICLE ||
             pVehicle->GetModelIndex() == MODEL_AMBULAN /* ambulance */ || pVehicle->GetModelIndex() == MODEL_FIRETRUK /* fire truck */ ||
             pVehicle->GetIsLawEnforcer() || pVehicle->m_nVehicleFlags.bIsCarParkVehicle ||
-            CTimer::GetTimeInMilliseconds() < pVehicle->DontUseSmallerRemovalRange ||
+            !CTimer::HasReachedOrUnset(pVehicle->DontUseSmallerRemovalRange) ||  // PC: now < time (#4427)
             pVehicle->m_nVehicleFlags.bNeverUseSmallerRemovalRange)
         {
             VehicleBoxDeleteSize = CAR_REMOVAL_DIST * TheCamera.GenerationDistMultiplier;
@@ -1986,11 +2004,22 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
             pVehicle->AutoPilot.Mission != CAutoPilot::MISSION_PLANE_ATTACK_PLAYER_POLICE)
         {
             TempVec = pVehicle->GetPosition();
-            if (!CGarages::IsPointWithinHideOutGarage(TempVec))
+            // Fix from SilentPatch (MIT, by Silent): an impound garage brings its stored cars back when the player
+            // comes within IMPOUND_OPEN_DISTANCE (60), but only the hideouts kept a car from being removed here, so a
+            // car brought back off screen and past CAR_REMOVAL_DIST_SMALL (45) was removed at once, and with it the
+            // last of the impounded car. No car inside any garage is removed (the same at the two tests below)
+            if (!CGarages::IsPointWithinAnyGarage(TempVec))
             {
                 if (IsThisVehicleInteresting(pVehicle))
                 {
-                    pVehicle->m_nNoOfStaticFrames = PHYSICAL_MAX_STATIC_FRAMES;
+                    // A fix of the still test's fix (#4956, fpsAud4; GTA_FIXES: the wiki's Fixes page). A kept car out
+                    // of range gets its count put at the cap every frame, so that it sleeps on its next still frame.
+                    // But that count moves only on a frame that starts a new 40 ms (CAutomobile::ProcessControl), so
+                    // on the frames between (one in six at 30 fps, most from 60 fps) the car was awake for that frame
+                    // unless its bForceStatic held it: a car left on its roof or side, or a fallen bike, ran its
+                    // physics once in every six frames at 30 fps, where PC keeps it asleep. One over the cap, it
+                    // sleeps on its next still frame whether or not that frame counts, as PC's does
+                    pVehicle->m_nNoOfStaticFrames = STATIC_TEST_ASLEEP_FRAMES;
                 }
                 else if (pVehicle->GetIsOnScreen())
                 {
@@ -2040,13 +2069,14 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
                pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_STOPFORCARS_IGNORELIGHTS))) &&
             CTimer::GetTimeInMilliseconds() - pVehicle->AutoPilot.LastTimeMoving > CAR_REMOVAL_STUCK_TIME &&
             !pVehicle->DontUseSmallerRemovalRange &&
-            CTimer::GetTimeInMilliseconds() > pVehicle->DontUseSmallerRemovalRange && !pVehicle->GetIsOnScreen() &&
+            CTimer::HasPassedOrUnset(pVehicle->DontUseSmallerRemovalRange) &&  // PC: now > time
+            !pVehicle->GetIsOnScreen() &&
             (pVehicle->GetPosition() - Player).Magnitude2D() > CAR_REMOVAL_STUCK_MIN_DIST &&
             !IsThisVehicleInteresting(pVehicle) && !pVehicle->m_nVehicleFlags.bIsLocked && pVehicle->CanBeDeleted() &&
             !CTrafficLights::ShouldCarStopForLight(pVehicle, true) && !CTrafficLights::ShouldCarStopForBridge(pVehicle))
         {
             TempVec = pVehicle->GetPosition();
-            if (!CGarages::IsPointWithinHideOutGarage(TempVec))
+            if (!CGarages::IsPointWithinAnyGarage(TempVec))
             {
                 CWorld::Remove(pVehicle);
                 delete pVehicle;
@@ -2055,13 +2085,18 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
         }
     }
 
+    // PC: now > death + time. An end on the clock, not the time since the death (#4427, sentA): a gang roadblock's
+    // wreck has its death put ROADBLOCK_WRECK_DEATH_TIME_DELAY (16.7 min) ahead of the clock (CRoadBlocks::
+    // CreateRoadBlockBetween2Points) so that it stays about 17.7 min, and the unsigned time since read a death ahead of
+    // the clock as long past, so such wrecks went as soon as they were out of view
     if (pVehicle->GetStatus() == STATUS_WRECKED && pVehicle->m_nTimeOfDeath &&
-        CTimer::GetTimeInMilliseconds() > pVehicle->m_nTimeOfDeath + WRECK_REMOVAL_TIME &&
-        CTimer::GetTimeInMilliseconds() > pVehicle->DontUseSmallerRemovalRange && !pVehicle->GetIsOnScreen() &&
+        CTimer::HasPassed(pVehicle->m_nTimeOfDeath + WRECK_REMOVAL_TIME) &&
+        CTimer::HasPassedOrUnset(pVehicle->DontUseSmallerRemovalRange) &&  // PC: now > time
+        !pVehicle->GetIsOnScreen() &&
         (pVehicle->GetPosition() - Player).MagnitudeSqr() > WRECK_REMOVAL_MIN_DIST * WRECK_REMOVAL_MIN_DIST)
     {
         TempVec = pVehicle->GetPosition();
-        if (!CGarages::IsPointWithinHideOutGarage(TempVec))
+        if (!CGarages::IsPointWithinAnyGarage(TempVec))
         {
             CWorld::Remove(pVehicle);
             delete pVehicle;
@@ -2070,13 +2105,13 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
     }
 }
 
-// (r4b, 2026-11-25) MATCHES with no invented part. The dead debug-flag block after the status test (FAKEMATCH sa_modern#2730)
+// (r4b, 2026-11-25) MATCHES with no invented part. The dead debug-flag block after the status test (FAKEMATCH #2730)
 // is gone: the wobble lines' Int32 cast sits on the link's index, as libGTASA's columns give (see DirVec1's note),
 // rather than on the sum, and with it cl 13 numbers the seed and link2's temporaries the original's way. The notes
 // below are the history; their temporary counts describe the old cast-on-the-sum text.
-// (close2, 2026-11-15) MATCHED with two parts tagged under sa_modern#2730, the dead block after the status test and Interp's
+// (close2, 2026-11-15) MATCHED with two parts tagged under #2730, the dead block after the status test and Interp's
 // bracket round the numerator's cast (the notes below are the history). The scheduler simulator on the region's log
-// (sa_modern#2528's kit) shows that Interp's old outer bracket put a sa_modern#615 node between the fidiv and the fstp: it shares unit 0
+// (#2528's kit) shows that Interp's old outer bracket put a #615 node between the fidiv and the fstp: it shares unit 0
 // with DirXb's movsx at a lower priority, so the movsx went first. Without that node the order is the original's.
 // Android's unbracketed Interp, with the block, folds the second lane offset's link pointer differently (750 bytes
 // for 92-99 statements), so the bracket stays on the numerator.
@@ -2102,7 +2137,7 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
 // asm needs the 64-bit integer compare, which the double form doesn't give under cl 13 (1099 bytes). Same code
 // (110 bytes). The other hunks of ours alone are DIRB_TO_FLT's name, five characters longer than the original's
 // (Android's DIRB_TO_FLT is its own unconfirmed name), so the gap is still the two pools of temporaries below.
-// (idac1, 2026-11-15) By the inliner's rule (the symptom of 2026-11-15-0217 (docs/symptoms/README.md) *) the 20 FindLinkPointer symbols are
+// (idac1, 2026-11-15) By the inliner's rule (docs/symptoms/2026-11-15-0217-*) the 20 FindLinkPointer symbols are
 // kept because the CLinkAddress argument is a member read that FindLinkPointer reads twice (region and index); only a
 // local argument would free them, which changes the code, and libGTASA's DWARF has the parameter by value. The CVector
 // constructors' x/y are kept as they're sums with member reads. SetMoveSpeed(0.0f, 0.0f, 0.0f) is no cheaper (its body
@@ -2114,10 +2149,10 @@ void CCarCtrl::PossiblyRemoveVehicle(CVehicle *pVehicle)
 // member (a member-load argument, so both are kept), 4 the x/y parameters of CalcCurvePoint's two CVector
 // constructors, 16 the two SetMoveSpeed(CVector(0, 0, 0)) statements (the temporary, two more symbols and five split
 // members each) and most of the rest split members of DirVec1/2, ThingyCoors/Speed and CalcCurvePoint's
-// temporaries. sa_modern#2532's rule the other way round doesn't reach it: OldLink/NewLink copied into two locals and passed
+// temporaries. #2532's rule the other way round doesn't reach it: OldLink/NewLink copied into two locals and passed
 // to every FindLinkPointer drops one pool of C2 temporaries (late tvs from 896) but the locals' peak deficit grows
 // to 24, and the code changes (986 bytes), as cl then keeps each link in a register.
-// (idapool, 2026-11-14) In C2's pool terms (the symptom of 2026-11-14-2001 (docs/symptoms/README.md) *): the wobble's tv's are the late pass's
+// (idapool, 2026-11-14) In C2's pool terms (docs/symptoms/2026-11-14-2001-*): the wobble's tv's are the late pass's
 // (kind 15), numbered from 928 = 32 x the pools opened before that pass (23 extra pools of C2 temporaries, two extra of
 // locals and inlined parameters). Two fewer needs 34 fewer early C2 temporaries in the whole function (the temporaries'
 // last pool holds 2), or 2 fewer of those and 22 fewer locals-class symbols at their peak (the inliner's parameters);
@@ -2194,7 +2229,7 @@ void CCarCtrl::UpdateCarOnRails(CVehicle *pVehicle)
         pVehicle->SetMoveSpeed(CVector(0.0f, 0.0f, 0.0f));
         pVehicle->AutoPilot.ModifySpeed(0.0f);
 
-        if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+        if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
         {
             pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             pVehicle->AutoPilot.LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
@@ -2208,8 +2243,16 @@ void CCarCtrl::UpdateCarOnRails(CVehicle *pVehicle)
     default:
         SlowCarOnRailsDownForTrafficAndLights(pVehicle);
 
-        if (((Int64)CTimer::GetTimeInMilliseconds()) >=
-            (pVehicle->AutoPilot.TimeToLeaveLink + pVehicle->AutoPilot.TimeToGetToNextLink))
+        // A fix of PC's own (#4427, wrapA): PC tests `(Int64)now >= TimeToLeaveLink + TimeToGetToNextLink`, the clock
+        // widened to 64 bits against the link's end as a sum of two Int32s. TimeToLeaveLink holds the clock, so once
+        // the saved clock passes 2^31 ms (24.9 days of play, and a save from then on loads into it) the end is
+        // negative and the test is true every frame for the next 24.9 days: each car on rails takes a new link every
+        // frame, its TimeToLeaveLink runs ahead of the clock and Interp's unsigned `now - TimeToLeaveLink` comes out
+        // near 2^32, so ambient traffic jumps along and off its paths and piles up and burns. The link's end is now
+        // compared as the clock's signed difference, PC's answer below 2^31 and right across 2^31 and 2^32; every
+        // way onto the rails sets TimeToLeaveLink from the clock (the generation, ModifySpeed)
+        if (CTimer::HasReached((UInt32)pVehicle->AutoPilot.TimeToLeaveLink +
+                               (UInt32)pVehicle->AutoPilot.TimeToGetToNextLink))
         {
             PickNextNodeAccordingStrategy(pVehicle);
         }
@@ -3863,7 +3906,7 @@ void CCarCtrl::PickNextNodeRandomly(CVehicle *pVehicle)
     UInt8 AllowedDirs, PathDirection;
     bool bComingOutOfOneWayStreet, bSharpTurn, bGoingIntoOneWayStreet, GoingAgainstTraffic;
     float OldLaneOffset, NewLaneOffset;
-    // Named limits (fmb, 2026-11-24; was FAKEMATCH sa_modern#3014's five locals the DWARF doesn't have): five more symbols
+    // Named limits (fmb, 2026-11-24; was FAKEMATCH #3014's five locals the DWARF doesn't have): five more symbols
     // here move the long-link test's GetCoors().y fields up a pool, so its sum takes the x term first, as the original
     // does (5 to 13 match, 0 to 4 don't)
     const Int32 MinLanesForTurnsOnly = 3;    // from three lanes up the middle ones don't turn
@@ -3935,7 +3978,7 @@ void CCarCtrl::PickNextNodeRandomly(CVehicle *pVehicle)
         PathDirection =
             FindPathDirection(FromNode, pVehicle->AutoPilot.OldNode, pVehicle->AutoPilot.NewNode, &bSharpTurn);
 
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3014).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3014).
         // the clears the other way round from Android's text (the stores' order at 42e103)
         GoingAgainstTraffic = false;
         bGoingIntoOneWayStreet = false;
@@ -4292,7 +4335,7 @@ UInt8 CCarCtrl::FindPathDirection(CNodeAddress OldNode, CNodeAddress CurrentNode
 //   `for`'s `NeighLoop++` at 5903:56 checks the tab count), and there's no `ClosestNeighbour = NeighLoop;` row;
 // - the orientation arm's `ClosestNeighbour = 0;` (Android's text; the old -1 was the SetEmpty store below).
 // Those two locals are the "symbol count" the three PickNextNode drafts were thought to need (their valued locals and
-// the counter's ranges give ClosestNeighbour ebx, as in the original; FAKEMATCH gtasa-windows-matching#1's pad in
+// the counter's ranges give ClosestNeighbour ebx, as in the original; FAKEMATCH #2104's pad in
 // PickNextNodeToFollowPath may be the same TargetX/TargetY-style dropped locals).
 bool CCarCtrl::PickNextNodeToChaseCar(CVehicle *pVehicle, float CarX, float CarY, float CarZ, CVehicle *pCarWeChase)
 {
@@ -4360,7 +4403,7 @@ bool CCarCtrl::PickNextNodeToChaseCar(CVehicle *pVehicle, float CarX, float CarY
         TargetOrientation = CGeneral::GetATanOfXY(TargetX - pVehicle->GetPosition().x, TargetY - pVehicle->GetPosition().y);
         Neighbours = ThePaths.FindNodePointer(CurrNode)->NumberAdjNodes;
         ClosestNeighbour = 0;
-        // The original stores a word -1 to ClosestCandidate's region here (4271c7), which is SetEmpty() (sa_modern#2758): cl 13
+        // The original stores a word -1 to ClosestCandidate's region here (4271c7), which is SetEmpty() (#2758): cl 13
         // adds no store the source lacks, and `= EmptyNodeAddress` (a dword) and `= CNodeAddress()` compile otherwise.
         // ClosestCandidate already holds -1 from its constructor (426ef7) on this path, so clang drops the store,
         // rows and all, as it drops other statements it can prove redundant (docs/decompiling.md, "Tests clang
@@ -4500,13 +4543,13 @@ bool CCarCtrl::PickNextNodeToChaseCar(CVehicle *pVehicle, float CarX, float CarY
 
 // Unlike Android's: the path search starts from AutoPilot.NewNode.
 // Dropping the unused FromNode local swaps the long-link test's x and y terms (docs/symptoms/*x-term-swap-follows*).
-// FAKEMATCH (gtasa-windows-matching#1): a count pad spread over the body. NumPathNodes, NumPathNodesLeft, NextNode, TimeToLeaveLink,
+// FAKEMATCH (#2104): a count pad spread over the body. NumPathNodes, NumPathNodesLeft, NextNode, TimeToLeaveLink,
 // bForwards, Rand, bFastLane, NewLinkLaneOffset, TimeToGetToNextLink, bRegionLoaded and SpecialFunction (11) are there
 // to be counted: without them the long-link test's squared distance takes its terms in another order and other
 // registers (TimeToLeaveLink has to be a UInt32, like the timer it's compared with; an Int32 gives the other order).
 // Each is read once where the text would read the member or call in place; libGTASA's DWARF has none of them (its
 // locals are the text's), and NumPathNodes/NumPathNodesLeft read the same member twice. They replaced 11 unused locals
-// and an increment in sa_modern#4067 (pad2); the tag is back after aud44's audit, 2026-11-24.
+// and an increment in #4067 (pad2); the tag is back after aud44's audit, 2026-11-24.
 bool CCarCtrl::PickNextNodeToFollowPath(CVehicle *pVehicle)
 {
     Int16 Link;
@@ -4735,13 +4778,15 @@ float CCarCtrl::FindGhostRoadHeight(CVehicle *pVehicle)
     return ReqHeight;
 }
 
+// DragCarToPoint's drawn steering (#4956): the heading's change over PC's 25 fps frame, 40 ms of the game clock
+#define RAILS_STEER_FRAME_MS 40.0f
 
 // The product terms of RearPoint's x and y are in parentheses: without them the original's CColLine setup puts the
 // integer copies of FrontPoint and RearPoint in another order against the x87 loads (30 to 137 bytes). Unlike Android:
 // FrontPoint takes only pCoors' x and y, HighPoint is a copy of the point with its z replaced, the
 // second vertical line test stores its low end in the point again, and the front's successful tests set FrontPoint.z last
 // (cl then merges them with the stored poly case as the original does). Android's ThisRoadObjectCouldMove stand-in
-// (sa_modern#1184 there) has no trace here.
+// (#1184 there) has no trace here.
 void CCarCtrl::DragCarToPoint(CVehicle *pVehicle, CVector *pCoors)
 {
     CVector FrontPoint, RearPoint;
@@ -4909,7 +4954,16 @@ void CCarCtrl::DragCarToPoint(CVehicle *pVehicle, CVector *pCoors)
     pVehicle->SetPosition(ResultCoors);
 
     CVector CrossP = CrossProduct(pVehicle->GetMatrix().GetForward(), OldForward);
-    float SteerAngle = CrossP.z * -10.0f;
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The drawn steering of a car
+    // on rails is its heading's change over the frame (times -10), so the shorter the frame the less its front wheels
+    // turn in a corner: at most 0.5 at PC's 25 fps, 0.05 at 300 fps. Here it's the heading's change over one of PC's
+    // 25 fps frames: the car moves along its curve by the game clock's whole milliseconds (UpdateCarOnRails' Interp),
+    // so the frame's change is scaled by RAILS_STEER_FRAME_MS / those milliseconds, and a frame in which the clock
+    // didn't move it keeps the last steering (25 fps unchanged)
+    UInt32 FrameMs = CTimer::GetTimeInMilliseconds() - CTimer::GetPreviousTimeInMilliseconds();
+    if (FrameMs == 0)
+        return;
+    float SteerAngle = CrossP.z * -10.0f * (RAILS_STEER_FRAME_MS / FrameMs);
     SteerAngle = MIN(SteerAngle, 0.5f);
     SteerAngle = MAX(SteerAngle, -0.5f);
     pVehicle->SetSteerAngle(SteerAngle);
@@ -5081,7 +5135,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             HandBrake = false;
             SteerAngle = GasPedal = 0.0f;
             BrakePedal = 0.2f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
                 pVehicle->AutoPilot.LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
@@ -5092,7 +5146,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             HandBrake = false;
             SteerAngle = GasPedal = 0.0f;
             BrakePedal = 1.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
                 pVehicle->AutoPilot.LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
@@ -5115,7 +5169,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
                 GasPedal = -0.5f;
                 BrakePedal = 0.0f;
             }
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
                 pVehicle->AutoPilot.LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
@@ -5126,7 +5180,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             BrakePedal = 0.0f;
             HandBrake = false;
             SteerAngle = FindMaxSteerAngle(pVehicle);
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
                 pVehicle->AutoPilot.LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
@@ -5137,7 +5191,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             BrakePedal = 0.0f;
             HandBrake = false;
             SteerAngle = -FindMaxSteerAngle(pVehicle);
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
                 pVehicle->AutoPilot.LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
@@ -5148,7 +5202,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             SteerAngle = 1.0f;
             GasPedal = 0.0f;
             BrakePedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5158,7 +5212,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             SteerAngle = -1.0f;
             GasPedal = 0.0f;
             BrakePedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5168,7 +5222,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             SteerAngle = 0.0f;
             GasPedal = 0.0f;
             BrakePedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5178,7 +5232,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             SteerAngle = 1.0f;
             GasPedal = 1.0f;
             BrakePedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5188,7 +5242,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             SteerAngle = -1.0f;
             GasPedal = 1.0f;
             BrakePedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5198,7 +5252,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             SteerAngle = 0.0f;
             GasPedal = 0.5f;
             BrakePedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5214,11 +5268,11 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
                 SteerAngle = SWERVE_STEER_ANGLE;
             GasPedal = 0.0f;
             BrakePedal = 0.001f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish - SWERVE_BACK_TIME)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish - SWERVE_BACK_TIME))
             {
                 SteerAngle = -SteerAngle;
             }
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 if (pVehicle->AutoPilot.TempAction == CAutoPilot::TEMPACT_SWIRVELEFT_STOP ||
                     pVehicle->AutoPilot.TempAction == CAutoPilot::TEMPACT_SWIRVERIGHT_STOP)
@@ -5235,7 +5289,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
         case CAutoPilot::TEMPACT_HEADON_COLLISION:
             HandBrake = false;
             GasPedal = 0.0f;
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
                 BrakePedal = 1.0f;
             else
                 BrakePedal = 0.0f;
@@ -5245,7 +5299,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             else
                 SteerAngle = MAX(-0.5, pVehicle->GetSteerAngle() - CTimer::GetTimeStep() * 0.05);
 
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5264,7 +5318,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
                 GasPedal = -0.5f;
                 BrakePedal = 0.0f;
             }
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5278,7 +5332,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
             pVehicle->SetMoveSpeed(pVehicle->GetMoveSpeed() +
                                    pVehicle->GetForward() * (CTimer::GetTimeStep() * BOOST_ACCELERATION));
 
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5287,7 +5341,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
         case CAutoPilot::TEMPACT_PLANE_FLY_STRAIGHT:
         case CAutoPilot::TEMPACT_PLANE_SHARP_LEFT:
         case CAutoPilot::TEMPACT_PLANE_SHARP_RIGHT:
-            if (CTimer::GetTimeInMilliseconds() > pVehicle->AutoPilot.TempActionFinish)
+            if (CTimer::HasPassedOrUnset(pVehicle->AutoPilot.TempActionFinish))
             {
                 pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_NONE;
             }
@@ -5315,7 +5369,7 @@ void CCarCtrl::SteerAICarWithPhysics(CVehicle *pVehicle)
 // SLOWLY_DRIVE_TOWARDS_PLAYER_1 just before _2: in Android's order cl merges the identical bodies of MISSION_NONE and
 // the stop cases, and of the straight-line cases and SLOWLY_DRIVE_TOWARDS_PLAYER_1, which the original keeps apart.
 // APPROACHPLAYER_CLOSE's distance goes straight into its `if` (Android keeps it in Dist): with that local the ram
-// distance's x term loads its two GetPosition() factors the other way round (the symptom of 2026-11-09-1505 (docs/symptoms/README.md) *).
+// distance's x term loads its two GetPosition() factors the other way round (docs/symptoms/2026-11-09-1505-*).
 void CCarCtrl::SteerAICarWithPhysics_OnlyMission(CVehicle *pVehicle, float *pSteerAngle, float *pGasPedal,
                                                  float *pBrakePedal, bool *pHandBrake)
 {
@@ -6046,7 +6100,7 @@ void CCarCtrl::SteerAICarWithPhysicsFollowPath(CVehicle *pVehicle, float *pSteer
 // Unlike Android's: both links' regions are checked first (as in SteerAICarWithPhysicsFollowPath), and the link search
 // is a `while (true)` loop with a break: Android's `for` with the test in its header makes cl inline
 // CNodeAddress::operator< and the Links/Nodes arrays' constructors, which the original calls (sub_420980 and the vector
-// constructor iterator; docs/decompiling.md (symptom 2026-11-09-1834, listed in docs/symptoms/README.md)). The second,
+// constructor iterator; docs/symptoms/2026-11-09-1834-a-loop-form-sets-the-inline-weights-after-it.md). The second,
 // dead OldDirX..NewDirY set and the unused CVectors have to stay: removing either moves registers. The
 // ClipTargetOrientationToLink interpolations bracket only some of their products, which sets cl's x87 order.
 void CCarCtrl::SteerAICarWithPhysicsFollowPath_Racing(CVehicle *pVehicle, float *pSteerAngle, float *pGasPedal,
@@ -7015,7 +7069,8 @@ void CCarCtrl::SteerAICarWithPhysicsTryingToBlockTarget_Stop(CVehicle *pVehicle,
     {
         if (FindPlayerVehicle() && FindPlayerVehicle()->GetMoveSpeed().Magnitude() < 0.05f)
         {
-            pVehicle->GetOutOfCarTimer += CTimer::GetTimeStep() * (1000.0f / 60.0f);
+            // A fix of PC's own frame-rate dependence (#4956): carai.cpp's CarAIGetOutOfCarTimerAfterFrame
+            pVehicle->GetOutOfCarTimer = CarAIGetOutOfCarTimerAfterFrame(pVehicle->GetOutOfCarTimer);
         }
         else
         {
@@ -7368,10 +7423,10 @@ void CCarCtrl::SteerAIBoatWithPhysicsHeadingForTarget(CVehicle *pBoat, float Tar
     while (AngleDiff > PI)
         AngleDiff -= TWOPI;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3901).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3901).
     // Android's two statements, the lower bound first, written as tests. Not CMaths::Clamp,
     // which cl would write out (it writes out every inline a unit calls) and which no object of the original has
-    // (LINK 7.0 keeps every one, sa_modern#3736). Android's MAX(AngleDiff, -0.5f) and MIN(AngleDiff, 0.5f) test `>` and `<`
+    // (LINK 7.0 keeps every one, #3736). Android's MAX(AngleDiff, -0.5f) and MIN(AngleDiff, 0.5f) test `>` and `<`
     // where the original tests `<` and `>` (test ah, 0x41 for its test ah, 5: other bytes)
     if (AngleDiff < -0.5f)
         AngleDiff = -0.5f;
@@ -7380,7 +7435,7 @@ void CCarCtrl::SteerAIBoatWithPhysicsHeadingForTarget(CVehicle *pBoat, float Tar
 
     // the whole move speed with z cleared, and Magnitude, which libGTASA inlines here (9920; Android builds the vector
     // from x, y and 0, which gives other bytes). Magnitude2D gives the same bytes, but then this comes out a pass early:
-    // the original waits on CVector::Magnitude's late copy, as this form does (sa_modern#3750)
+    // the original waits on CVector::Magnitude's late copy, as this form does (#3750)
     SpeedVector = pBoat->GetMoveSpeed();
     SpeedVector.z = 0.0f;
     Speed = SpeedVector.Magnitude() * CARCTRL_SPEED_SCALE;
@@ -7540,7 +7595,7 @@ void CCarCtrl::SteerAIBoatWithPhysicsCirclingPlayer(CVehicle *pVehicle, float *p
 
     // the whole move speed with z cleared, and Magnitude, which libGTASA inlines here (10120; Android builds the vector
     // from x, y and 0, which gives other bytes). Magnitude2D gives the same bytes, but then this comes out a pass early:
-    // the original waits on CVector::Magnitude's late copy, as this form does (sa_modern#3750)
+    // the original waits on CVector::Magnitude's late copy, as this form does (#3750)
     SpeedVector = pVehicle->GetMoveSpeed();
     SpeedVector.z = 0.0f;
     Speed = SpeedVector.Magnitude() * CARCTRL_SPEED_SCALE;
@@ -7793,7 +7848,7 @@ void CCarCtrl::FlyAIPlaneInCertainDirection(CPlane *pPlane)
     }
     else
     {
-        // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#2429).
+        // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2429).
         // The original's rows have Turn's multiply two lines after its declaration, with nothing on
         // the line between; what's there is picked by the count of IL nodes, which orders PredictedRoll's product
         float Turn = OrientationDiff;
@@ -7829,8 +7884,16 @@ void CCarCtrl::FlyAIPlaneInCertainDirection(CPlane *pPlane)
 
         float CurrentRoll = pPlane->GetRoll();
         static float Tweak = 30.0f;
-        float PredictedRoll =
-            CurrentRoll + (CurrentRoll - pPlane->m_fPreviousRoll) * (Tweak / CMaths::Max(1.0f, CTimer::GetTimeStep()));
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The roll is predicted
+        // Tweak time steps ahead from its change since the last frame, made a rate a time step by dividing by the
+        // time step, but PC divides by at least 1, a 50 fps frame. Above 50 fps the predicted roll was only the time
+        // step's share of what it should be, so the autopilot's roll steering was damped less and less: in a 90
+        // degree turn a Rustler's bank went to 44.5 degrees at 25 to 60 fps, 52 at 144 and 58 at 2000, and an RC
+        // Baron's to 36 and then 43, swinging back past level. Dividing by the time step itself (at least the
+        // timer's least one) gives 25 fps's roll at every rate; frames of 20 ms or more (PC's 25 and 30 fps) are
+        // unchanged
+        float PredictedRoll = CurrentRoll + (CurrentRoll - pPlane->m_fPreviousRoll) *
+                                                (Tweak / CMaths::Max(TIMER_MIN_TIME_STEP, CTimer::GetTimeStep()));
         float RollChange = DesiredRoll - PredictedRoll;
         while (RollChange > PI)
             RollChange -= TWOPI;
@@ -7881,6 +7944,13 @@ void CCarCtrl::TriggerDogFightMoves(CVehicle *pPlane, CVehicle *pTargetPlane)
 
             if (ABS(pPlane->GetPosition().z - pTargetPlane->GetPosition().z) < DOGFIGHT_MAX_HEIGHT_DIFF)
             {
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). An AI plane
+                // attacking the player's plane (a police Hydra) draws its 4 in 256 chance of an evasive move every
+                // frame it's close and level, so the higher the frame rate the more it jinks: with the player's plane
+                // held behind it, a police Hydra spent 43% of the time in a move at 25 fps, 82% at 140, 92% at 300 and
+                // 99% uncapped. Here the chance is drawn once every 40 ms of the game clock, PC's frame at its 25 fps
+                if (!CTimer::IsNewStep(DOGFIGHT_ROLL_FRAME_MS))
+                    return;
                 switch (CGeneral::GetRandomNumber() & 255)
                 {
                 case 12:
@@ -7956,8 +8026,7 @@ void CCarCtrl::PossiblyFireHSMissile(CVehicle *pPlane, CEntity *pTargetEntity)
 
         float Distance = VecToTarget.Magnitude();
 
-        if (CTimer::GetTimeInMilliseconds() / HS_MISSILE_INTERVAL !=
-            CTimer::GetPreviousTimeInMilliseconds() / HS_MISSILE_INTERVAL)
+        if (CTimer::IsNewStep(HS_MISSILE_INTERVAL))
         {
             if (Distance < HS_MISSILE_MAX_DIST && Distance > HS_MISSILE_MIN_DIST)
             {
@@ -8046,7 +8115,11 @@ void CCarCtrl::GetAIPlaneToDoDogFight(CAutomobile *pVeh)
             CGeneral::GetATanOfXY(AimForCoors.x - pPlane->GetPosition().x, AimForCoors.y - pPlane->GetPosition().y);
         pPlane->m_LowestFlightHeight = AimForCoors.z;
 
-        if ((CGeneral::GetRandomNumber() & 1023) == 500)
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page): the 1 in 1024 chance of
+        // breaking off was drawn every frame, so a dogfighting plane broke off every 41 s on average at 25 fps, 7.3 s
+        // at 140 and 3.4 s at 300. Here it's drawn once every 40 ms of the game clock, PC's frame at its 25 fps
+        if (CTimer::IsNewStep(DOGFIGHT_ROLL_FRAME_MS) &&
+            (CGeneral::GetRandomNumber() & 1023) == 500)
         {
             pPlane->AutoPilot.Diversion = 1;
             pVeh->AutoPilot.TargetCoors.x =
@@ -8431,7 +8504,7 @@ void CCarCtrl::FlyAIHeliToTarget_FixedOrientation(CHeli *pHeli, float Orientatio
 
 // PC passes true to FlyAIHeliToTarget_FixedOrientation, where Android passes false
 // Every member is read through pHeli, where Android's text has pVeh: libGTASA's member-load columns are one further on
-// than pVeh-> gives (11349:13, 11351:78, 11356:78/103, 11357:64/89, 11358:43/68; crK on sa_modern#2518). Read through the
+// than pVeh-> gives (11349:13, 11351:78, 11356:78/103, 11357:64/89, 11358:43/68; crK on #2518). Read through the
 // local, the distance's x term comes out as the original's with no unused local
 void CCarCtrl::SteerAIHeliTowardsTargetCoors(CAutomobile *pVeh)
 {
@@ -8455,8 +8528,8 @@ void CCarCtrl::SteerAIHeliTowardsTargetCoors(CAutomobile *pVeh)
 }
 
 // Android's text, whose locals are the DWARF's (pHeli, FlightDirection and Distance), with no pad (fmpch, 2026-11-20,
-// sa_modern#1328). The distance's two position pointers take the original's stack slots by FindPlayerCoors's symbol number
-// (the symptom of 2026-11-20-0833 (docs/symptoms/README.md) *): with player.h right after carctrl.h it's 15011, where three unused valued locals
+// #1328). The distance's two position pointers take the original's stack slots by FindPlayerCoors's symbol number
+// (docs/symptoms/2026-11-20-0833-*): with player.h right after carctrl.h it's 15011, where three unused valued locals
 // were needed with it after World.h (22030). FindPercDependingOnDistToLink needs none since GetPosition() is the
 // original's if/return after the class.
 void CCarCtrl::GetAIHeliToAttackPlayer(CAutomobile *pVeh)
@@ -8574,7 +8647,8 @@ void CCarCtrl::SteerAIHeliToFollowEntity(CAutomobile *pVeh)
     }
 
     if (pVeh->AutoPilot.bLeaveAfterAWhile &&
-        CTimer::GetTimeInMilliseconds() > pVeh->m_TimeOfCreation + HELI_LEAVE_AFTER_TIME)
+        // PC: now > made + time (#4427)
+        CTimer::GetTimeInMilliseconds() - pVeh->m_TimeOfCreation > HELI_LEAVE_AFTER_TIME)
     {
         pVeh->AutoPilot.bLeaveAfterAWhile = false;
         pVeh->AutoPilot.Mission = CAutoPilot::MISSION_HELI_FLY_AWAY_FROM_PLAYER;
@@ -8655,7 +8729,7 @@ void CCarCtrl::SteerAIHeliToLand(CAutomobile *pVeh)
 }
 
 // The three matrix reads go through GetMatrix(), as Android writes them: with m_pMat instead, the side speed's dot
-// product loads its x term the other way round (sa_modern#1696). Unlike Android's: the yaw multiplied by -1, and the throttle
+// product loads its x term the other way round (#1696). Unlike Android's: the yaw multiplied by -1, and the throttle
 // set to 0.3 and then added to in each arm of the height test
 void CCarCtrl::SteerAIHeliToKeepEntityInView(CAutomobile *pVeh)
 {
@@ -8736,12 +8810,11 @@ void CCarCtrl::FireHeliRocketsAtTarget(CAutomobile *pVeh, CEntity *pTarget)
 {
     if (pVeh->m_SelectedWeapon == SELECTEDWEAPON_MISSILES || pVeh->m_SelectedWeapon == SELECTEDWEAPON_NONE)
     {
-        if (CTimer::GetTimeInMilliseconds() / HELI_ROCKET_INTERVAL !=
-            CTimer::GetPreviousTimeInMilliseconds() / HELI_ROCKET_INTERVAL)
+        if (CTimer::IsNewStep(HELI_ROCKET_INTERVAL))
         {
             if ((pVeh->GetPosition() - pTarget->GetPosition()).Magnitude() < HELI_ROCKET_RANGE)
             {
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3487).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3487).
                 // libGTASA's DWARF has the inlined operator+'s v1 = the position (the other order;
                 // the splice of pVeh->GetPosition() + pVeh->m_pMat->GetForward() is byte-exact under r15c); that order
                 // is 8 bytes off at +a6 under cl
@@ -8791,14 +8864,19 @@ void CCarCtrl::RegisterVehicleOfInterest(CVehicle *pVeh)
         }
     }
 
-    OldestTime = 0xffffffff;
+    // PC keeps the least time (`aCarsToKeepTime[C] < OldestTime`, from 0xffffffff), which picked a car registered
+    // just before the game clock's wrap past 2^32 ms over older ones after it (#4427, wrapA; UpdateTime's note). Here
+    // OldestTime is the most time since one was registered, the clock's unsigned difference: the same car below it
+    bool bFoundOldest = false;
+    OldestTime = 0;
     OldestC = 0;
     for (C = 0; C < NUM_CARS_TO_KEEP; C++)
     {
-        if (apCarsToKeep[C] && aCarsToKeepTime[C] < OldestTime)
+        if (apCarsToKeep[C] && (!bFoundOldest || CTimer::GetTimeInMilliseconds() - aCarsToKeepTime[C] > OldestTime))
         {
+            bFoundOldest = true;
             OldestC = C;
-            OldestTime = aCarsToKeepTime[C];
+            OldestTime = CTimer::GetTimeInMilliseconds() - aCarsToKeepTime[C];
         }
     }
 
@@ -8847,7 +8925,8 @@ void CCarCtrl::PruneVehiclesOfInterest()
         {
             for (Int32 C = 0; C < NUM_CARS_TO_KEEP; C++)
             {
-                if (apCarsToKeep[C] && CTimer::GetTimeInMilliseconds() > aCarsToKeepTime[C] + CARS_TO_KEEP_TIME)
+                // PC: now > kept + time (#4427, wrapA; UpdateTime's note)
+                if (apCarsToKeep[C] && CTimer::GetTimeInMilliseconds() - aCarsToKeepTime[C] > CARS_TO_KEEP_TIME)
                 {
                     apCarsToKeep[C] = NULL;
                 }
@@ -9135,7 +9214,8 @@ void CCarCtrl::GenerateEmergencyServicesCar()
 
                 if (CStreaming::StreamAmbulanceAndMedic(true))
                 {
-                    if (CTimer::GetTimeInMilliseconds() > LastTimeAmbulanceCreated + AMBULANCE_GEN_INTERVAL)
+                    // PC: now > last + interval (#4427, wrapA; UpdateTime's note)
+                    if (CTimer::GetTimeInMilliseconds() - LastTimeAmbulanceCreated > AMBULANCE_GEN_INTERVAL)
                     {
                         if (GenerateOneEmergencyServicesCar(CStreaming::GetDefaultAmbulanceModel(),
                                                             pAccident->m_pInjuredPed->GetPosition()))
@@ -9162,7 +9242,8 @@ void CCarCtrl::GenerateEmergencyServicesCar()
             {
                 if (CStreaming::StreamFireEngineAndFireman(true))
                 {
-                    if (CTimer::GetTimeInMilliseconds() > LastTimeFireTruckCreated + FIRE_TRUCK_GEN_INTERVAL)
+                    // PC: now > last + interval (#4427, wrapA; UpdateTime's note)
+                    if (CTimer::GetTimeInMilliseconds() - LastTimeFireTruckCreated > FIRE_TRUCK_GEN_INTERVAL)
                     {
                         if (GenerateOneEmergencyServicesCar(CStreaming::GetDefaultFireEngineModel(),
                                                             pFire->m_vLocation))
@@ -9433,7 +9514,8 @@ bool CCarCtrl::BoatWithTallMast(UInt32 MI)
 
 void CCarCtrl::ReconsiderRoute(CVehicle *pVeh)
 {
-    // Only do this every now and then
+    // Only do this every now and then. Written out, not CTimer::IsNewStep: each vehicle's steps are offset by its
+    // seed
     if ((CTimer::GetTimeInMilliseconds() + pVeh->RandomSeed) / RECONSIDER_ROUTE_INTERVAL ==
         (CTimer::GetPreviousTimeInMilliseconds() + pVeh->RandomSeed) / RECONSIDER_ROUTE_INTERVAL)
         return;
@@ -9694,7 +9776,11 @@ bool CCarCtrl::CreatePoliceChase(CVehicle *pLeader, Int32 CarRating, CNodeAddres
             ClosestZ = TestColPoint.GetPosition().z;
     }
 
-    if (ClosestZ > CAR_NO_GROUND_Z)
+    // A fix of PC's own (#4427, fixB): PC tested `ClosestZ > CAR_NO_GROUND_Z`, which never holds (ClosestZ starts at it,
+    // and only ground found replaces it). So a police car with no ground found under its node wasn't deleted but put
+    // 1e9 up with its cops, and the chase went ahead: the leader sped off as a mad driver with no police car in sight.
+    // It's deleted, as GenerateOneRandomCar's `==` test has it
+    if (ClosestZ == CAR_NO_GROUND_Z)
     {
         delete pNewCopCar;
         return false;
@@ -9817,9 +9903,11 @@ bool CCarCtrl::CreateConvoy(CVehicle *pLeader, Int32 CarRating)
                     ClosestZ = TestColPoint.GetPosition().z;
             }
 
-            // original bug: ClosestZ is never above its 1.0e9f start (GenerateOneRandomCar tests `== 1.0e9f`), so a car
-            // with no ground under it isn't deleted but put 1.0e9f up
-            if (ClosestZ > CAR_NO_GROUND_Z)
+            // A fix of PC's own (#4427, fixB): PC tested `ClosestZ > CAR_NO_GROUND_Z`, which never holds (ClosestZ
+            // starts at it, and only ground found replaces it). So a convoy car with no ground found under it wasn't
+            // deleted but put 1e9 up with its driver, holding a vehicle slot until it was removed. It's deleted, as
+            // GenerateOneRandomCar's `==` test has it
+            if (ClosestZ == CAR_NO_GROUND_Z)
             {
                 delete pNewConvoyMember;
             }

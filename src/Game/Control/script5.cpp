@@ -45,7 +45,7 @@ extern "C"
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script5.cpp has 30 of their 30 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 // AndOrState: 0 for a single condition; 1-8 while an AND of conditions runs (counting down the ones left),
 // 21-28 while an OR does (the last one, 21, ends it)
@@ -428,9 +428,6 @@ void CTheScripts::RemoveThisPed(CPed *pPed)
                 if (pPed->m_pMyVehicle->pDriver == pPed)
                 {
                     pPed->m_pMyVehicle->RemoveDriver(false);
-                    // Fix from SilentPatch (MIT, by Silent), off under GTA_FIXES: RemoveDriver sets the status, and
-                    // this set a wreck abandoned again (CVehicle::RemoveDriver)
-                    pPed->m_pMyVehicle->SetStatus(STATUS_ABANDONED);
                     if (pPed->m_pMyVehicle->m_eDoorLockState == CARLOCK_LOCKED_INITIALLY)
                         pPed->m_pMyVehicle->m_eDoorLockState = CARLOCK_UNLOCKED;
                     if (pPed->GetPedType() == PEDTYPE_COP && pPed->m_pMyVehicle->IsLawEnforcementVehicle())
@@ -626,7 +623,7 @@ void CTheScripts::ReadObjectNamesFromScript()
 
     CurrentCommand = ReadInt16FromScript(pCurrentProgramCounter);
     CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3473).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
     // libGTASA's DWARF inlines ReadInt32FromScript for this read (7130); with it cl differs from +0
     JumpTo = *(Int32 *)pCurrentProgramCounter;
     pCurrentProgramCounter += 4;
@@ -703,11 +700,11 @@ void CTheScripts::ReadMultiScriptFileOffsetsFromScript()
         MultiScriptArray[loop].StartOfScriptIndex = ReadInt32FromScript(pCurrentProgramCounter);
 }
 
-// Ahead of the DrawDebug functions for the emission order's score (sa_modern#4179). The evidence has it after them: libGTASA's
+// Ahead of the DrawDebug functions for the emission order's score (#4179). The evidence has it after them: libGTASA's
 // DWARF defines it there, and PC's own passes agree, with it at 486b00 right after the four DrawDebug functions and
 // ahead of the Locate* commands. Compiling libGTASA's whole order gives that, but the two empty DrawDebug cubes come
 // out early, which isn't explained (an unbacked lead: they'd wait if they called the later ScriptDebugLine3D). No
-// libGTASA-order form reaches 0 (1 out at best), so the order is the maintainer's call (aud77's audit, sa_modern#3750 comment
+// libGTASA-order form reaches 0 (1 out at best), so the order is the maintainer's call (aud77's audit, #3750 comment
 // 7188587419)
 void CTheScripts::ClearSpaceForMissionEntity(const CVector &Coors, CEntity *pEnt)
 {

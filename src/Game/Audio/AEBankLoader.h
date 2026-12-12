@@ -46,8 +46,8 @@ typedef struct
 
 typedef struct
 {
-    char BaseFilename[9];  // gtasa-windows-matching#32: 8 characters and the terminator, as Android has it
-    unsigned int FileCopyLSNs[10];  // gtasa-windows-matching#32: the copies' disc sectors, as Android has them
+    char BaseFilename[9];  // #4452: 8 characters and the terminator, as Android has it
+    unsigned int FileCopyLSNs[10];  // #4452: the copies' disc sectors, as Android has them
 } tSfxPackFile;
 
 typedef struct

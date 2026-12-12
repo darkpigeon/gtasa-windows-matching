@@ -1,4 +1,5 @@
 #include <string.h>
+#include <stdint.h>
 
 #include "skin.h"
 #include "bsplit.h"
@@ -7,7 +8,7 @@
 
 /* The numbers left in this file: `+ 15` and `& ~15` align the matrices to 16 bytes (for the SSE skinning), a bone
    index is a byte of the packed indices (>> j * 8), the stream skips 3 RwInt32s, and the free list's 20 is its block
-   size (gtasa-windows-matching#32) */
+   size (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/skin2/rpskin.c#1 $";
@@ -146,7 +147,8 @@ static RwBool SkinCreateSkinData(RpSkin *skin, RwUInt32 numBones, RwUInt32 numUs
     skin->boneData.numBones = numBones;
     skin->boneData.numUsedBones = numUsedBones;
     skin->boneData.usedBoneList = (RwUInt8 *)skin->unaligned;
-    skin->boneData.invBoneToSkinMat = (RwMatrix *)(((RwUInt32)(skin->boneData.usedBoneList + numUsedBones) + 15) & ~15);
+    /* the ports' (#4421): the address in a pointer-sized integer */
+    skin->boneData.invBoneToSkinMat = (RwMatrix *)(((uintptr_t)(skin->boneData.usedBoneList + numUsedBones) + 15) & ~15);
     skin->vertexMaps.matrixIndices = (RwUInt32 *)(skin->boneData.invBoneToSkinMat + numBones);
     skin->vertexMaps.matrixWeights = (RwMatrixWeights *)(skin->vertexMaps.matrixIndices + numVertices);
 
@@ -242,7 +244,8 @@ static void *SkinOpen(void *instance, RwInt32 offset, RwInt32 size)
         size = sizeof(RwMatrix) * rpSKINMAXBONES + 15;
         _rpSkinGlobals.matrixCache.unaligned = (SkinUnaligned)RwMalloc(size, rwID_SKINPLUGIN | rwMEMHINTDUR_GLOBAL);
         memset(_rpSkinGlobals.matrixCache.unaligned, 0, size);
-        _rpSkinGlobals.matrixCache.aligned = (RwMatrix *)(((RwUInt32)_rpSkinGlobals.matrixCache.unaligned + 15) & ~15);
+        /* the ports' (#4421): the address in a pointer-sized integer */
+        _rpSkinGlobals.matrixCache.aligned = (RwMatrix *)(((uintptr_t)_rpSkinGlobals.matrixCache.unaligned + 15) & ~15);
     }
 
     _rpSkinGlobals.module.numInstances++;
@@ -306,7 +309,7 @@ static void *SkinAtomicConstructor(void *object, RwInt32 offset, RwInt32 size)
     SkinAtomicData *atomicData = RPSKINATOMICGETDATA(atomic);
 
     /* Accepted as the original's: RW, libGTASA's RenderWare build isn't PC's SDK objects
-       (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#529).
+       (maintainer, 2026-11-20, #3296; was FAKEMATCH #529).
        Android sets hierarchy to NULL, which cl stores at [ecx + eax]; the original adds the offset once
        (add ecx, eax, then [ecx]), which only clearing the whole struct gets (VC6 too stores Android's at [ecx + eax]) */
     memset(atomicData, 0, sizeof(SkinAtomicData));
@@ -446,7 +449,7 @@ static RwStream *SkinGeometryWrite(RwStream *stream, RwInt32 binaryLength, const
                 return NULL;
 
             /* each writer tested where it's called, as the ones above are: the original has a test and an epilogue
-               in each branch, where Android's one test of a success local after the if/else is shared (sa_modern#1902) */
+               in each branch, where Android's one test of a success local after the if/else is shared (#1902) */
             if (!_rpSkinSplitDataStreamWrite(stream, skin))
                 return NULL;
         }

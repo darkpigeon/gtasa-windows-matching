@@ -78,7 +78,7 @@ class CDoor
 {
 public:
     // PC's clears the door with a memset (one `rep stosd` over an array of them, as CTrain's and CAutomobile's six), where
-    // Android's sets each member to 0 (sa_modern#851, sa_modern#902)
+    // Android's sets each member to 0 (#851, #902)
     CDoor() { memset(this, 0, sizeof(CDoor)); }
     float m_fOpenAngle;
     float m_fClosedAngle;

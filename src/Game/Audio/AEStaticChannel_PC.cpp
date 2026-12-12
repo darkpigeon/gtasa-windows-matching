@@ -3,7 +3,7 @@
 #include "../Core/Timer.h"
 #include <string.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the 16-bit samples (a loop start's samples * 16 >> 3 in bytes), a
+// The numbers left bare in this file (#4452): the 16-bit samples (a loop start's samples * 16 >> 3 in bytes), a
 // looped buffer's 24000-byte least size, the silent -100 dB and DirectSound's hundredths of a dB (* 100)
 
 // from this binary, where Android's is written for OpenAL: the buffer's filled through Lock and Unlock

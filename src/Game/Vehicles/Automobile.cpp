@@ -77,7 +77,7 @@
 // original's is Android's order of these definitions (Automobile.cpp:87-88, 500-513, 861-868, 2418, 2815-2819,
 // 3645-3648, 4328-4330, 4587-4588, 5655, 6863-6869, 7167-7168, 7246-7249, 7308-7312, 7751-7757, 8315), with PC's
 // mouse steering after CAR_STEER_SMOOTH_RATE, one block from when this file kept the exe's function order (libGTASA's
-// order since sa_modern#4266; the symptom of 2026-11-21-0118 (docs/symptoms/README.md) ). Android's TweakFloats: PC keeps and reads them in its .rdata
+// order since #4266; docs/symptoms/2026-11-21-0118). Android's TweakFloats: PC keeps and reads them in its .rdata
 static const float BRAKE_TO_REVERSE_DURATION = 20.0f;
 static const float DAMAGED_DOOR_MAX_ANGLE = 0.15f;
 static const float MAX_RESTING_SPEED = 0.02f;
@@ -100,6 +100,10 @@ static const float DOZER_COL_ANGLEMULT = 0.0002f;
 static const float FORKLIFT_MOVE_MULT = 0.0006f;
 static const float FORKLIFT_COLLISION_MOVERATE = -10.0f;
 static const float FORKLIFT_COLLISION_RETURNRATE = -20.0f;
+// CAutomobile::MovingPartStep (#4956): PC's 25 fps frame in time steps, over which PC moves a moving part by a whole
+// count, and m_nMovingPartFraction's units in a count
+static const float MOVING_PART_FRAME_TIME_STEP = 2.0f;
+static const float MOVING_PART_FRACTION_RANGE = 65536.0f;
 static const float CAR_DEBRIS_TOWARDCAM_MULT = 5.0f;
 static const float BURNOUT_STEER_MULT = -0.002f;
 static const float GEARCHANGE_MULT = -0.008f;
@@ -110,6 +114,8 @@ static const float CAR_INAIR_ROTF = 0.0007f;
 static const float MTRUCK_INAIR_ROTF = 0.0025f;
 static const float CAR_INAIR_ROTLIM = 0.02f;
 static const float CAR_INAIR_MOUSE_MULT = 0.02f;
+// the time step of PC's 25 fps frame, the frame the mouse's movement is scaled to in the air (#4956)
+static const float CAR_INAIR_MOUSE_TIME_STEP = 2.0f;
 static const float PLAYERCAR_WHEELTILT_MULT = -1.0f;
 static const float PLAYERCAR_WHEELSTEER_MULT = 0.6f;
 static const float KART_WHEEL_WIDTH_MULT = 3.0f;
@@ -136,6 +142,9 @@ static const float NOS_USE_RATE = 0.001f;
 static const float NOS_COOL_RATE = 0.001f;
 static const float TOWTRUCK_HOIST_SPEED_DOWN = 6.0f;
 static const float TOWTRUCK_HOIST_SPEED_UP = 2.0f;
+// ProcessAI's on-rails wheel turn (#4956): the share of ProcessWheelRotation's turn a time step added a time step
+// (all of it once a frame at PC's 25 fps)
+static const float ON_RAILS_WHEEL_TURN_PER_TIME_STEP = 0.5f;
 static const float TOWTRUCK_PICKUP_LIMIT_XY = 0.5f;
 static const float TOWTRUCK_PICKUP_LIMIT_Z = 1.0f;
 static const float CAR_TOWBAR_OFFSET_Y = -0.5f;
@@ -198,7 +207,7 @@ static const uint8 nNumWheels = 4;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Automobile.cpp has 458 of their 460 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 
 RwObject *GetCurrentAtomicObjectCB(RwObject *pObject, void *data)
 {
@@ -382,6 +391,7 @@ CAutomobile::CAutomobile(int nModelIndex, UInt8 CreatedBy, UInt8 DoSuspensionLin
     fPrevSpeed = 0.0f;
     m_nSuspensionHydraulics = 0;
     m_nOldSuspensionHydraulics = 0;
+    m_nMovingPartFraction = 0;
 
     for (int32 i = 0; i < MAX_WHEELS; i++)
     {
@@ -397,6 +407,11 @@ CAutomobile::CAutomobile(int nModelIndex, UInt8 CreatedBy, UInt8 DoSuspensionLin
 
         aWheelSkidmarkType[i] = SKIDMARKTYPE_DEFAULT;
         bWheelBloody[i] = false;
+        // A fix of PC's own read (#4427, ubF; GTA_FIXES: the wiki's Fixes page): PC (and Android) leave bMoreSkidMarks
+        // as the pool's slot held it (the last car's, or a byte of another vehicle type), and PreRender reads it for
+        // every wheel, also before ProcessControl has set it, which is undefined for a bool that isn't 0 or 1. It
+        // starts false, as bWheelBloody does and as a new pool slot holds it on PC
+        bMoreSkidMarks[i] = false;
     }
 
     nNoOfContactWheels = 0;
@@ -598,7 +613,7 @@ void CAutomobile::SetupSuspensionLines()
                 // Android has fMinMult first and fMaxMult = 1.0f - fMinMult. The original's fxch after the fsub needs a
                 // third value on the x87 stack besides the two multipliers: the product's common-subexpression
                 // temporary, which only the product written twice makes (`x87 node ... tv -> stack` ahead of both)
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
                 // libGTASA's DWARF declares fMinMult (737, its initialiser's row) before fMaxMult
                 // (738); in that order cl 13 is 256 bytes off from +3cd
                 float fMaxMult = 1.0f - (nLine + 1) * 0.2f;
@@ -614,6 +629,8 @@ void CAutomobile::SetupSuspensionLines()
     }
 }
 
+// the hydraulics' counter's step (#4956): PC's 25 fps frame, 40 ms
+#define HYDRAULIC_COUNTER_INTERVAL_MS 40
 
 /* PC's (done): the standard length is multiplied in each arm, (upper - lower) * mult (`*=` in each arm makes cl pick the
    constant and multiply once); the stopped limits are (1.0f - HYDRAULIC_CRAWL_LENGTH_MULT) * fStdLength * 0.5f from the
@@ -727,6 +744,13 @@ void CAutomobile::HydraulicControl()
     }
 
     bool bResetHistory = false;
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The counter that keeps the
+    // hydraulics up counts frames: once the car is still, it drops by one a frame from ACTIVE_COUNTER (after the stick)
+    // or CRAWL_COUNTER (after driving), and at 0 the car sinks to its parked height. So the shorter the frame, the
+    // sooner it sinks: a Savanna stayed up 2.4 s after the stick at 25 fps, 0.49 at 140 and 0.06 at 1000, and 0.76 s
+    // after stopping at 25 fps, 0.14 at 140 and 0.02 at 1000. Here the counter moves only on a frame that starts a
+    // new 40 ms (PC's 25 fps frame) of the game clock, so it counts 40 ms; at 25 fps nothing changes
+    bool bHydraulicsTick = CTimer::IsNewStep(HYDRAULIC_COUNTER_INTERVAL_MS);
     if (m_nSuspensionHydraulics < CRAWL_COUNTER && fPrevSpeed > MAX_RESTING_SPEED && GetGasPedal() != 0.0f)
     {
         if (m_nSuspensionHydraulics == 0)
@@ -735,11 +759,11 @@ void CAutomobile::HydraulicControl()
             m_VehicleAudioEntity.AddAudioEvent(AUDIO_EVENT_SUSPENSION_ON, 0.0f);
             bResetHistory = true;
         }
-        else
+        else if (bHydraulicsTick)
             m_nSuspensionHydraulics++;
     }
     else if (m_nSuspensionHydraulics > 0 && m_nSuspensionHydraulics < ACTIVE_COUNTER + 1 &&
-             fPrevSpeed < MAX_LOWER_SPEED)
+             fPrevSpeed < MAX_LOWER_SPEED && bHydraulicsTick)
     {
         m_nSuspensionHydraulics--;
         if (m_nSuspensionHydraulics == 0)
@@ -843,7 +867,8 @@ void CAutomobile::HydraulicControl()
 
         if (m_nSuspensionHydraulics >= JACKED_COUNTER)
         {
-            if (m_nSuspensionHydraulics < JACKED_COUNTER + HYDRAULIC_JACKED_STEPS)
+            // the jacked count's 4 steps, 40 ms each, as above
+            if (m_nSuspensionHydraulics < JACKED_COUNTER + HYDRAULIC_JACKED_STEPS && bHydraulicsTick)
                 m_nSuspensionHydraulics++;
 
             for (i = 0; i < MAX_WHEELS; i++)
@@ -972,6 +997,24 @@ void CAutomobile::HydraulicControl()
     m_aSpecialHydraulicData[m_nSpecialColModel].aScriptControl[REAR_RIGHT_WHEEL] = 0.0f;
 }
 
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The moving parts (the forklift's
+// forks, the Dozer's blade, the Dumper's bed, the Packer's ramp, the Andromada's ramp, the cement truck's chute and the
+// firela's ladder, the tow truck's hoist, the Hydra's nozzles) keep their position in m_nSuspensionHydraulics, a whole
+// number, and PC adds its move a frame (a speed times the time step) truncated to a whole number: the higher the
+// frame rate, the more of each frame's move is lost. The forks took 5.0 s to rise at 25 fps, 5.2 at 60 and 120, 8.3 at
+// 300 and never moved from about 500 fps up. Here the move a time step is PC's whole move in a 25 fps frame (2.0 of
+// time step, truncated as PC truncates it) shared out over the time step, with the fraction of a count carried to the
+// next frame: at 25 fps the move is PC's to the count
+int16 CAutomobile::MovingPartStep(float fMovePerTimeStep)
+{
+    float fMovePerFrame = (float)(int16)(fMovePerTimeStep * MOVING_PART_FRAME_TIME_STEP);
+    float fMove = fMovePerFrame * CTimer::GetTimeStep() / MOVING_PART_FRAME_TIME_STEP +
+                  m_nMovingPartFraction / MOVING_PART_FRACTION_RANGE;
+    float fWhole = CMaths::Floor(fMove);
+    m_nMovingPartFraction =
+        (uint16)CMaths::Min(MOVING_PART_FRACTION_RANGE - 1.0f, (fMove - fWhole) * MOVING_PART_FRACTION_RANGE);
+    return (int16)fWhole;
+}
 
 /* PC's, written from the asm (6a1460): Android caches the pad's up and down in fCarGunUpDown, and PC asks the pad each
    time, and its moves are int16s. The 524 and 544 code comes first and returns, as libGTASA's rows show (1255-1264,
@@ -1012,18 +1055,19 @@ bool CAutomobile::UpdateMovingCollision(float fScriptControl)
         }
         else if (pPad)
         {
+            // the move's fraction carried (MovingPartStep)
             if (pPad->GetCarGunUpDown() < -10.0f)
             {
                 m_nSuspensionHydraulics = CMaths::Min(
                     (float)DEFAULT_COLLISION_EXTENDLIMIT,
-                    (float)(m_nSuspensionHydraulics - (int16)(CTimer::GetTimeStep() * (2 * pPad->GetCarGunUpDown()) *
-                                                              DEFAULT_COLLISION_MOVERATE / PAD_STICK_RANGE)));
+                    (float)(m_nSuspensionHydraulics -
+                            MovingPartStep((2 * pPad->GetCarGunUpDown()) * DEFAULT_COLLISION_MOVERATE / PAD_STICK_RANGE)));
             }
             else if (m_nSuspensionHydraulics > 0)
             {
                 m_nSuspensionHydraulics = CMaths::Max(
-                    0.0f, (float)(m_nSuspensionHydraulics - (int16)(CTimer::GetTimeStep() * (pPad->GetCarGunUpDown() + 100) *
-                                                                     DEFAULT_COLLISION_MOVERATE / PAD_STICK_RANGE)));
+                    0.0f, (float)(m_nSuspensionHydraulics -
+                                  MovingPartStep((pPad->GetCarGunUpDown() + 100) * DEFAULT_COLLISION_MOVERATE / PAD_STICK_RANGE)));
             }
         }
         return false;
@@ -1059,9 +1103,9 @@ bool CAutomobile::UpdateMovingCollision(float fScriptControl)
             if (GetModelIndex() == MODEL_FORKLIFT)
                 fMoveRate = pPad->GetCarGunUpDown() < 0.0f ? FORKLIFT_COLLISION_MOVERATE : FORKLIFT_COLLISION_RETURNRATE;
 
-            m_nSuspensionHydraulics =
-                MAX(0, m_nSuspensionHydraulics +
-                           (int16)(CTimer::GetTimeStep() * pPad->GetCarGunUpDown() * fMoveRate / PAD_STICK_RANGE));
+            // the move's fraction carried (MovingPartStep; once, out of MAX, which reads its arguments twice)
+            int16 nMove = MovingPartStep(pPad->GetCarGunUpDown() * fMoveRate / PAD_STICK_RANGE);
+            m_nSuspensionHydraulics = MAX(0, m_nSuspensionHydraulics + nMove);
             if (m_nSuspensionHydraulics > DEFAULT_COLLISION_EXTENDLIMIT)
                 m_nSuspensionHydraulics = DEFAULT_COLLISION_EXTENDLIMIT;
         }
@@ -1461,6 +1505,8 @@ void CAutomobile::dmgDrawCarCollidingParticles(const CVector &DamagePosition, fl
     }
 }
 
+// a burning heli's or plane's smoke, a 25 fps frame (#4956): PC's one particle a frame, on every other frame
+#define BURNING_SMOKE_PUFFS_PER_FRAME 1
 
 void CAutomobile::ProcessCarOnFireAndExplode(bool8 forceExplode)
 {
@@ -1527,7 +1573,10 @@ void CAutomobile::ProcessCarOnFireAndExplode(bool8 forceExplode)
                         }
                     }
 
-                    if (EVERY_N_FRAMES(2))
+                    // A fix of PC's own frame-rate dependence (#4956): a burning heli's or plane's smoke, one particle
+                    // every other frame in PC, every other 25 fps frame of the game clock here (fx.h)
+                    if (FxParticlesThisFrame(BURNING_SMOKE_PUFFS_PER_FRAME, RandomSeed) > 0 &&
+                        (FX_FRAME_COUNTER % 2) == 0)
                     {
                         CVector pos = GetPosition();
                         CVector vel;
@@ -1566,7 +1615,12 @@ void CAutomobile::ProcessCarOnFireAndExplode(bool8 forceExplode)
                 else if (GetModelIndex() != MODEL_RCBARON && GetModelIndex() != MODEL_RCRAIDER && GetModelIndex() != MODEL_RCGOBLIN &&
                          GetModelIndex() != MODEL_RCBANDIT && GetModelIndex() != MODEL_RCTIGER)
                 {
-                    if (CGeneral::GetRandomNumberInRange(0, 250) < 3)
+                    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A burning
+                    // plane or helicopter that isn't the player's throws out an explosion on 3 frames in 250, so the
+                    // faster the frame rate, the more: 11 in 40 s at 25 fps, 92 at 140, 672 uncapped. Here the chance
+                    // is drawn every 40 ms of the game clock, PC's frame at its 25 fps
+                    if (CTimer::IsNewStep(BURNING_AIRCRAFT_EXPLOSION_FRAME_MS) &&
+                        CGeneral::GetRandomNumberInRange(0, 250) < 3)
                     {
                         CExplosion::AddExplosion(this, pEntityThatSetUsOnFire, EXP_TYPE_ROCKET, GetPosition(), 0, true,
                                                  -1.0f, false);
@@ -1728,7 +1782,7 @@ void CAutomobile::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDam
     }
 
     // the player's damage halved once the game is all done, as boat.cpp and Bike.cpp write it, where Android's calls
-    // ReduceVehicleDamage: the original has no copy of an inline of that name (sa_modern#3901)
+    // ReduceVehicleDamage: the original has no copy of an inline of that name (#3901)
     if (GetStatus() == STATUS_PLAYER && CStats::GetPercentageProgress() >= 100.0f)
         fImpulse *= 0.5f;
 
@@ -1811,7 +1865,7 @@ void CAutomobile::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDam
 
                 if (Damage.GetPanelStatus(FRONT_BUMPER) >= DT_PANEL_BASHED &&
                     (fImpulse > FRONT_DAMAGE_MAG_MIN_BONNET * m_fMass ||
-                     // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#1689).
+                     // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #1689).
                      // Constant-first, where Android has `(... & 3) == 0`: libGTASA's compare has no column of its own
                      // (the `tst r0, #3` is at 2943:9, the condition's start), so its rows can't tell the two orders
                      // apart. Android's order folds the mask into `test al, 3` (1570 bytes off), and the original masks
@@ -1926,11 +1980,9 @@ void CAutomobile::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDam
 
         fImpulse = fAffectHealthMult * fImpulse;
 
-        if (m_nModelIndex == MODEL_SECURICA)
-        {
-            if (GetDamageEntity() && GetDamageEntity()->GetStatus() == STATUS_PLAYER)
-                fImpulse *= 7.0f;
-        }
+        // Fix from SilentPatch (MIT, by Silent): Securicars were very fragile against the player. Code left from GTA
+        // III (the #else) made a Securicar lose 7 times the health to a collision with the player's car
+        // (STATUS_PLAYER); it takes the same damage as any other car now
 
         if (m_nModelIndex == MODEL_RCRAIDER || m_nModelIndex == MODEL_RCGOBLIN || m_nModelIndex == MODEL_RCTIGER)  // rcraider, rcgoblin, rctiger
         {
@@ -1973,18 +2025,27 @@ void CAutomobile::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDam
                         {
                             if (((CVehicle *)pEnt)->pDriver)
                             {
+                                // Fix from SilentPatch (MIT, by Silent): the generic crash lines when the driver has
+                                // none for the vehicle's kind. Not every voice has CRASH_CAR and CRASH_BIKE lines (CJ
+                                // has no CRASH_BIKE ones), and those drivers said nothing
+                                Int16 nCrashSound;
                                 switch (m_VehicleAudioEntity.GetVehicleTypeForAudio())
                                 {
                                 case AE_VEHICLE_AUDIO_TYPE_CAR:
-                                    pDriver->Say(CONTEXT_GLOBAL_CRASH_CAR, 0, 0.66f, false, false, false);
+                                    nCrashSound =
+                                        pDriver->Say(CONTEXT_GLOBAL_CRASH_CAR, 0, 0.66f, false, false, false);
                                     break;
                                 case AE_VEHICLE_AUDIO_TYPE_BIKE:
-                                    pDriver->Say(CONTEXT_GLOBAL_CRASH_BIKE, 0, 0.66f, false, false, false);
+                                    nCrashSound =
+                                        pDriver->Say(CONTEXT_GLOBAL_CRASH_BIKE, 0, 0.66f, false, false, false);
                                     break;
                                 default:
                                     pDriver->Say(CONTEXT_GLOBAL_CRASH_GENERIC, 0, 0.66f, false, false, false);
+                                    nCrashSound = 0;  // the generic lines already: no fallback
                                     break;
                                 }
+                                if (nCrashSound < 0)
+                                    pDriver->Say(CONTEXT_GLOBAL_CRASH_GENERIC, 0, 0.66f, false, false, false);
                             }
                         }
                     }
@@ -1995,9 +2056,10 @@ void CAutomobile::VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDam
                     CPed *pPassenger = PickRandomPassenger();
                     if (pPassenger)
                     {
-                        if (pEnt->GetIsTypePed())
-                            pPassenger->Say(CONTEXT_GLOBAL_CAR_HIT_PED, 0, 1.0f, false, false, false);
-                        else
+                        // Fix from SilentPatch (MIT, by Silent): the passengers' comment on hitting a ped is said
+                        // when the player knocks a ped down (CPed::KillPedWithCar), not here, where a ped only
+                        // gently pushed against a wall made it as soon as the car took damage
+                        if (!pEnt->GetIsTypePed())
                             pPassenger->Say(CONTEXT_GLOBAL_CAR_CRASH, 0, 1.0f, false, false, false);
                     }
                 }
@@ -2566,8 +2628,8 @@ CPhysical *CAutomobile::SpawnFlyingComponent(int32 index, uint32 type)
     pComponent->SetTurnMass(25.0f);
     pComponent->SetAirResistance(0.97f);
     pComponent->SetElasticity(0.1f);
-    // A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#1075), accepted as class K by the
-    // maintainer (gtasa-windows-matching#16, 2026-11-20).
+    // A stand-in for text neither binary can recover (was FAKEMATCH #1075), accepted as class K by the
+    // maintainer (#3296, 2026-11-20).
     // Android's 0.008f * 10.0f / 0.75f, which cl folds one bit lower
     pComponent->SetBuoyancyConstant(0.10666668f);
 
@@ -2609,7 +2671,7 @@ CPhysical *CAutomobile::SpawnFlyingComponent(int32 index, uint32 type)
         // zz rather than GetUp().z (both are CMatrix members in the DWARF): through another address, EarlyCSE doesn't
         // merge this load with the Translate's up.z, so Reassociate ranks that one after fTemp and puts fTemp first in
         // its product (vmul s0, s6, s0). arm64 agrees: GetUp().z swaps that product's operands there too (fmadd), zz
-        // gives the original's (sa_modern#811)
+        // gives the original's (#811)
         if (GetMatrix().zz > 0.0f)
         {
             float fTemp = CMaths::Sqrt(m_vecMoveSpeed.x * m_vecMoveSpeed.x + m_vecMoveSpeed.y * m_vecMoveSpeed.y);
@@ -2645,21 +2707,65 @@ CPhysical *CAutomobile::SpawnFlyingComponent(int32 index, uint32 type)
     if (m_nPhysicalFlags.bRenderScorched)
         pComponent->m_nPhysicalFlags.bRenderScorched = true;
 
+    // Fix from SilentPatch (MIT, by Silent): a detached part is lit like the vehicle it came from. Without
+    // bLightObject, CObject::SetupLighting sets up no lights for it (not the directional, nor the point lights), so it
+    // was drawn with whatever lights the last entity left
+    pComponent->m_nFlags.bLightObject = true;
 
     CWorld::Add(pComponent);
 
     return pComponent;
 }
 
+// Fix from SilentPatch (MIT, by Silent): a blown-up vehicle loses the wheels its damage manager has as missing (the
+// one CDamageManager::FuckCarCompletely picked, which the suspension already drops), not always the front left one.
+// A rear wheel takes its middle wheel with it. A wheel that's already hidden isn't spawned or hidden again
+void CAutomobile::HideDestroyedWheels(bool bSpawnFlyingComponents)
+{
+    static const int32 aWheelNodes[MAX_WHEELS][2] = {
+        {CAR_WHEEL_LF, CAR_NULL},      // FRONT_LEFT_WHEEL
+        {CAR_WHEEL_LM, CAR_WHEEL_LR},  // REAR_LEFT_WHEEL
+        {CAR_WHEEL_RF, CAR_NULL},      // FRONT_RIGHT_WHEEL
+        {CAR_WHEEL_RM, CAR_WHEEL_RR},  // REAR_RIGHT_WHEEL
+    };
+
+    for (int32 i = 0; i < MAX_WHEELS; i++)
+    {
+        if (Damage.GetWheelStatus(i) != DT_WHEEL_MISSING)
+            continue;
+
+        for (int32 j = 0; j < 2; j++)
+        {
+            int32 node = aWheelNodes[i][j];
+            if (node == CAR_NULL || m_aCarNodes[node] == NULL)
+                continue;
+
+            RpAtomic *pCurrentAtomic = NULL;
+            RwFrameForAllObjects(m_aCarNodes[node], GetCurrentAtomicObjectCB, &pCurrentAtomic);
+            if (pCurrentAtomic == NULL)
+                continue;
+
+            if (bSpawnFlyingComponents)
+                SpawnFlyingComponent(node, CG_WHEEL);
+            RpAtomicSetFlags(pCurrentAtomic, 0);
+        }
+    }
+}
 
 void CAutomobile::ReduceHornCounter()
 {
-    if (m_cHorn > 0)
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). An AI car's horn counter
+    // (a honk, or a police car's fast siren while its siren is on) counts frames, and CCarAI::UpdateCarAI starts a cop
+    // car's fast siren on 1 frame in 256, so the faster the frame rate, the shorter and the more often: 1.8 s every
+    // 10 s or so at 25 fps, a flutter between the two sirens uncapped. Here it counts PC's 25 fps frames, 40 ms of
+    // the game clock, as the fast siren's start (CCarAI::UpdateCarAI) and the honks' (PlayCarHorn) do
+    if (m_cHorn > 0 && CTimer::IsNewStep(HORN_COUNT_INTERVAL_MS))
     {
         m_cHorn--;
     }
 }
 
+#define WATER_DRAG_FRAME_TIME_STEP 2.0f  // PC's 25 fps frame in time steps (#4956)
 
 // PC computes the splash colour and throws it away, so only the three CTimeCycle calls and the rand are left. Its frame
 // follows the EH alias rule (docs/decompiling.md#exception-handlings-aliases): the last block in source order that
@@ -2717,6 +2823,28 @@ void CAutomobile::ProcessBuoyancy()
         {
             m_vecMoveSpeed *= fPow;
             m_vecTurnSpeed *= fPow;
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The water's drag
+            // above is per time step, but it damps a speed that already has this frame's gravity in it and not yet
+            // its buoyancy (added below): over a long frame it takes a share of the frame's gravity off, about a
+            // tenth at 25 fps, and less the faster the frame rate. So a car in the water floats lower and goes
+            // under sooner at high rates (an Infernus is 3 m under at 21.9 s at 25 fps, 18.6 s at 140 and 17.9 s
+            // uncapped), and once under it sinks at 0.77 m/s at 25 fps, 1.36 m/s at 140 and 1.47 uncapped. Here the
+            // vertical speed is put where 25 fps's frames (WATER_DRAG_FRAME_TIME_STEP of time step each: gravity,
+            // this drag, then the buoyancy) would take it over this time step: the change those frames settle
+            // towards, to the share of it this step's drag gives, in place of this step's gravity and buoyancy as
+            // PC orders them. At 25 fps the correction is 0
+            {
+                float fDragBase = CMaths::Max(0.5f, 1.0f - 0.05f * fBuoyancyFraction);
+                float fFrameDrag = CMaths::Pow(fDragBase, WATER_DRAG_FRAME_TIME_STEP);
+                float fTimeStep = CTimer::GetTimeStep();
+                // the buoyancy's speed change a time step, as gravity's is PHYSICAL_GRAVITY
+                float fBuoyancyPerTimeStep = BuoyancyForce.z / (m_fMass * MAX(0.01f, fTimeStep));
+                float fFrameShare =
+                    fFrameDrag < 0.9999f ? (1.0f - fPow) / (1.0f - fFrameDrag) : fTimeStep / WATER_DRAG_FRAME_TIME_STEP;
+                m_vecMoveSpeed.z +=
+                    WATER_DRAG_FRAME_TIME_STEP * (fBuoyancyPerTimeStep - PHYSICAL_GRAVITY * fFrameDrag) * fFrameShare -
+                    (fBuoyancyPerTimeStep - PHYSICAL_GRAVITY * fPow) * fTimeStep;
+            }
         }
 
         bool bDoBigHeliSplash = false;
@@ -2777,7 +2905,13 @@ void CAutomobile::ProcessBuoyancy()
                 m_vecMoveSpeed.z = -0.1f;
 
             if (m_fBuoyancyConstant > m_fMass * PHYSICAL_GRAVITY * 100.0f / 125.0f)
-                m_fBuoyancyConstant -= m_fMass * 0.001f * PHYSICAL_GRAVITY;
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A car in the
+                // water loses its buoyancy by so much a frame, not a time step, until it sinks, so the faster the
+                // frame rate, the sooner it goes down: an Infernus dropped in the sea floats about 20 s at 25 fps,
+                // 2.6 s at 140 fps and sinks at once at 300 fps and uncapped. Here the loss is per time step: PC's
+                // m_fMass * 0.001 * PHYSICAL_GRAVITY a frame at its 25 fps (a frame of 2.0 of time step) is half that,
+                // 0.0005, a time step; at 25 fps nothing changes
+                m_fBuoyancyConstant -= m_fMass * 0.0005f * PHYSICAL_GRAVITY * CTimer::GetTimeStep();
 
             if (m_fBuoyancyConstant < m_fMass * PHYSICAL_GRAVITY)
                 m_nVehicleFlags.bEngineOn = false;
@@ -2895,7 +3029,7 @@ void CAutomobile::ProcessBuoyancy()
                 // the rest of the loop body (splash particles, using fTemp and radius) left no code
                 {
                     // A stand-in for code the PC binary proves was there and neither binary's text recovers (was
-                    // FAKEMATCH sa_modern#2552), accepted on class K's footing (gtasa-windows-matching#16, 2026-11-20): a block of its own with an
+                    // FAKEMATCH #2552), accepted on class K's footing (#3296, 2026-11-20): a block of its own with an
                     // address-taken local is needed (see above); the local's name and initialiser are guesses
                     CVector vecSplash(0.0f, 0.0f, 0.0f);
                 }
@@ -2904,6 +3038,9 @@ void CAutomobile::ProcessBuoyancy()
     }
 }
 
+// the speed under which a car in neutral is held still, a time step (#4956): 0.005 a frame at PC's 25 fps, a frame of
+// 2.0 of time step
+#define RESTING_SPEED_LIMIT_PER_TIME_STEP 0.0025f
 
 /* PC's: the taxi light, mobile-only, is gone; the model switch is an if-chain (firetruck, tank, the moving collision
    models, tow trucks, then hydraulics and the boost jump); the bomb is
@@ -2921,7 +3058,7 @@ void CAutomobile::ProcessBuoyancy()
    (no parentheses: the plane skips the wheel tests) against a literal 1.0f, as is the roughness test's ratio. The
    hydraulic damping's first fYRotationDampForce quotient is in parentheses: without them the turn offset's sum copies
    its x right after its store, where the original copies it after the z's; with the next line's difference in
-   parentheses too, or instead, the Multiply3x3 pushes move (the symptom of 2026-11-11-1525 (docs/symptoms/README.md) *) */
+   parentheses too, or instead, the Multiply3x3 pushes move (docs/symptoms/2026-11-11-1525-*) */
 void CAutomobile::ProcessControl()
 {
     bool8 forceExplode = false;
@@ -3042,23 +3179,41 @@ void CAutomobile::ProcessControl()
             fDistanceLimit = 0.005f;
         }
 
-        m_vecAverageMoveSpeed = (m_vecAverageMoveSpeed + m_vecMoveSpeed) / 2.0f;
-        m_vecAverageTurnSpeed = (m_vecAverageTurnSpeed + m_vecTurnSpeed) / 2.0f;
-        // each MagnitudeSqr() bracketed, as libGTASA's columns show (the symptom of 2026-11-14-1327 (docs/symptoms/README.md) *)
-        if (((m_vecAverageMoveSpeed.MagnitudeSqr()) <= CMaths::Sqr(fMoveSpeedLimit * CTimer::GetTimeStep()) &&
-             (m_vecAverageTurnSpeed.MagnitudeSqr()) <= CMaths::Sqr(fTurnSpeedLimit * CTimer::GetTimeStep()) &&
-             GetDistanceTravelled() < fDistanceLimit &&
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A car with no driver goes
+        // to sleep (its physics skipped) once it has been still for more than 10 frames, still being its speeds,
+        // averaged over about two frames, under limits times the time step and a frame's travel under a fixed
+        // distance: 440 ms at 25 fps, 79 ms at 140, with speed limits that tighten and a travel limit that loosens as
+        // the frame rate goes up. So a car woken still on the runway and lifted 2 m 200 ms later fell at 25 fps but
+        // stayed up in the air from 60 fps. Here the test is 25 fps's whatever the
+        // frame: its speed limits at 2.0 of time step, a 25 fps frame's share of its distance, the average's half kept
+        // a 25 fps frame, and the count moves only on a frame that starts a new 40 ms of the game clock; at 25 fps
+        // nothing changes
+        float fAverageKept = CMaths::Pow(STATIC_TEST_AVERAGE_KEPT, CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP);
+        m_vecAverageMoveSpeed = m_vecAverageMoveSpeed * fAverageKept + m_vecMoveSpeed * (1.0f - fAverageKept);
+        m_vecAverageTurnSpeed = m_vecAverageTurnSpeed * fAverageKept + m_vecTurnSpeed * (1.0f - fAverageKept);
+        if (((m_vecAverageMoveSpeed.MagnitudeSqr()) <= CMaths::Sqr(fMoveSpeedLimit * STATIC_TEST_FRAME_TIME_STEP) &&
+             (m_vecAverageTurnSpeed.MagnitudeSqr()) <= CMaths::Sqr(fTurnSpeedLimit * STATIC_TEST_FRAME_TIME_STEP) &&
+             GetDistanceTravelled() < fDistanceLimit * CTimer::GetTimeStep() / STATIC_TEST_FRAME_TIME_STEP &&
              !(GetDamageImpulseMagnitude() > 0.0f && GetDamageEntity() && GetDamageEntity()->GetIsTypePed()) &&
              !(m_nPhysicalFlags.bIsInWater && (GetPosition() - TheCamera.GetPosition()).MagnitudeSqr() < 2500.0f)) ||
             bForceStatic)
         {
-            m_nNoOfStaticFrames++;
+            if (CTimer::IsNewStep(STATIC_TEST_FRAME_MS))
+                m_nNoOfStaticFrames++;
             if (m_nNoOfStaticFrames > PHYSICAL_MAX_STATIC_FRAMES || bForceStatic)
             {
                 if (!CCarCtrl::MapCouldMoveInThisArea(GetPosition().x, GetPosition().y))
                 {
                     if (!bForceStatic || m_nNoOfStaticFrames > PHYSICAL_MAX_STATIC_FRAMES)
-                        m_nNoOfStaticFrames = PHYSICAL_MAX_STATIC_FRAMES;
+                        // A fix of the still test's fix above (#5401, GTA_FIXES: the wiki's Fixes page). Its count
+                        // moves only on a frame that starts a new 40 ms, so a car put to sleep with its count at the
+                        // cap was over it again only on those frames: on the frames between (one in six at 30 fps,
+                        // most from 60 fps) it woke and ran its physics for that frame. In Robbing Uncle Sam the van,
+                        // its collision off inside the mission's stand-in for it (FAKE_MULE_COL) while the player
+                        // sits in the forklift, ran ProcessControlCollisionCheck on such a frame when the last
+                        // crate's cutscene unfroze it: its wheel lines met the stand-in's walls and it flew off. Left
+                        // one over the cap, a car stays asleep through them; at 25 fps every frame counts, as PC's
+                        m_nNoOfStaticFrames = STATIC_TEST_ASLEEP_FRAMES;
 
                     bSkipPhysics = true;
                     m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
@@ -3138,6 +3293,14 @@ void CAutomobile::ProcessControl()
     {
         TowTruckControl();
     }
+    // Fix from SilentPatch (MIT, by Silent): the firela's ladder can be raised (the right stick down, or Num2).
+    // UpdateMovingCollision and PreRender both handle MODEL_FIRELA's ladder (CAR_MISC_B, by m_nSuspensionHydraulics),
+    // but PC never called UpdateMovingCollision for it
+    else if (GetModelIndex() == MODEL_FIRELA)
+    {
+        if (UpdateMovingCollision(-1.0f))
+            bSkipPhysics = false;
+    }
     else if (hFlagsLocal & HF_HYDRAULICS_INSTALLED)
     {
         HydraulicControl();
@@ -3191,6 +3354,7 @@ void CAutomobile::ProcessControl()
         if (GetDamageImpulseMagnitude() > 0.0f && m_vecDamageNormal.z > 0.1f)
             bGrounded = true;
 
+        NoteBodyAgainstWall();  // the tyres' sideways share against a wall (CVehicle::ProcessWheel, #4956)
         CPhysical::ProcessControl();
 
         if (GetModelIndex() == MODEL_SKIMMER)
@@ -3357,7 +3521,7 @@ void CAutomobile::ProcessControl()
             // Columns: the call at 5573:42 and the vdiv at 5574:16 (`/=`) with the mass at 19 fit these two
             // statements at three tabs. The static fThrust is only declared (the DWARF lists it, with no location):
             // storing the call's result in it keeps a store to its global in the early passes (until the first
-            // GlobalOpt), which changes arm64's wheel loop registers (sa_modern#2066).
+            // GlobalOpt), which changes arm64's wheel loop registers (#2066).
             fDriveForce = pHandling->Transmission.CalculateDriveAcceleration(
                 m_fGasPedal, m_nCurrentGear, m_fGearChangeCount, fSpeed, &m_fEngineRevs, &m_fEngineForce,
                 m_nDriveWheelsOnGround, nDriveForceCheat);
@@ -3568,7 +3732,12 @@ void CAutomobile::ProcessControl()
     if ((hFlagsLocal & HF_HYDRAULICS_INSTALLED) && m_vecMoveSpeed.Magnitude() < 0.2f)
     {
         bool bDoDamping = false;
-        if (GetStatus() == STATUS_PHYSICS &&
+        // A fix of PC's own read (#4427, ubF; GTA_FIXES: the wiki's Fixes page): a car with hydraulics and no special
+        // col model (m_nSpecialColModel -1, any car that wasn't given a script's hydraulic controls) reads entry -1, the
+        // 40 bytes before the table, which is undefined. PC's bytes there are G_fGravity and GAME_VELOCITY_CONST
+        // (Transmission.cpp's, 0.004 and 0.0056), gpClumpToAddTo and vehicleUnreferencedWord (0), so neither pair is
+        // above 0.5 and the test is false. That's the result here, as Android's test of -1 gives it
+        if (GetStatus() == STATUS_PHYSICS && m_nSpecialColModel != -1 &&
             ((CVehicle::m_aSpecialHydraulicData[m_nSpecialColModel].aScriptControl[FRONT_LEFT_WHEEL] > 0.5f &&
               CVehicle::m_aSpecialHydraulicData[m_nSpecialColModel].aScriptControl[REAR_LEFT_WHEEL] > 0.5f) ||
              (CVehicle::m_aSpecialHydraulicData[m_nSpecialColModel].aScriptControl[FRONT_RIGHT_WHEEL] > 0.5f &&
@@ -3647,9 +3816,18 @@ void CAutomobile::ProcessControl()
         m_vecMoveFriction = CVector(0.0f, 0.0f, 0.0f);
         m_vecTurnFriction = CVector(0.0f, 0.0f, 0.0f);
     }
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). With no throttle, a car is
+    // stopped dead on any frame its speed is under 0.005 (0.25 m/s) on all three axes, but what its springs and
+    // gravity add to the speed in a frame goes with the time step, so the shorter the frame, the less the speed can
+    // grow past the limit before the next stop: at high frame rates a car freezes wherever its bounce slows down, not
+    // where the springs hold it. A Savanna dropped onto the runway came to rest 13.40 m up at 25 fps, 13.50 at 60 and
+    // 140 and 13.22 from 300 fps, and its hydraulics' jump and tilt start from there (a jump 0.81 m high at 25 fps,
+    // 1.54 uncapped). Here the limit is 25 fps's to the time step's share of it, so a car is stopped where one 25 fps
+    // frame's forces couldn't move it; at 25 fps nothing changes
     else if (!bSkipPhysics && (GetGasPedal() == 0.0f || GetStatus() == STATUS_WRECKED) &&
-             CMaths::Abs(m_vecMoveSpeed.x) < 0.005f && CMaths::Abs(m_vecMoveSpeed.y) < 0.005f &&
-             CMaths::Abs(m_vecMoveSpeed.z) < 0.005f &&
+             CMaths::Abs(m_vecMoveSpeed.x) < RESTING_SPEED_LIMIT_PER_TIME_STEP * CTimer::GetTimeStep() &&
+             CMaths::Abs(m_vecMoveSpeed.y) < RESTING_SPEED_LIMIT_PER_TIME_STEP * CTimer::GetTimeStep() &&
+             CMaths::Abs(m_vecMoveSpeed.z) < RESTING_SPEED_LIMIT_PER_TIME_STEP * CTimer::GetTimeStep() &&
              !(GetDamageImpulseMagnitude() > 0.0f && GetDamageEntity() == FindPlayerPed()))
     {
         // "!(... && ... != 0.0f)": on arm64 the plane's throttle test branches away on "!=" (b.ne, then b), and the
@@ -3927,11 +4105,21 @@ bool CAutomobile::ProcessAI(uint32 &nProcContFlags)
             float fStickY = pPad->GetSteeringUpDown() / PAD_STICK_RANGE;
 
             // PC's: the mouse when it's on for the camera, where Android asks CHID for a keyboard
-            if (CCamera::m_bUseMouse3rdPerson && CMaths::Abs(fStickX) < 0.05f &&
-                CMaths::Abs(fStickY) < 0.05f)
+            // Fix from SilentPatch (MIT, by Silent): the mouse turns the car in the air only with Steer with Mouse on.
+            // PC tested the mouse camera instead, so with the option off a mouse moved to look around in a jump
+            // rotated the car
+            if (CVehicle::m_bEnableMouseSteering && CMaths::Abs(fStickX) < 0.05f && CMaths::Abs(fStickY) < 0.05f)
             {
-                fStickX = CMaths::Min(1.5f, CMaths::Max(-1.5f, pPad->GetAmountMouseMoved().x * CAR_INAIR_MOUSE_MULT));
-                fStickY = CMaths::Min(1.5f, CMaths::Max(-1.5f, pPad->GetAmountMouseMoved().y * CAR_INAIR_MOUSE_MULT));
+                // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The mouse's
+                // movement this frame stands in for the stick, and the torque below is the stick times the time step:
+                // a movement of the hand spread over more frames turned the car less, 18% as far at 140 fps as at
+                // 25 and 8% at 300. Here the frame's movement is taken as a 25 fps frame's (times 2.0 over the time
+                // step), so the same movement turns it as far at every rate; at 25 fps nothing changes
+                float fMouseScale = CAR_INAIR_MOUSE_TIME_STEP / CMaths::Max(0.01f, CTimer::GetTimeStep());
+                fStickX = CMaths::Min(1.5f,
+                                      CMaths::Max(-1.5f, pPad->GetAmountMouseMoved().x * CAR_INAIR_MOUSE_MULT * fMouseScale));
+                fStickY = CMaths::Min(1.5f,
+                                      CMaths::Max(-1.5f, pPad->GetAmountMouseMoved().y * CAR_INAIR_MOUSE_MULT * fMouseScale));
             }
 
             if (pPad->GetHandBrake())
@@ -3982,6 +4170,12 @@ bool CAutomobile::ProcessAI(uint32 &nProcContFlags)
 
         pHandling->Transmission.CalculateGearForSimpleCar(AutoPilot.ActualSpeed / 50.0f, m_nCurrentGear);
         float wheelRot = ProcessWheelRotation(WS_ROLLING, GetMatrix().GetForward(), m_vecMoveSpeed, 0.35f);
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). ProcessWheelRotation gives
+        // the wheels' turn a time step, and PC adds it once a frame here (on top of PreRender's turn a time step for
+        // the wheels on the ground), so on-rails traffic's wheels turned 1.5 times as fast as the car rolls at 25 fps,
+        // 3.4 times at 120, 7 at 300 and 50 uncapped. Here it's half of it a time step (all of it in a 25 fps frame,
+        // ON_RAILS_WHEEL_TURN_PER_TIME_STEP): at 25 fps nothing changes
+        wheelRot *= ON_RAILS_WHEEL_TURN_PER_TIME_STEP * CTimer::GetTimeStep();
         m_aWheelPitchAngles[FRONT_LEFT_WHEEL] += wheelRot;
         m_aWheelPitchAngles[REAR_LEFT_WHEEL] += wheelRot;
         m_aWheelPitchAngles[FRONT_RIGHT_WHEEL] += wheelRot;
@@ -4161,7 +4355,7 @@ void CAutomobile::ProcessHarvester()
     CStreaming::m_bStreamHarvesterModelsThisFrame = true;
 
     // not const, as libGTASA's DWARF has it (6618): the original has no copy of CMatrix's const GetRight, so PC's
-    // unit didn't call it (sa_modern#3901); a const mat with GetMatrix().GetRight() or m_pMat->GetRight() moves the frame
+    // unit didn't call it (#3901); a const mat with GetMatrix().GetRight() or m_pMat->GetRight() moves the frame
     CMatrix &mat = GetMatrix();
     if (m_vecMoveSpeed.Magnitude2D() > 0.01f)
     {
@@ -4314,6 +4508,8 @@ void CAutomobile::Teleport(CVector NewCoors, Bool8 bClearOrientation)
     CWorld::Add(this);
 }
 
+// the bonnet's drag a time step (#4956): added once a frame at PC's 25 fps, a frame of 2.0 of time step
+#define BONNET_DRAG_PER_TIME_STEP 0.5f
 
 void CAutomobile::ProcessSwingingDoor(int32 index, eDoors DoorID)
 {
@@ -4344,7 +4540,7 @@ void CAutomobile::ProcessSwingingDoor(int32 index, eDoors DoorID)
         {
             CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[index]), false);
             CVector posn(matrix.GetTranslate());
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#1640).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1640).
             // Android's {0.0f, 0.0f, 0.0f} gives the same three stores, but the last DotProduct then
             // loads m_vecMoveSpeed.x after the forward vector's x, where the original loads it first
             float orien[3];
@@ -4356,8 +4552,12 @@ void CAutomobile::ProcessSwingingDoor(int32 index, eDoors DoorID)
             {
                 // libGTASA's 6816: the multiply at :74 ahead of the add at :80 (`BONNET_DRAG_MULT*(0.1f+...)`), and
                 // DotProduct's v1 loads (Vector.h:33:77) are m_vecMoveSpeed's
-                Door[BONNET].m_fAngVel += DotProduct(
+                // the air's push once a frame, so it goes with the frame rate as CDoor::Process's swing did (#4850):
+                // here it's added per time step (half of PC's a frame at its 25 fps) into m_fAngVel, which that fix
+                // keeps in radians per 25 fps frame
+                float fDrag = DotProduct(
                     m_vecMoveSpeed, BONNET_DRAG_MULT * (0.1f + CMaths::Sin(Door[BONNET].m_fAngle)) * GetMatrix().GetForward());
+                Door[BONNET].m_fAngVel += fDrag * BONNET_DRAG_PER_TIME_STEP * CTimer::GetTimeStep();
             }
 
             CVector vecDoorOffset = Multiply3x3(GetMatrix(), posn);
@@ -4960,7 +5160,7 @@ void CAutomobile::PreRender()
                     Blue *= TimeVal / 100.0f;
                 }
                 // the `else` is for cl's bytes (Android's separate `if` is 4828 bytes off) and gives libGTASA's code
-                // too; its line of its own is only layout, which isn't tagged (maintainer, gtasa-windows-matching#16, sa_modern#3437)
+                // too; its line of its own is only layout, which isn't tagged (maintainer, #3296, #3437)
                 else
                 if (TimeVal > 412)
                 {
@@ -5071,7 +5271,10 @@ void CAutomobile::PreRender()
     }
 
     // the original compares the model index with -2 (no model has that index; why is unknown)
-    if (GetModelIndex() != MODEL_RCBANDIT && GetModelIndex() != -2 && GetModelIndex() != MODEL_RHINO && !m_nVehicleFlags.bIsRCVehicle &&
+    // Fix from SilentPatch (MIT, by Silent, contributed by rx): the Rhino has lights. PC leaves it out here and in
+    // Render (a III and Vice City leftover, as SilentPatch has it), though SA's Rhino model has its headlights and
+    // taillights positions: it got no lights, coronas or beams
+    if (GetModelIndex() != MODEL_RCBANDIT && GetModelIndex() != -2 && !m_nVehicleFlags.bIsRCVehicle &&
         GetVehicleAppearance() != APR_HELI)
     {
         if (GetModelIndex() == MODEL_COMBINE || GetModelIndex() == MODEL_QUAD)
@@ -5207,10 +5410,13 @@ void CAutomobile::PreRender()
     if (GetModelIndex() == MODEL_BFINJECT)
     {
         float fRotSpeed = 0.0f;
+        // Fix from SilentPatch (MIT, by Silent): the engine's parts turn only with the engine on. PC turned them at
+        // the idle speed with the engine off too
+        const float fEngineTimeStep = m_nVehicleFlags.bEngineOn ? CTimer::GetTimeStep() : 0.0f;
         if (CMaths::Abs(GetGasPedal()) > 0.0f)
-            fRotSpeed = CTimer::GetTimeStep() * 0.5f;
+            fRotSpeed = fEngineTimeStep * 0.5f;
         else
-            fRotSpeed = CTimer::GetTimeStep() * 0.3f;
+            fRotSpeed = fEngineTimeStep * 0.3f;
         SetComponentRotation(m_aCarNodes[CAR_MISC_A], ROT_AXIS_Y, fRotSpeed, false);
         SetComponentRotation(m_aCarNodes[CAR_MISC_E], ROT_AXIS_Y, fRotSpeed * 1.5f, false);
 
@@ -5377,10 +5583,12 @@ void CAutomobile::PreRender()
         }
 
         float fRotSpeed = 0.0f;
+        // Fix from SilentPatch (MIT, by Silent): the engine's parts turn only with the engine on, as BF Injection's
+        const float fEngineTimeStep = m_nVehicleFlags.bEngineOn ? CTimer::GetTimeStep() : 0.0f;
         if (CMaths::Abs(GetGasPedal()) > 0.0f)
-            fRotSpeed = CTimer::GetTimeStep() * 0.5f;
+            fRotSpeed = fEngineTimeStep * 0.5f;
         else
-            fRotSpeed = CTimer::GetTimeStep() * 0.3f;
+            fRotSpeed = fEngineTimeStep * 0.3f;
 
         SetComponentRotation(m_aCarNodes[CAR_MISC_E], ROT_AXIS_Y, fRotSpeed, false);
     }
@@ -5412,6 +5620,46 @@ void CAutomobile::PreRender()
                                 m_aWheelSuspensionHeights[REAR_RIGHT_WHEEL], posn, false);
     }
 
+    // Fix from SilentPatch (MIT, by Silent): parts the models have that PC never moved. The Phoenix's hood scoop
+    // (CAR_MISC_A) opens with the throttle and flutters, the Sweeper's brushes (CAR_MISC_A and B, found since the
+    // hierarchy typo fix) turn and the Newsvan's dish (CAR_MISC_A) turns round, the first two only with the engine on
+    if (GetModelIndex() == MODEL_PHOENIX && m_aCarNodes[CAR_MISC_A] && m_nVehicleFlags.bEngineOn)
+    {
+        RwFrame *pModelFrame = CClumpModelInfo::GetFrameFromId((RpClump *)pModelInfo->GetRwObject(), CAR_MISC_A);
+        if (pModelFrame)
+            *RwFrameGetMatrix(m_aCarNodes[CAR_MISC_A]) = *RwFrameGetMatrix(pModelFrame);
+
+        // PropRotate is the scoop's angle: it opens to 1.3 with the throttle and then flutters, and closes without it
+        float fScoopAngle = 0.0f;
+        if (CMaths::Abs(GetGasPedal()) > 0.0f)
+        {
+            if (PropRotate < 1.3f)
+                fScoopAngle = PropRotate = CMaths::Min(PropRotate + 0.1f * CTimer::GetTimeStep(), 1.3f);
+            else
+                fScoopAngle = PropRotate + CMaths::Sin((CTimer::GetTimeInMilliseconds() % 10000) / 70.0f) * 0.13f;
+        }
+        else if (PropRotate > 0.0f)
+        {
+            fScoopAngle = PropRotate = CMaths::Max(PropRotate - 0.05f * CTimer::GetTimeStep(), 0.0f);
+        }
+        SetComponentRotation(m_aCarNodes[CAR_MISC_A], ROT_AXIS_X, fScoopAngle, false);
+    }
+    else if (GetModelIndex() == MODEL_SWEEPER && m_nVehicleFlags.bEngineOn &&
+             (GetStatus() == STATUS_PLAYER || GetStatus() == STATUS_PHYSICS || GetStatus() == STATUS_SIMPLE))
+    {
+        const float fBrushAngle = CTimer::GetTimeStep() * 0.3f;
+        SetComponentRotation(m_aCarNodes[CAR_MISC_A], ROT_AXIS_Z, fBrushAngle, false);
+        SetComponentRotation(m_aCarNodes[CAR_MISC_B], ROT_AXIS_Z, -fBrushAngle, false);
+    }
+    else if (GetModelIndex() == MODEL_NEWSVAN &&
+             (GetStatus() == STATUS_PLAYER || GetStatus() == STATUS_PHYSICS || GetStatus() == STATUS_SIMPLE))
+    {
+        // GunOrientation is the dish's heading
+        GunOrientation += CTimer::GetTimeStep() * 0.05f;
+        if (GunOrientation > TWOPI)
+            GunOrientation -= TWOPI;
+        SetComponentRotation(m_aCarNodes[CAR_MISC_A], ROT_AXIS_Z, GunOrientation, true);
+    }
 }
 
 void CAutomobile::Render()
@@ -5490,7 +5738,8 @@ void CAutomobile::Render()
 
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)alphaTestRef);
 
-    if (GetModelIndex() != MODEL_RCBANDIT && GetModelIndex() != -2 && GetModelIndex() != MODEL_RHINO && !m_nVehicleFlags.bIsRCVehicle &&
+    // Fix from SilentPatch (MIT, by Silent, contributed by rx): the Rhino's headlight beams, as in PreRender
+    if (GetModelIndex() != MODEL_RCBANDIT && GetModelIndex() != -2 && !m_nVehicleFlags.bIsRCVehicle &&
         GetVehicleAppearance() != APR_HELI)
     {
         if (m_bLightOnFR)
@@ -5572,7 +5821,7 @@ int32 CAutomobile::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoint
         // folded into the flags test's branch and the compare becomes "(flags & 0x9000) == 0", whose zero-compare
         // heuristic lays the pEntity type tests out of line (8 bytes over on armv7, 4 on arm64: both builds pick this
         // order). The line table agrees: the original's type-and-model compare sequence is all at 8178:39, a single
-        // location as this order gives (the "&&"), where the other order spreads it over the model "==" (sa_modern#811)
+        // location as this order gives (the "&&"), where the other order spreads it over the model "==" (#811)
         if (m_nPhysicalFlags.bHalfSpeedCollision || m_nPhysicalFlags.bSkipLineCol || pEntity->GetIsTypePed() ||
             (m_nModelIndex == -2 && pEntity->GetIsTypeVehicle()))
         {
@@ -5760,6 +6009,9 @@ int32 CAutomobile::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoint
     }
 }
 
+// the handbrake rear steer's smoothing a time step (#4956): HB_REARSTEER_TURN_FRAC and HB_REARSTEER_RETURN_FRAC (0.9) kept
+// a frame at PC's 25 fps, per time step (their square root, a 25 fps frame being 2.0 of time step)
+#define HB_REARSTEER_FRAC_PER_TIME_STEP 0.9486833f
 
 // PC steers with the mouse where Android has GetNewSteeringAmt (written from the asm, below), compares the pedals against
 // 150.0f, squares the steering (keeping its sign) before scaling it by the lock, and clamps the steering with Min first
@@ -5820,7 +6072,7 @@ void CAutomobile::ProcessControlInputs(uint8 CtrlNum)
         CVehicle::m_nLastControlInput = 0;
     }
 
-    // An (RV) form (was FAKEMATCH sa_modern#3464): libGTASA's DWARF has CMaths::Clamp inlined here (8424, Android's
+    // An (RV) form (was FAKEMATCH #3464): libGTASA's DWARF has CMaths::Clamp inlined here (8424, Android's
     // `CMaths::Clamp(fSteer, -1.0f, 1.0f)`), whose rows test the minimum first; PC's bytes test the maximum first. PC
     // never called Clamp: cl 13 writes out every inline a unit calls and LINK keeps one copy, and the original's .text
     // has no Clamp body (cl's is 45 bytes, `fld val; fcomp minval; ...`), where CMaths::Min (404330) and Max (420800)
@@ -5938,11 +6190,19 @@ void CAutomobile::ProcessControlInputs(uint8 CtrlNum)
         // GetIsHandbrakeOn(), which hides the test from the first instcombine, and GetSteerAngle(), whose load EarlyCSE
         // forwards from SetSteerAngle()'s store: both go through CVehicle. Reading the bitfield or m_fSteerAngle
         // directly gives the inverted select; arm64's code is the same either way
-        if (GetIsHandbrakeOn())
-            Set2ndSteerAngle(HB_REARSTEER_TURN_FRAC * Get2ndSteerAngle() -
-                             (1.0f - HB_REARSTEER_TURN_FRAC) * GetSteerAngle());
-        else
-            Set2ndSteerAngle(HB_REARSTEER_RETURN_FRAC * Get2ndSteerAngle());
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The rear wheels of a
+        // HF_HANDBRAKE_REARWHEELSTEER vehicle (the Rhino and the monster trucks among them) follow the steering while
+        // the handbrake is held and straighten after it, keeping 0.9 of their angle a frame, not a time step, so the
+        // higher the frame rate, the sooner they turn and come back: a Monster's rear wheels took 0.92 s to reach 90% of
+        // their lock at 25 fps and 0.33 at 300, and 0.90 s to straighten at 25 fps against 0.07 at 300. Here they keep
+        // HB_REARSTEER_FRAC_PER_TIME_STEP a time step, raised to the time step, so at 25 fps nothing changes
+        {
+            float fKeep = CMaths::Pow(HB_REARSTEER_FRAC_PER_TIME_STEP, CTimer::GetTimeStep());
+            if (GetIsHandbrakeOn())
+                Set2ndSteerAngle(fKeep * Get2ndSteerAngle() - (1.0f - fKeep) * GetSteerAngle());
+            else
+                Set2ndSteerAngle(fKeep * Get2ndSteerAngle());
+        }
     }
 
     if (m_nVehicleFlags.bComedyControls)
@@ -6084,16 +6344,9 @@ void CAutomobile::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene)
         SetDoorDamage(REAR_LEFT_DOOR, false);
         SetDoorDamage(REAR_RIGHT_DOOR, false);
 
-        SpawnFlyingComponent(CAR_WHEEL_LF, CG_WHEEL);
-
-        RpAtomic *pCurrentAtomic = NULL;
-        RpAtomic **ppAtomicData = &pCurrentAtomic;  // libGTASA's DWARF has it in the call's argument register
-
-        RwFrameForAllObjects(m_aCarNodes[CAR_WHEEL_LF], GetCurrentAtomicObjectCB, ppAtomicData);
-        if (pCurrentAtomic)
-        {
-            RpAtomicSetFlags(pCurrentAtomic, 0);
-        }
+        // Fix from SilentPatch (MIT, by Silent): the wheel that comes off is the one the damage manager dropped, not
+        // always the front left one (CAutomobile::HideDestroyedWheels)
+        HideDestroyedWheels(true);
     }
 
     m_nHealth = 0.0f;
@@ -6214,22 +6467,10 @@ void CAutomobile::BlowUpCarCutSceneNoExtras(bool bDontShakeCam, bool bDontSpawnS
         SetDoorDamage(REAR_LEFT_DOOR, bDontSpawnStuff);
         SetDoorDamage(REAR_RIGHT_DOOR, bDontSpawnStuff);
 
-        if (!bDontSpawnStuff)
-        {
-            SpawnFlyingComponent(CAR_WHEEL_LF, CG_WHEEL);
-        }
-
-        RpAtomic *pCurrentAtomic = NULL;
-        RpAtomic **ppAtomicData;  // unused: libGTASA's DWARF declares it here
-
+        // Fix from SilentPatch (MIT, by Silent): the wheel that comes off is the one the damage manager dropped, not
+        // always the front left one (CAutomobile::HideDestroyedWheels). With bNoExplosion it keeps its wheels
         if (!bNoExplosion)
-        {
-            RwFrameForAllObjects(m_aCarNodes[CAR_WHEEL_LF], GetCurrentAtomicObjectCB, &pCurrentAtomic);
-            if (pCurrentAtomic)
-            {
-                RpAtomicSetFlags(pCurrentAtomic, 0);
-            }
-        }
+            HideDestroyedWheels(!bDontSpawnStuff);
     }
 
     m_nHealth = 0.0f;
@@ -6413,10 +6654,21 @@ void CAutomobile::Fix()
 
     RpClumpForAllAtomics((RpClump *)m_pRwObject, CVehicleModelInfo::HideAllComponentsAtomicCB, (void *)VEHICLE_ATOMIC_DAMAGED);
 
+    // Fix from SilentPatch (MIT, by Silent): the doors, bumpers, panels and misc parts go back to the model's own
+    // frames. PC keeps each one's position and sets its rotation to none, which bends the parts the model has turned
+    // (Rumpo's front bumper, Bandito's moving part)
+    RpClump *pModelClump = ((CClumpModelInfo *)CModelInfo::GetModelInfo(GetModelIndex()))->GetClump();
     for (int32 i = CAR_DOOR_RF; i < MAX_CAR_NODES; i++)
     {
         if (m_aCarNodes[i])
         {
+            RwFrame *pModelFrame = pModelClump ? CClumpModelInfo::GetFrameFromId(pModelClump, i) : NULL;
+            if (pModelFrame)
+            {
+                *RwFrameGetMatrix(m_aCarNodes[i]) = *RwFrameGetMatrix(pModelFrame);
+                RwMatrixUpdate(RwFrameGetMatrix(m_aCarNodes[i]));
+                continue;
+            }
             CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[i]), false);
             matrix.SetTranslate(matrix.GetTranslate());
             matrix.UpdateRW();
@@ -6428,10 +6680,28 @@ void CAutomobile::Fix()
     Damage.SetWheelStatus(FRONT_RIGHT_WHEEL, DT_WHEEL_INTACT);
     Damage.SetWheelStatus(REAR_RIGHT_WHEEL, DT_WHEEL_INTACT);
 
-    // 4, as in FixPanel
-    for (int i = 0; i < 4; i++)
+    // Fix from SilentPatch (MIT, by Silent): the tow truck's and the tractor's hitch, which the constructor set up as
+    // bouncing panel 0, keeps swinging once the truck is fixed (PC reset it with the damaged panels), and only the
+    // NUM_BOUNCING_PANELS panels there are get reset: PC's fourth write went into ChassisDoor's m_fOpenAngle
+    bool bKeepHitch = (GetModelIndex() == MODEL_TOWTRUCK && m_aCarNodes[CAR_MISC_B]) ||
+                      (GetModelIndex() == MODEL_TRACTOR && m_aCarNodes[CAR_BOOT]);
+    for (int32 i = bKeepHitch ? 1 : 0; i < NUM_BOUNCING_PANELS; i++)
     {
         BouncingPanels[i].m_nComponentIndex = -1;
+    }
+
+    // Fix from SilentPatch (MIT, by Silent): the Rhino's middle wheels stay hidden, as the constructor hides them,
+    // and its extra wheels' positions are reset. HideAllComponentsAtomicCB above shows every undamaged atomic, so PC's
+    // Rhino got two more wheels once fixed
+    if (GetModelIndex() == MODEL_RHINO)
+    {
+        Door[REAR_LEFT_DOOR].SetExtraWheelPositions(1.0f, 1.0f, 1.0f, 1.0f);
+        Door[REAR_RIGHT_DOOR].SetExtraWheelPositions(1.0f, 1.0f, 1.0f, 1.0f);
+
+        if (m_aCarNodes[CAR_WHEEL_LM])
+            rwObjectSetFlags(GetFirstObject(m_aCarNodes[CAR_WHEEL_LM]), 0);
+        if (m_aCarNodes[CAR_WHEEL_RM])
+            rwObjectSetFlags(GetFirstObject(m_aCarNodes[CAR_WHEEL_RM]), 0);
     }
 }
 
@@ -6495,8 +6765,10 @@ void CAutomobile::FixPanel(int32 index, ePanels iPanel)
 {
     Damage.SetPanelStatus(iPanel, DT_PANEL_INTACT);
 
-    // 4, one past the 3 panels: that the next member's bytes get tested is the original's own
-    for (int i = 0; i < 4; i++)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page): the panels there are, as Fix's. PC's fourth pass
+    // reads and may write ChassisDoor's m_fOpenAngle, undefined behaviour that gcc warns about (iteration 3) and newer
+    // compilers may use to leave the pass out or bend the loop
+    for (int i = 0; i < NUM_BOUNCING_PANELS; i++)
     {
         if (BouncingPanels[i].m_nComponentIndex == index)
         {
@@ -6591,6 +6863,11 @@ void CAutomobile::PlayCarHorn()
 
     if (m_NoHornCount > 0)
     {
+        // the wait between honks counts PC's 25 fps frames, 40 ms of the game clock (#4956, ReduceHornCounter). Only
+        // the count waits for a new 40 ms (#4956, fpsAud4): with the whole call gated, a call on a frame that starts
+        // none did nothing, and carai.cpp's stuck test calls once, on the frame it fires, so one stuck car in six at
+        // 30 fps (most from 60 fps) neither honked nor swore. A call with the count at 0 decides as PC's does
+        if (CTimer::IsNewStep(HORN_COUNT_INTERVAL_MS))
             m_NoHornCount--;
         return;
     }
@@ -6773,9 +7050,9 @@ void CPed::DeadPedMakesTyresBloody()
      (pNode = list.GetHeadPtr(); pNode;)` after them). The prologue is the same either way; what moves is the bike
      loop's latch, which reloads `this` and then pBike (`mov edi, [esp+10h] / mov esi, [esp+14h]`). With the NULLs
      ahead of the head's read the allocator numbers pBike's second live range (id 39) below `this`'s (43 to 46) and
-     reloads pBike first; with the head read first that range is numbered 84 (the symptom of 2026-11-13-1338 (docs/symptoms/README.md) );
+     reloads pBike first; with the head read first that range is numbered 84 (docs/symptoms/2026-11-13-1338);
    - the wheel ratios are compared with a literal 1.0f, not Automobile.h's BILLS_EXTENSION_LIMIT, a static const with
-     its own copy: the original reads the shared 1.0f eight times (ch17's count on sa_modern#273);
+     its own copy: the original reads the shared 1.0f eight times (ch17's count on #273);
    - MIN(1.0f, x) for both forces, the original's `fld 1.0; fcomp st(1)` (Android: MIN(x, 1.0f));
    - the bike arm sets pCar = NULL ahead of pBike (`xor ebx, ebx` then the store). */
 void CPed::MakeTyresMuddySectorList(CPtrList &list)
@@ -6965,11 +7242,20 @@ void CAutomobile::SetBusDoorTimer(uint32 nTime, uint8 nStatus)
 
 void CAutomobile::ProcessAutoBusDoors()
 {
-    if (m_nBusDoorTimer > CTimer::GetTimeInMilliseconds())
+    // A fix of PC's own (#4427, wrapA). PC compares the doors' end with the clock as plain numbers
+    // (`m_nBusDoorTimer > GetTimeInMilliseconds()`, `GetTimeInMilliseconds() > m_nBusDoorTimer - 500`), so doors open
+    // when the clock wrapped at 2^32 ms (49.7 days, which a save carries on) stayed as they were until a stop set
+    // them again, and doors opened in the second before it shut at once. Those are now signed differences while the
+    // doors run (m_nBusDoorStart set), and PC's own tests otherwise: the timer doubles as the gear change's countdown,
+    // a small number, in other cars
+    if (m_nBusDoorStart != 0 ? CTimer::IsAhead(m_nBusDoorTimer)
+                             : m_nBusDoorTimer > CTimer::GetTimeInMilliseconds())
     {
         float fRatioOpen;
 
-        if (m_nBusDoorTimer > 0 && CTimer::GetTimeInMilliseconds() > m_nBusDoorTimer - 500)
+        if (m_nBusDoorTimer > 0 &&
+            (m_nBusDoorStart != 0 ? CTimer::HasPassed(m_nBusDoorTimer - 500)
+                                  : CTimer::GetTimeInMilliseconds() > m_nBusDoorTimer - 500))
         {
             if (!IsDoorMissing(FRONT_LEFT_DOOR) && !(m_nGettingInFlags & 1))
             {
@@ -7018,7 +7304,13 @@ void CAutomobile::TankControl()
     if (GetModelIndex() == MODEL_RCTIGER && GetStatus() == STATUS_PLAYER_REMOTE)
     {
         if (CPad::GetPad(0)->CarGunJustDown() &&
-            CTimer::GetTimeInMilliseconds() > TimeOfLastShotFired + TIGER_GUNFIRE_RATE)
+            // PC: `GetTimeInMilliseconds() > TimeOfLastShotFired + TIGER_GUNFIRE_RATE`, which after the clock's wrap at
+            // 2^32 ms (49.7 days) kept an RC Tiger that fired before it from firing until the clock came back round
+            // (#4427, wrapA; FireFixedMachineGuns' reload stores a time ahead of the clock): the signed difference, and
+            // PC's own test for 0, a new vehicle's
+            (TimeOfLastShotFired == 0
+                 ? CTimer::GetTimeInMilliseconds() > TIGER_GUNFIRE_RATE
+                 : CTimer::GetTimeSince(TimeOfLastShotFired) > (Int32)TIGER_GUNFIRE_RATE))
         {
             CWeapon tempWeapon(WEAPONTYPE_MINIGUN, 5000);  // the ammo, as FirePlaneGuns' guns
             CVector vecFirePos = TIGER_GUN_POS;
@@ -7098,8 +7390,12 @@ void CAutomobile::TankControl()
 
             if (pPad->CarGunJustDown())
             {
-                if (CTimer::GetTimeInMilliseconds() >
-                    CWorld::Players[CWorld::PlayerInFocus].LastTimeBigGunFired + TANK_GUN_RELOAD_TIME)
+                // PC: `GetTimeInMilliseconds() > LastTimeBigGunFired + TANK_GUN_RELOAD_TIME`, so after the clock's
+                // wrap at 2^32 ms (49.7 days, which a save carries on) the player's Rhino couldn't fire once it had
+                // before it, until the clock came back round (#4427, wrapA). The time since the last shell (only ever
+                // stored as the clock's time) is the unsigned difference, the same below the wrap
+                if (CTimer::GetTimeInMilliseconds() - CWorld::Players[CWorld::PlayerInFocus].LastTimeBigGunFired >
+                    TANK_GUN_RELOAD_TIME)
                 {
                     CWorld::Players[CWorld::PlayerInFocus].LastTimeBigGunFired = CTimer::GetTimeInMilliseconds();
 
@@ -7368,7 +7664,9 @@ void CAutomobile::NitrousControl(int8 nGiveBoosts)
     }
     else
     {
-        float fCooling = CMaths::Max(0.25f, 1.0f - m_fGasPedal);
+        // Fix from SilentPatch (MIT, by Silent; by Wesser): reversing counts as no throttle. The gas pedal is negative
+        // in reverse, so PC's 1 - m_fGasPedal went up to 2 and the nitrous recharged up to twice as fast backwards
+        float fCooling = CMaths::Max(0.25f, 1.0f - CMaths::Max(0.0f, m_fGasPedal));
         m_fTyreTemp += CTimer::GetTimeStep() * NOS_COOL_RATE * fCooling;
         if (m_fTyreTemp > 1.0f)
             m_fTyreTemp = 1.0f;
@@ -7394,18 +7692,16 @@ void CAutomobile::TowTruckControl()
             if (m_pVehicleBeingTowed)
                 nMinHeight = TOWTRUCK_HOIST_UP_LIMIT;
 
+            // the move's fraction carried (MovingPartStep; once, out of MAX and MIN, which read their arguments twice)
             if (pPad->GetCarGunUpDown() > 0.0f)
             {
-                m_nSuspensionHydraulics =
-                    MAX(nMinHeight, m_nSuspensionHydraulics - (int16)(CTimer::GetTimeStep() * (pPad->GetCarGunUpDown() *
-                                                                                               TOWTRUCK_HOIST_SPEED_UP)));
+                int16 nMove = MovingPartStep(pPad->GetCarGunUpDown() * TOWTRUCK_HOIST_SPEED_UP);
+                m_nSuspensionHydraulics = MAX(nMinHeight, m_nSuspensionHydraulics - nMove);
             }
             else if (m_nSuspensionHydraulics < TOWTRUCK_HOIST_DOWN_LIMIT)
             {
-                m_nSuspensionHydraulics =
-                    MIN(TOWTRUCK_HOIST_DOWN_LIMIT,
-                        m_nSuspensionHydraulics -
-                            (int16)(CTimer::GetTimeStep() * (pPad->GetCarGunUpDown() * TOWTRUCK_HOIST_SPEED_DOWN)));
+                int16 nMove = MovingPartStep(pPad->GetCarGunUpDown() * TOWTRUCK_HOIST_SPEED_DOWN);
+                m_nSuspensionHydraulics = MIN(TOWTRUCK_HOIST_DOWN_LIMIT, m_nSuspensionHydraulics - nMove);
             }
         }
 
@@ -7491,9 +7787,14 @@ bool CAutomobile::GetTowBarPos(CVector &vecResult, bool bGenericPosOk, CVehicle 
                 bUseMiscA = true;
         }
 
-        if (bUseMiscA && m_aCarNodes[CAR_MISC_A])
+        // Fix from SilentPatch (MIT, by Silent): the Tug's tow bar is its CAR_MISC_B, as its model has no misc_a, so
+        // a vehicle with no CAR_MISC_A tows from its CAR_MISC_B. For the baggage trailers and the stairs PC's Tug had
+        // no tow bar when a trailer looked for one (CTrailer::ScanForTowLink), and the generic one behind its bounding
+        // box once linked
+        RwFrame *pTowBar = m_aCarNodes[CAR_MISC_A] ? m_aCarNodes[CAR_MISC_A] : m_aCarNodes[CAR_MISC_B];
+        if (bUseMiscA && pTowBar)
         {
-            vecResult = RwFrameGetLTM(m_aCarNodes[CAR_MISC_A])->pos;
+            vecResult = RwFrameGetLTM(pTowBar)->pos;
             return true;
         }
 
@@ -7603,7 +7904,7 @@ bool CAutomobile::BreakTowLink()
 // bHeightFound set after the if/else rather than in the else: the two bodies are then the same and both compilers
 // merge them, the else's copy loading the new height itself where the Abs test's keeps it on the x87 stack. Steam's
 // VC10 build showed it (steamw, 2026-11-14): with one `!bHeightFound || ...` body VC10 hoisted that load above the
-// bHeightFound test, where Steam loads it on each path. Earlier drafts' notes (sa_modern#2386, sa_modern#2420 and before) are obsolete.
+// bHeightFound test, where Steam loads it on each path. Earlier drafts' notes (#2386, #2420 and before) are obsolete.
 void CAutomobile::PlaceOnRoadProperly()
 {
     CVector FrontPoint, RearPoint;
@@ -7989,6 +8290,9 @@ void CAutomobile::DoSoftGroundResistance(uint32 &nProcContFlags)
    the geometry flag first; the hydraulic force is multiplied in both arms; the speed tests take CMaths::Abs of the
    forward speed again (an out-of-line call); the wheel ratio loops compare with BILLS_EXTENSION_LIMIT and the roll's
    tests with 1.0f (== as an integer compare) */
+// the roll back onto the wheels a time step (#4956): ROLL_ONTO_WHEELS_FORCE (doubled for a car no player drives) a frame
+// at PC's 25 fps, a frame being 2.0 of time step
+#define ROLL_ONTO_WHEELS_PER_TIME_STEP 0.5f
 void CAutomobile::ProcessSuspension()
 {
     float aWheelSpringForces[MAX_WHEELS] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -8126,6 +8430,12 @@ void CAutomobile::ProcessSuspension()
         fSpeedLimit = 0.04f;
         fRollForce *= 2.0f;
     }
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC rolls a car stuck on its
+    // side back onto its wheels with a turn of ROLL_ONTO_WHEELS_FORCE a frame, so the higher the frame rate, the harder
+    // it's thrown: an Infernus rolled back up at 180 degrees a second at 25 fps, 240 at 140, and at 300 fps it went on
+    // over onto its roof; uncapped (1100 degrees a second) it rolled over and over. Here the roll is per time step,
+    // PC's push a 25 fps frame of 2.0 of time step, so at 25 fps nothing changes
+    fRollForce *= CTimer::GetTimeStep() * ROLL_ONTO_WHEELS_PER_TIME_STEP;
 
     // roll a car stuck on its side (only one side's wheels touching, nearly stopped) back onto its wheels
     if (fForwardSpeed < fSpeedLimit && m_aWheelRatios[FRONT_LEFT_WHEEL] == 1.0f &&
@@ -8146,7 +8456,7 @@ void CAutomobile::ProcessSuspension()
     if (fRoll != -1111.1f)
     {
         CVector vecTempRight = CrossProduct(GetMatrix().GetForward(), CVector(0.0f, 0.0f, 1.0f));
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#1985).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1985).
         // stands in for Android's `DotProduct(GetMatrix().GetRight(), vecTempRight)`, written out as an
         // inlined call's expansion (its two references in a block of their own) without the parentheses round Vector.h's
         // return: with them the rhino's wheel loop loads aWheelRatios[i] before m_fLineLength[i] in -aWheelRatios[i] *
@@ -8170,6 +8480,8 @@ void CAutomobile::ProcessSuspension()
         }
     }
 }
+// the burnout's turn a time step (#4956): PC's push a frame at its 25 fps, a frame being 2.0 of time step
+#define BURNOUT_PUSH_PER_TIME_STEP 0.5f
 // PC's is compiled without optimisation
 #pragma optimize("", off)
 void CAutomobile::ProcessCarWheelPair(int32 nWheel1, int32 nWheel2, float fSteerAngle, CVector *aWheelSpeeds,
@@ -8198,7 +8510,15 @@ void CAutomobile::ProcessCarWheelPair(int32 nWheel1, int32 nWheel2, float fSteer
             fAdhesiveScalar = 0.0f;
             float fBurnoutRotForce = BURNOUT_STEER_MULT * m_fTurnMass * CMaths::Min(1.0f, 3000.0f / m_fTurnMass);
             // the force and the point are swapped (kept as the original has them)
-            ApplyTurnForce(aWheelOffsets[nWheel1], m_fSteerAngle * fBurnoutRotForce * GetMatrix().GetRight());
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC turns a car in a
+            // burnout (gas and brake held at a standstill, the steering turned) with this push a frame, not a time
+            // step, so the higher the frame rate, the faster it spins on the spot: an Infernus turned 176 degrees in 4
+            // s at 25 fps, 265 at 140, 512 at 300 and over 1,400 uncapped. Here the push is per time step, PC's a 25
+            // fps frame (a frame of 2.0 of time step), all of it: the force and the point being swapped, the force (the
+            // wheel's offset) is what's scaled, as the turn it gives also has a part the steering doesn't scale. The
+            // front tyres' grip in a burnout is per time step too (ProcessWheel). At 25 fps nothing changes
+            ApplyTurnForce(aWheelOffsets[nWheel1] * (CTimer::GetTimeStep() * BURNOUT_PUSH_PER_TIME_STEP),
+                           m_fSteerAngle * fBurnoutRotForce * GetMatrix().GetRight());
         }
         else if (!(hFlagsLocal & HF_NOS_INSTALLED) && mod_HandlingManager.IsRearWheelDrive(pHandling->nVehicleID))
         {
@@ -8371,46 +8691,54 @@ void CAutomobile::ProcessCarWheelPair(int32 nWheel1, int32 nWheel2, float fSteer
     {
         if (m_aWheelCounts[nWheel1] <= 0.0f)
         {
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC spins a wheel off
+            // the ground up by 0.1 (back by 0.05) a frame with the throttle on and slows it by 0.95 a frame with it
+            // off, so in a jump the wheels went 12 times faster at 300 fps and stopped in 0.15 s, not 1.8. Here
+            // they're so much a time step and Pow(0.9746794, time step), PC's values a frame at its 25 fps (a frame of
+            // 2.0 of time step), so at 25 fps nothing changes
             if (bDriveWheels && fDriveForce != 0.0f)
             {
                 if (fDriveForce > 0.0f)
                 {
                     if (m_aWheelAngularVelocity[nWheel1] < 1.0f)
-                        m_aWheelAngularVelocity[nWheel1] -= 0.1f;
+                        m_aWheelAngularVelocity[nWheel1] -= WHEEL_AIR_SPIN_UP_PER_TIME_STEP * CTimer::GetTimeStep();
                 }
                 else
                 {
                     if (m_aWheelAngularVelocity[nWheel1] > -1.0f)
-                        m_aWheelAngularVelocity[nWheel1] += 0.05f;
+                        m_aWheelAngularVelocity[nWheel1] += WHEEL_AIR_SPIN_BACK_PER_TIME_STEP * CTimer::GetTimeStep();
                 }
                 m_aWheelPitchAngles[nWheel1] += m_aWheelAngularVelocity[nWheel1] * CTimer::GetTimeStep();
             }
             else
             {
-                m_aWheelAngularVelocity[nWheel1] *= 0.95f;
+                m_aWheelAngularVelocity[nWheel1] *=
+                    CMaths::Pow(WHEEL_AIR_SPIN_SLOW_PER_TIME_STEP, CTimer::GetTimeStep());
                 m_aWheelPitchAngles[nWheel1] += m_aWheelAngularVelocity[nWheel1] * CTimer::GetTimeStep();
             }
         }
 
         if (m_aWheelCounts[nWheel2] <= 0.0f)
         {
+            // as the first wheel's (#4956)
             if (bDriveWheels && fDriveForce != 0.0f)
             {
                 if (fDriveForce > 0.0f)
                 {
                     if (m_aWheelAngularVelocity[nWheel2] < 1.0f)
-                        m_aWheelAngularVelocity[nWheel2] -= 0.1f;
+                        m_aWheelAngularVelocity[nWheel2] -= WHEEL_AIR_SPIN_UP_PER_TIME_STEP * CTimer::GetTimeStep();
                 }
                 else
                 {
                     if (m_aWheelAngularVelocity[nWheel2] > -1.0f)
-                        m_aWheelAngularVelocity[nWheel2] += 0.05f;
+                        m_aWheelAngularVelocity[nWheel2] += WHEEL_AIR_SPIN_BACK_PER_TIME_STEP * CTimer::GetTimeStep();
                 }
                 m_aWheelPitchAngles[nWheel2] += m_aWheelAngularVelocity[nWheel2] * CTimer::GetTimeStep();
             }
             else
             {
-                m_aWheelAngularVelocity[nWheel2] *= 0.95f;
+                m_aWheelAngularVelocity[nWheel2] *=
+                    CMaths::Pow(WHEEL_AIR_SPIN_SLOW_PER_TIME_STEP, CTimer::GetTimeStep());
                 m_aWheelPitchAngles[nWheel2] += m_aWheelAngularVelocity[nWheel2] * CTimer::GetTimeStep();
             }
         }
@@ -8490,8 +8818,12 @@ void CAutomobile::DoHeliDustEffect(float power, float radiusMult)
         CEntity *testEntity;
         bool returnVal = CWorld::ProcessVerticalLine(GetPosition(), -1000.0f, testColPoint, testEntity, true, false,
                                                      false, false, false, false, NULL);
-        float landlevel = testColPoint.GetPosition().z;
-        uint8 surfaceType = testColPoint.GetSurfaceTypeB();
+        // A fix of PC's own bug (#4427): when the line finds nothing below, testColPoint is left as the stack held it,
+        // and PC took the land's height and surface from it, so the dust and the peds' danger event below went by
+        // whatever height that was (Android's is the same). No land found counts as no land: the line's end, -1000,
+        // as waterlevel's default, so only water under the heli raises dust there
+        float landlevel = returnVal ? testColPoint.GetPosition().z : -1000.0f;
+        uint8 surfaceType = returnVal ? testColPoint.GetSurfaceTypeB() : (uint8)SURFACE_TYPE_DEFAULT;
         bool8 isSand = g_surfaceInfos.IsSand(surfaceType);
 
         bool8 isWater = false;

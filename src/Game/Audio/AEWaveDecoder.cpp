@@ -1,7 +1,7 @@
 #include "AEWaveDecoder.h"
 #include <stdio.h>
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the 1000 ms a second of the stream's length and position
+// The numbers left bare in this file (#4452): the 1000 ms a second of the stream's length and position
 
 // real names unknown: named as Android's AEWaveDecoder.h:27-31, which marks them its own, from the format
 // CAEWaveDecoder::Initialise accepts (were 16, 2, and the 4 and 2 bytes per frame and sample); its MIN_STREAM_LENGTH_MS
@@ -77,7 +77,13 @@ void CAEWaveDecoder::SetCursor(long unsigned int ms)
         return;
 
     long int pos = (long int)(((float)ms / 1000.0f) * (float)(m_header.dwSRate * BYTES_PER_FRAME) + sizeof(WaveHeader));
-    pos += pos % BYTES_PER_SAMPLE;
+    // A fix of PC's own bug (#4702): PC's (5033c0) rounds the position to a whole sample (2 bytes), not a whole frame
+    // (a stereo pair, 4), so half the seeks land between a frame's left and right samples: the rest of the track plays
+    // with its channels swapped, and its last read ends 2 bytes short of a frame. When the stream concatenates the next
+    // track in that read (CAEStreamingChannel::FillBuffer), the next decoder fills whole frames and the read comes up
+    // 2 bytes short: in PrepareStream that's taken for the end of the stream (m_bNeedToFinish), and the track stops
+    // after one buffer slot. Here the position goes back to the start of its frame
+    pos -= (pos - (long int)sizeof(WaveHeader)) % BYTES_PER_FRAME;
 
     m_pStream->Seek(pos, SEEK_SET);
 }

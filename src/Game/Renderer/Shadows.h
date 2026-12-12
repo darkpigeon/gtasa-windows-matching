@@ -32,6 +32,9 @@ enum
 #define MAX_PERMANENT_SHADOWS 48  // real name unknown
 #define MAX_POLYBUNCHES 360  // real name unknown
 #define MAX_POLYBUNCH_POINTS 7  // real name unknown
+// the time step of PC's 25 fps frame: a vehicle's or its lights' shadow is cached as a static one only below a frame's
+// worth of that time step of movement (StoreShadowForVehicle, StoreCarLightShadow, #4956)
+#define SHADOW_MOVING_FRAME_TIME_STEP 2.0f
 // ShadowIndexList: a fan of 8 triangles over a polygon bunch's points, 3 indices each. Real names unknown
 #define NUM_SHADOW_FAN_TRIANGLES 8  // real name unknown
 #define SHADOW_INDEX_LIST_SIZE 24  // real name unknown

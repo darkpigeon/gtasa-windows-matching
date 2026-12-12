@@ -6,7 +6,7 @@
 // CSimpleTransform bodies then come ahead of CPlaceable::GetHeading's in the file's own IL, which puts it at 0x74b,
 // 9204 bytes short of the 0x2b3f the precompiled CMaths::ATan2 it calls has in the precompiled header's IL (cmt,
 // 2026-11-26). That gap, not Placeable.h being first, makes it wait to the end of the unit
-// (the symptom of 2026-11-25-1428 (docs/symptoms/README.md) *, 2026-11-26-1812-a-header-inline-waits-*), and so does UpdateSkip, its only
+// (docs/symptoms/2026-11-25-1428-*, 2026-11-26-1812-a-header-inline-waits-*), and so does UpdateSkip, its only
 // out-of-line caller: the original has GetHeading's copy at 441db0, first of the file's late batch, with UpdateSkip
 // in the batch
 #include "../Core/Camera.h"
@@ -57,7 +57,7 @@
 #include "../Renderer/PostEffects.h"
 // entryexits.h after PostEffects.h: the unit parses it itself (build.SHORT_PCH_UNITS), and the original's copy run
 // has CEntryExitManager::ClearEntryExitStack (441200) after CPostEffects::EffectsOff (4411f0), last ahead of the
-// file's own functions (an include fitted to the original's layout, sa_modern#3751 fpa)
+// file's own functions (an include fitted to the original's layout, #3751 fpa)
 #include "entryexits.h"
 #include "../Peds/PlayerPed.h"
 #include "../Renderer/Streaming.h"
@@ -65,7 +65,7 @@
 #include "../Weapons/WeaponInfo.h"
 #include "../Core/Renderer.h"
 
-// The DirectX 9.0b SDK's headers (sa_modern#3339's way to deps). The original's file has d3d9.h's 17 IIDs and ddraw.h's 16
+// The DirectX headers (the Windows SDK's, D3DX's from its NuGet package). The original's file has d3d9.h's 17 IIDs and ddraw.h's 16
 // GUIDs, as <initguid.h> makes them (selectany), ahead of its MAX_HORIZ_MOUSE_ACCEL (859814): 859604-859814, ddraw.h's
 // IID_IDirectDrawGammaControl first and d3d9.h's IID_IDirect3D9 last, cl's reverse definition order, so d3d9.h comes in
 // first. Nothing reads them. After the game's headers, as the precompiled header writes the file's data last defined
@@ -76,8 +76,8 @@
 #ifndef PLATFORM_LINUX // the Linux port defines no DirectX GUIDs (docs/linux-port.md)
 #include <windows.h>
 #include <initguid.h>
-#include "../../../deps/dx90bsdk/sdk/Include/d3d9.h"
-#include "../../../deps/dx90bsdk/sdk/Include/ddraw.h"
+#include <d3d9.h>
+#include <ddraw.h>
 #endif
 
 // Maths.h's DEGTORAD and RADTODEG, which Android's file defines itself: libGTASA puts both of RADTODEG's operations at
@@ -86,7 +86,7 @@
 // Android's definitions (its 63-90), in its order, which the original's .bss (96a840-96ab24) follows. Under the
 // precompiled header the plain ones come out last defined first (f2PlayerStartHeading at 96a840 to ActivePlayers at
 // 96a8b1), then those with a zero initialiser in definition order (bPlayersCannotTargetEachother at 96a8b2 to
-// nPrintFocusHelpCounter at 96a8b8: class K, gtasa-windows-matching#16), then the header constants and the constructed ones
+// nPrintFocusHelpCounter at 96a8b8: class K, #3296), then the header constants and the constructed ones
 // (SkipDestination at 96a8d4 to SavedWeaponSlots at 96a9b8). Nothing on PC reads ShortCutDropOffForMission (96a9a0),
 // ShortCutDropOffOrientationForMission (96a848) or MissionDropOffReadyToBeUsed (96a844), but the original has them
 UInt8 CGameLogic::ActivePlayers;
@@ -120,7 +120,7 @@ CWeapon CGameLogic::SavedWeaponSlots[NUM_WEAPON_SLOTS];
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's gamelogic.cpp has 17 of their 17 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 // The functions are in libGTASA's definition order (its decl_lines, which Android's file follows). Those that call a
 // function defined further down wait for it: IsPlayerAllowedToGoInThisDirection and IsPlayerUse2PlayerControls on
@@ -203,13 +203,18 @@ void CGameLogic::Update()
         }
         else if (DistBetweenPlayers > MaxPlayerDistance && nPrintFocusHelpCounter < COOP_FOCUS_HELP_MAX_TIMES)
         {
-            if (OldDistBetweenPlayers <= MaxPlayerDistance && CTimer::GetTimeInMilliseconds() > nPrintFocusHelpTimer)
+            // A fix of PC's own (#4427, wrapA, camA): PC tests only `now > nPrintFocusHelpTimer` here and below, so a
+            // time set before the clock wrapped past 2^32 ms (49.7 days) held the help back for 49.7 days, and one
+            // set (now + 15, 30 or 60 s) in the last minute before the wrap was passed at once. The clock's signed
+            // difference decides, with 0 (none) passed, as in PC's test
+            if (OldDistBetweenPlayers <= MaxPlayerDistance &&
+                CTimer::HasPassedOrUnset(nPrintFocusHelpTimer))
             {
                 CHud::SetHelpMessage(TheText.Get("WRN1_2P"), false, false, false);
                 nPrintFocusHelpTimer = CTimer::GetTimeInMilliseconds() + COOP_FOCUS_HELP_FIRST_DELAY;
                 nPrintFocusHelpCounter++;
             }
-            else if (CTimer::GetTimeInMilliseconds() > nPrintFocusHelpTimer)
+            else if (CTimer::HasPassedOrUnset(nPrintFocusHelpTimer))
             {
                 CHud::SetHelpMessage(TheText.Get("WRN2_2P"), false, false, false);
                 nPrintFocusHelpTimer = CTimer::GetTimeInMilliseconds() + COOP_FOCUS_HELP_REPEAT_DELAY;
@@ -478,7 +483,10 @@ void CGameLogic::Update()
 
             CMessages::ClearMessages(false);
             CHud::SetHelpMessage(NULL, true, false, false);
-            CCarCtrl::ClearInterestingVehicleList();
+            // Fix from SilentPatch (MIT, by Silent): busted, the player's car goes to the impound. The list of vehicles
+            // of interest (the ones the player used) was emptied here, just before ClearExcitingStuffFromArea, which
+            // impounds only the vehicles on it, so the player's car was removed and nothing impounded. The list is
+            // left to RestorePlayerStuffDuringResurrection, which empties it after
             CGarages::CloseHideOutGaragesBeforeSave();
             CWorld::ClearExcitingStuffFromArea(pPlayerInfo->GetPos(), RESTART_CLEAR_AREA_RANGE, true);
 
@@ -983,7 +991,7 @@ void CGameLogic::UpdateSkip()
 
     // after mission first, where Android tests SK_READY_TO_GO first
     if ((SkipState == SK_READY_TO_GO_AFTER_MISSION || SkipState == SK_READY_TO_GO) &&
-        CTimer::GetTimeInMilliseconds() > SkipTimer + SKIP_OFFER_TIME)
+        CTimer::GetTimeInMilliseconds() - SkipTimer > SKIP_OFFER_TIME)  // PC: `now > SkipTimer + SKIP_OFFER_TIME` (#4427)
     {
         SkipState = SK_INACTIVE;
     }
@@ -1005,7 +1013,11 @@ void CGameLogic::UpdateSkip()
         }
         break;
     case SK_FADEOUT:
-        if (CTimer::GetTimeInMilliseconds() > SkipTimer)
+        // A fix of PC's own (#4427, wrapA): PC tests `now > SkipTimer` here and in SK_FADEIN, so a trip skip taken just
+        // before the clock wrapped past 2^32 ms (49.7 days) left the screen black and the controls off for 49.7 days
+        // (or went at once when the sum came out past it). SkipTimer is always a moment ahead: the clock's signed
+        // difference. The offer's test above is the time since SkipTimer, an unsigned difference
+        if (CTimer::HasPassed(SkipTimer))
         {
             float Distance = 0.0f;
             CVector2D Temp;
@@ -1058,7 +1070,7 @@ void CGameLogic::UpdateSkip()
         }
         break;
     case SK_FADEIN:
-        if (CTimer::GetTimeInMilliseconds() > SkipTimer)
+        if (CTimer::HasPassed(SkipTimer))  // PC: `now > SkipTimer` (#4427)
         {
             SkipState = SK_INACTIVE;
             CPad::GetPad(0)->EnableControlsShortCut();

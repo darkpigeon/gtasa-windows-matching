@@ -108,7 +108,7 @@ static const float TEST_BASE_LIGHTING_VAL = 0.05f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Renderer.cpp has 45 of their 48 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 void CRenderer::Init()
 {
@@ -128,13 +128,19 @@ void CRenderer::ConstructRenderList()
     ms_lowLodDistScale = 1.0f;
     ms_bInTheSky = false;
 
-    CPed *pPlayer = FindPlayerPed();
+    // Fix from SilentPatch (MIT, by Silent): with a remote-controlled vehicle (Supply Lines' plane, the RC cars) the
+    // camera follows it, not CJ, but the main map test for the camera height's LOD distance scale and the in-the-sky
+    // test were CJ's: CJ's area and height, and FindPlayerVehicle without the remote vehicle. With CJ outside the main
+    // map the scale stayed 1, so LODs were drawn from too near; the remote vehicle is taken in his place
+    CEntity *pPlayer = FindPlayerPed();
+    if (CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle)
+        pPlayer = CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle;
     if (pPlayer && pPlayer->GetAreaCode() == AREA_MAIN_MAP)
     {
         float groundHeight = TheCamera.CalculateGroundHeight(0);
         float buildingHeight = TheCamera.CalculateGroundHeight(2);
         if (pPlayer->GetPosition().z - groundHeight > 50.0f && pPlayer->GetPosition().z - buildingHeight > 10.0f &&
-            FindPlayerVehicle())
+            FindPlayerVehicle(-1, true))
             ms_bInTheSky = true;
 
         float height = TheCamera.GetPosition().z;
@@ -546,8 +552,8 @@ void LimitFrustumVector(CVector &vec, const CVector &origin, float minZ)
 }
 
 // (tagacc, 2026-11-15) MATCHES with the gbCameraStill dot product written out as `(x + z) + y` (cl evaluates the
-// bracketed pair first, z ahead of x by rank, then y), cast to float. Was FAKEMATCH sa_modern#2661 (accepted, class B on
-// gtasa-windows-matching#16): PC-only code, and Steam goes
+// bracketed pair first, z ahead of x by rank, then y), cast to float. Was FAKEMATCH #2661 (accepted, class B on
+// #3296): PC-only code, and Steam goes
 // against it: VC10 gives Steam's bytes from DotProduct's x, y, z text, and from this one only with the cast (the inline's
 // float store and reload) and then still in this term order. Every other order or bracket placement differs.
 // (cl2661, 2026-11-18) The logging compiler on DotProduct's text: oldCameraView's .y and .z are $62 and $61, the
@@ -577,7 +583,7 @@ void LimitFrustumVector(CVector &vec, const CVector &origin, float minZ)
 // (sched, 2026-11-15) Every code byte is the original's now: libGTASA's columns put each frustumTri line's whole
 // right-hand side at one column (1362-1371, 1389-1398; GetObjectsInFrustum's 2641-2646 too), so the original used a
 // macro there, and WORLD_TO_SECTOR/WORLD_TO_LOD_SECTOR in LOD_SECTOR_TO_WORLD's bracket style give the last block the
-// 24 sa_modern#615 nodes the scheduler regions below needed (single brackets: 52 bytes; double for 50 only: 22). Left: the
+// 24 #615 nodes the scheduler regions below needed (single brackets: 52 bytes; double for 50 only: 22). Left: the
 // gbCameraStill DotProduct's terms, z x y in the original and y z x here (+13f, +152, +160; the static's .bss lines
 // follow from them), unchanged by the macros; swapped arguments, GetMatrix().GetForward() and a swapped subtraction
 // don't turn them.
@@ -595,7 +601,7 @@ void LimitFrustumVector(CVector &vec, const CVector &origin, float minZ)
 // 1 to 5 stores to distinct globals after m_pFirstPersonVehicle leave the pushes after the seventh store (the original:
 // the second). In a scratch copy of this function the pushes' place in the last block moved with statements well before
 // the first call (the `*= 0.2f` lines, the copies of points 5, 6, 9 and 10), and not with 0 to 15 declarations ahead of
-// the callback, so it isn't a symbol number (the symptom of 2026-11-12-1637 (docs/symptoms/README.md) )
+// the callback, so it isn't a symbol number (docs/symptoms/2026-11-12-1637)
 // (rgn, 2026-11-13) The pushes' place is a scheduler region (symptom 2026-11-13-0353): the block from oldCameraPosn to
 // the end is one block of 82+82+82+23 sched nodes, and the pushes can't issue before the last region, which starts at
 // the second block's frustumTri[3].y here. The original's last region starts at frustumTri[0].y, so the block needs
@@ -634,7 +640,7 @@ void CRenderer::ScanWorld()
     CWorld::AdvanceCurrentScanCode();
 
     if ((TheCamera.GetPosition() - oldCameraPosn).MagnitudeSqr() < 16.0f &&
-        // Accepted as the original's (PC-only brackets, class B, gtasa-windows-matching#16, maintainer 2026-11-20; was FAKEMATCH sa_modern#2661).
+        // Accepted as the original's (PC-only brackets, class B, #3296, maintainer 2026-11-20; was FAKEMATCH #2661).
         // DotProduct(TheCamera.m_cameraMatrix.GetForward(), oldCameraView) gives y, z, x; the original
         // has z, x, y
         (float)((TheCamera.m_cameraMatrix.GetForward().x * oldCameraView.x +

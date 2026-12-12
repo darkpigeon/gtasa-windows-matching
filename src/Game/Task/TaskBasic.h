@@ -241,7 +241,7 @@ class CTaskSimpleOnEscalator : public CTaskSimpleStandStill
 {
 public:
     CTaskSimpleOnEscalator()
-        : CTaskSimpleStandStill(0, true, false, 8.0f)  // gtasa-windows-matching#32: the stand still's blend delta, as Android has it
+        : CTaskSimpleStandStill(0, true, false, 8.0f)  // #4452: the stand still's blend delta, as Android has it
     {
     }
     virtual ~CTaskSimpleOnEscalator() {}
@@ -402,7 +402,7 @@ public:
     virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_DEAD; }
     virtual bool MakeAbortable(CPed *pPed, const int iPriority, const CEvent *pEvent) { return true; }
     virtual bool ProcessPed(CPed *pPed);
-    // the full-grown blood pool's radius, ProcessPed's 5000 * 0.00015f (gtasa-windows-matching#32). libGTASA declares it here
+    // the full-grown blood pool's radius, ProcessPed's 5000 * 0.00015f (#4452). libGTASA declares it here
     // (TaskBasic.h:814) with no code; PC's copy is EventHandler.obj's 4b8760, among TaskBasic.h's copies, for
     // ComputeDeadPedResponse
     static float GetMaxBloodPoolRadius() { return 5000 * 0.00015f; }
@@ -1422,7 +1422,7 @@ class CScriptedBrainTaskStoreEntry
 public:
     CPed *m_pPed;
 private:
-    char m_name[8];  // gtasa-windows-matching#32: a scripted brain's name, as Android has it
+    char m_name[8];  // #4452: a scripted brain's name, as Android has it
 public:
     CTask *m_pTask;
     CScriptedBrainTaskStoreEntry()
@@ -1458,7 +1458,7 @@ public:
 class CTaskComplexUseScriptedBrain : public CTaskComplex
 {
     bool m_bIsAborting;
-    char m_name[8];  // gtasa-windows-matching#32: likewise
+    char m_name[8];  // #4452: likewise
     CTask *m_pTaskBeingPerformed;
 public:
     CTaskComplexUseScriptedBrain(const char *);

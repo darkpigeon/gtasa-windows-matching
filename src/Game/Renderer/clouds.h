@@ -49,6 +49,8 @@ extern RwTexture *gpMoonMask;
 // MOVING_FOG_SPREAD_Z up and down), and how many time steps it takes to fade in or out. Real names unknown: Android
 // has the literals
 #define MOVING_FOG_WIND 0.06f  // real name unknown
+// the volumetric clouds' and the moving fog's drift is the wind's a 25 fps frame (#4956): this share of it a time step
+#define CLOUD_DRIFT_PER_TIME_STEP 0.5f
 #define MOVING_FOG_SPREAD 58.0f  // real name unknown
 #define MOVING_FOG_SPREAD_Z 5.0f  // real name unknown
 #define MOVING_FOG_FADE_TIME 300.0f  // real name unknown

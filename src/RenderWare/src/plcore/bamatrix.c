@@ -7,7 +7,7 @@
 #include <math.h>
 
 /* The numbers left in this file: a matrix's four rows (right, up, at, pos; row 3 the position), the degrees in a
-   half turn (180), and the free list's 256 is its block size (gtasa-windows-matching#32) */
+   half turn (180), and the free list's 256 is its block size (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bamatrix.c#1 $";
@@ -32,58 +32,48 @@ static RwInt32 _rwMatrixFreeListBlockSize = 256; /* a free list's default block 
 static RwInt32 _rwMatrixFreeListPreallocBlocks = 1;
 
 /* _rwMatrixSetMultFn to RwMatrixOptimize (7f12c0-7f189f) are this file's in Android, though config/functions.csv lists them
- * under baframe.cpp (sa_modern#361). */
+ * under baframe.cpp (#361). */
 
-/* libGTASA's rows (205-251) give every element the same text, over three lines (four for the position): each
- * product bracketed, the sum left to right in Android's order, the position's matB->pos last, and one more bracket
- * round the whole sum. The first line's columns (`= ( (matA`) leave one character more between the `=` and the first
- * product's bracket, which the columns can't tell from a space; with VC6 a second bracket there is 88 bytes off, so
- * it's RW's `( (` spacing (as in rwplcore.h's RwV3dDotProductMacro). Android's text has every product bare and the
- * position as matB->pos + (x + y + z). */
+/* The ports' (#4927): dstMat = matA * matB worked out a row at a time, each row of matA read whole before that row of
+ * dstMat is written, as PC's own multiply, the x87 _rwIntelx86AsmMatrixMultiply that d3d9device.c hands
+ * _rwMatrixSetMultFn (x86matml.asm), does. So dstMat may be matA, as the game asks for: Interior_c::CalcMatrix
+ * multiplies m_mat by its entity's matrix into m_mat itself. The C form below, which the ports used (their drivers
+ * set no multiply, or NULL), writes right.x before it reads matA->right.x again for right.y: every procedural
+ * interior's matrix was garbage there, and the 24/7s, burglary houses and offices were furnished and peopled
+ * somewhere else, so they looked empty. matB still mustn't be dstMat, as for the asm. */
 static void MatrixMultiply(RwMatrix *dstMat, const RwMatrix *matA, const RwMatrix *matB)
 {
-    dstMat->right.x = ( (matA->right.x * matB->right.x) +
-                        (matA->right.y * matB->up.x) +
-                        (matA->right.z * matB->at.x) );
-    dstMat->right.y = ( (matA->right.x * matB->right.y) +
-                        (matA->right.y * matB->up.y) +
-                        (matA->right.z * matB->at.y) );
-    dstMat->right.z = ( (matA->right.x * matB->right.z) +
-                        (matA->right.y * matB->up.z) +
-                        (matA->right.z * matB->at.z) );
+    const RwV3d *rowsA[4];
+    RwV3d *rowsDst[4]; /* right, up, at and pos */
+    RwInt32 i;
 
-    dstMat->up.x = ( (matA->up.x * matB->right.x) +
-                     (matA->up.y * matB->up.x) +
-                     (matA->up.z * matB->at.x) );
-    dstMat->up.y = ( (matA->up.x * matB->right.y) +
-                     (matA->up.y * matB->up.y) +
-                     (matA->up.z * matB->at.y) );
-    dstMat->up.z = ( (matA->up.x * matB->right.z) +
-                     (matA->up.y * matB->up.z) +
-                     (matA->up.z * matB->at.z) );
+    rowsA[0] = &matA->right;
+    rowsA[1] = &matA->up;
+    rowsA[2] = &matA->at;
+    rowsA[3] = &matA->pos;
+    rowsDst[0] = &dstMat->right;
+    rowsDst[1] = &dstMat->up;
+    rowsDst[2] = &dstMat->at;
+    rowsDst[3] = &dstMat->pos;
 
-    dstMat->at.x = ( (matA->at.x * matB->right.x) +
-                     (matA->at.y * matB->up.x) +
-                     (matA->at.z * matB->at.x) );
-    dstMat->at.y = ( (matA->at.x * matB->right.y) +
-                     (matA->at.y * matB->up.y) +
-                     (matA->at.z * matB->at.y) );
-    dstMat->at.z = ( (matA->at.x * matB->right.z) +
-                     (matA->at.y * matB->up.z) +
-                     (matA->at.z * matB->at.z) );
+    for (i = 0; i < 4; i++)
+    {
+        const RwReal x = rowsA[i]->x;
+        const RwReal y = rowsA[i]->y;
+        const RwReal z = rowsA[i]->z;
+        RwV3d row;
 
-    dstMat->pos.x = ( (matA->pos.x * matB->right.x) +
-                      (matA->pos.y * matB->up.x) +
-                      (matA->pos.z * matB->at.x) +
-                      matB->pos.x );
-    dstMat->pos.y = ( (matA->pos.x * matB->right.y) +
-                      (matA->pos.y * matB->up.y) +
-                      (matA->pos.z * matB->at.y) +
-                      matB->pos.y );
-    dstMat->pos.z = ( (matA->pos.x * matB->right.z) +
-                      (matA->pos.y * matB->up.z) +
-                      (matA->pos.z * matB->at.z) +
-                      matB->pos.z );
+        row.x = x * matB->right.x + y * matB->up.x + z * matB->at.x;
+        row.y = x * matB->right.y + y * matB->up.y + z * matB->at.y;
+        row.z = x * matB->right.z + y * matB->up.z + z * matB->at.z;
+        if (i == 3)
+        {
+            row.x += matB->pos.x;
+            row.y += matB->pos.y;
+            row.z += matB->pos.z;
+        }
+        *rowsDst[i] = row;
+    }
 }
 
 RwBool _rwMatrixSetMultFn(rwMatrixMultFn multMat)
@@ -167,8 +157,8 @@ RwReal _rwMatrixIdentityError(const RwMatrix *matrix)
     RwReal error_w;
 
     /* The three differences from 1 bracketed alike: their bracket nodes put VC6's scheduler region edge where the
-     * original's at.x and up.x copies show it (the symptom of 2026-11-13-1532 (docs/symptoms/README.md) *); bare, those copies come one multiply
-     * early. Only the first one moves anything; the y and z ones compile the same either way (sa_modern#2274) */
+     * original's at.x and up.x copies show it (docs/symptoms/2026-11-13-1532-*); bare, those copies come one multiply
+     * early. Only the first one moves anything; the y and z ones compile the same either way (#2274) */
     error_x = (mx->x - ((RwReal)1));
     error_x = error_x * error_x + mx->y * mx->y + mx->z * mx->z;
 
@@ -619,7 +609,7 @@ RwMatrix *RwMatrixOrthoNormalize(RwMatrix *dst, const RwMatrix *src)
     return MatrixOrthoNormalize(dst, src);
 }
 
-/* Written as libGTASA's rows have it (sa_modern#2287, r15c-checked): the SDK header's RwV3dScale, vLeading's rows with the
+/* Written as libGTASA's rows have it (#2287, r15c-checked): the SDK header's RwV3dScale, vLeading's rows with the
  * product bracketed twice more, and the axes' rows as ((vCrossed.c) +/- (vScaled.c)). Each concatenation returns after
  * its copy (the original gives each its own epilogue), and vLeading's and vCrossed's products have each operand
  * bracketed, as an SDK macro expands them, which the x87 instructions' order needs (rw3a). */

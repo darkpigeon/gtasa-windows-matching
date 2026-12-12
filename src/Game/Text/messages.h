@@ -84,7 +84,7 @@ public:
     static void Display(Bool8 bBeforeFade);
     static Int16 CutString(Int16 CharNum, char *pInString, char **ppCutStrings);
     static void AddMessage(char *pText, UInt32 Duration, UInt16 Colour, bool bAddToPrevBriefs);
-    // FAKEMATCH (gtasa-windows-matching#33): no definition and no caller (phones.cpp's strings are char * since sa_modern#4819): kept as Camera.cpp's
+    // FAKEMATCH (#4831): no definition and no caller (phones.cpp's strings are char * since #4819): kept as Camera.cpp's
     // count payment, as CCam::Process_DW_HeliChaseCam (51a740) has no room downward
     static void AddMessage(GxtChar *pText, UInt32 Duration, UInt16 Colour, bool bAddToPrevBriefs);
     static void AddMessageJumpQ(char *pText, UInt32 Duration, UInt16 Colour, bool bAddToPrevBriefs);

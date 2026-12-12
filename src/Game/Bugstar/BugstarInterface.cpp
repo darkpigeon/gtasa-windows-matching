@@ -167,7 +167,7 @@ CBugstarInterface::~CBugstarInterface()
 }
 
 // SendMsg and CreateBug in the header's declaration order, after the destructor: SendMsg then waits for SendData, and
-// comes out after ~CBug's and the scalar deleting destructor's copies, as the original's 509190 does (sa_modern#3751)
+// comes out after ~CBug's and the scalar deleting destructor's copies, as the original's 509190 does (#3751)
 int CBugstarInterface::SendMsg(unsigned int msg_id, void *data, unsigned int data_size)
 {
     m_socket = m_network->Connect(m_port, m_target_ip);
@@ -186,7 +186,7 @@ int CBugstarInterface::SendMsg(unsigned int msg_id, void *data, unsigned int dat
 void CBugstarInterface::CreateBug(float x, float y, float z, char *grid, char *owner, void *screen,
                                   unsigned int screen_size)
 {
-    char tmp[64];  // gtasa-windows-matching#32: room for a coordinate printed with %f
+    char tmp[64];  // #4452: room for a coordinate printed with %f
 
     CBug bug;
 

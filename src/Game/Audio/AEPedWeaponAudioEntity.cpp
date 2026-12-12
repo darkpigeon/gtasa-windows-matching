@@ -3,7 +3,7 @@
 #include "../Peds/Ped.h"
 #include "../Peds/PedIntelligence.h"
 #include "../Weapons/Weapon.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c9d0-84ca70, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c9d0-84ca70, #383)
 #include "../Vehicles/handlingMgr.h"
 
 void CAEPedWeaponAudioEntity::AddAudioEvent(tAudioEvent AudioEvent)
@@ -68,7 +68,7 @@ void CAEPedWeaponAudioEntity::Service()
         {
             CWeapon *pWeapon = m_pParentPed->GetWeapon();
 
-            // Accepted as the original's: classes S1 and U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#3464; see
+            // Accepted as the original's: classes S1 and U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3464; see
             // docs/decompiling.md, "Statements the asm shows").
             // PC's original tests the pointer (lea/test/je), and libGTASA can't tell: under r15c its code and DWARF
             // are the same with and without the test (clang drops it), and row 98:17 puts the member right after

@@ -1,6 +1,6 @@
 #include "Debug.h"
 // not in Android's, but the original's file works out Camera.h and handlingMgr.h's constants at startup (84d9f0-84da90,
-// sa_modern#383): their stores follow Debug.cpp's globals in .bss
+// #383): their stores follow Debug.cpp's globals in .bss
 #include "Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
@@ -10,7 +10,7 @@
 // there, defined first so that it comes last
 // real name unknown: nothing refers to it: a placeholder for what the original has there (was unk_b717d0)
 int32 nUnusedB717D0;
-char gString[352];  // gtasa-windows-matching#32: Android's size, for both (Debug.h says why it declares no size)
+char gString[352];  // #4452: Android's size, for both (Debug.h says why it declares no size)
 char gString2[352];
 
 int16 CDebug::ms_nCurrentTextLine;

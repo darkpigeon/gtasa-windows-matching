@@ -1,5 +1,5 @@
-// FAKEMATCH (gtasa-windows-matching#38): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): AEUserRadioTrackManager.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Audio/AEUserRadioTrackManager.h"
 #include "TaskPartner.h"
 #include "../Animation/AnimBlendAssociation.h"
@@ -35,7 +35,7 @@ const float CTaskComplexWalkAlongsidePed::ms_fTargetSlowDownDist = 5.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TaskPartner.cpp has 39 of their 39 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 CTaskComplexPartner::CTaskComplexPartner(char *idString, CPed *pPartner, bool8 isLeader, float meetDist, bool8 fineTune,
                                          int32 numLoops, CVector targetPos)
@@ -165,7 +165,14 @@ CTask *CTaskComplexPartner::CreateNextSubTask(CPed *pPed)
             CTaskComplexPartner *pTaskPartner =
                 (CTaskComplexPartner *)m_pPartner->GetPedIntelligence()->FindTaskActiveByType(m_taskType);
             pTaskPartner->SetFirstToTargetFlag(false);
-            pTaskPartner->SetTargetPos(&m_targetPosOther);
+            // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). Only the leader works out
+            // m_targetPosOther (CalcTargetPositions, for its partner), and the constructor leaves it as the task pool's
+            // slot held it (Android's too). So when the partner got to its point first, it gave the leader its unset
+            // m_targetPosOther as the leader's meeting point, and a leader still waiting for its point walked to
+            // wherever the slot's old bytes said (to NaN, and its position became NaN, with some). The leader's point
+            // is its own, so only the leader passes its partner's on
+            if (m_isLeader)
+                pTaskPartner->SetTargetPos(&m_targetPosOther);
             return new CTaskSimpleStandStill(PARTNER_STAND_TIME, false, false, 8.0f);
         }
     }
@@ -229,7 +236,12 @@ CTask *CTaskComplexPartner::CreateFirstSubTask(CPed *pPed)
         CTaskComplexPartnerChat *pChatTask = (CTaskComplexPartnerChat *)this;
         if (pChatTask->m_useAudio)
         {
-            if (CAEPedSpeechAudioEntity::RequestPedConversation(pPed, m_pPartner) == false)
+            // A fix of PC's own crash (#4427, GTA_FIXES: the wiki's Fixes page). The partner is a registered reference,
+            // so it's NULL once that ped is deleted, and a scripted task (TASK_CHAT_WITH_CHAR) can still be waiting in
+            // this ped's events then. ControlSubTask checks for that (IsPartnerStillValid), but this first sub task
+            // asks for the conversation first, and RequestPedConversation reads the partner's speech through NULL. Here
+            // no partner counts as a refused conversation, and ControlSubTask ends the task
+            if (m_pPartner == NULL || CAEPedSpeechAudioEntity::RequestPedConversation(pPed, m_pPartner) == false)
             {
                 if (!pChatTask->m_defaultToNonAudio)
                 {
@@ -263,7 +275,12 @@ CTask *CTaskComplexPartner::ControlSubTask(CPed *pPed)
 
     if (m_pSubTask->GetTaskType() == CTaskTypes::TASK_COMPLEX_GO_TO_POINT_AND_STAND_STILL)
     {
-        m_timeout++;
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC counts the walk to the
+        // meeting point in frames and gives the partner task up after 150 of them: 6 s at 25 fps, but 2.5 s at 60 and
+        // 1.07 s at 140, so two peds 8 m apart never got to greet each other from 60 fps. Here the count goes up once
+        // for every 40 ms of the game clock, PC's frame at its 25 fps
+        // (across the clock's wrap past 2^32 ms too, #4427, wrapA: the plain difference came out -26213 as an int16)
+        m_timeout += (int16)CTimer::GetStepsElapsed(PARTNER_GOTO_TIMEOUT_STEP_MS);
         if (m_timeout > PARTNER_GOTO_TIMEOUT)
         {
             if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL))
@@ -431,7 +448,7 @@ CTaskComplexPartnerDeal::CTaskComplexPartnerDeal(char *idString, CPed *pPartner,
     // the two apart. The qualified CTaskComplexPartnerDeal::GetTaskType() would put libGTASA's GetTaskType copies
     // first in its object, which they aren't. cl 13 makes this call direct, which puts this class's GetTaskType copy
     // at TaskPartner.h's place, first in the object, where the original has it; the constant leaves it at the vtable
-    // anchor (U, sa_modern#4269)
+    // anchor (U, #4269)
     m_taskType = GetTaskType();
     strcpy(m_animString, "gangs");
 }
@@ -500,7 +517,7 @@ CTaskComplexPartnerGreet::CTaskComplexPartnerGreet(char *idString, CPed *pPartne
     : CTaskComplexPartner(idString, pPartner, isLeader, meetDist, true, 1, targetPos)
 {
     m_subType = subType;
-    // The call, not the constant, as in CTaskComplexPartnerDeal's constructor (U, sa_modern#4269)
+    // The call, not the constant, as in CTaskComplexPartnerDeal's constructor (U, #4269)
     m_taskType = GetTaskType();
     strcpy(m_animString, "gangs");
 }
@@ -622,7 +639,7 @@ CTaskComplexPartnerChat::CTaskComplexPartnerChat(char *idString, CPed *pPartner,
                                                  CVector targetPos)
     : CTaskComplexPartner(idString, pPartner, isLeader, meetDist, false, numLoops, targetPos)
 {
-    // The call, not the constant, as in CTaskComplexPartnerDeal's constructor (U, sa_modern#4269)
+    // The call, not the constant, as in CTaskComplexPartnerDeal's constructor (U, #4269)
     m_taskType = GetTaskType();
     m_chatStarted = false;
     m_useAudio = useAudio;
@@ -864,7 +881,7 @@ CTaskComplexPartnerShove::CTaskComplexPartnerShove(char *idString, CPed *pPartne
     : CTaskComplexPartner(idString, pPartner, isLeader, meetDist, false, numLoops, targetPos)
 {
     m_numLoops = numLoops;
-    // The call, not the constant, as in CTaskComplexPartnerDeal's constructor (U, sa_modern#4269)
+    // The call, not the constant, as in CTaskComplexPartnerDeal's constructor (U, #4269)
     m_taskType = GetTaskType();
 }
 

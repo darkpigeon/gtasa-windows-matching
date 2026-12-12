@@ -82,6 +82,8 @@ class CVehicle;
 #define FIGHT_CONTROL_ATTACK_TIME_RATE_MULT 0.7f  // real name unknown
 #define FIGHT_CONTROL_SHUFFLE_ROLL_MASK 15  // real name unknown
 #define FIGHT_CONTROL_SIDESTEP_ROLL_MASK 63  // real name unknown
+// the step the block, shuffle and side step chances are drawn in (#4956): PC's 25 fps frame, 40 ms
+#define FIGHT_CONTROL_ROLL_FRAME_MS 40
 #define FIGHT_CONTROL_RANGE_TOLERANCE 0.1f  // real name unknown
 #define FIGHT_CONTROL_MIN_RANGE 0.8f  // real name unknown
 #define FIGHT_CONTROL_NUM_BOX_PLANES 4  // real name unknown: ComputeEntityBoundingBoxPlanes' four sides
@@ -401,7 +403,7 @@ public:
                 (MCOMBO_FLAG_NO_HIT_FALL << m_nCurrentMove)) != 0;
     }
     int8 GetCurrentCommand() const { return m_nLastCommand; }
-    // libGTASA's DWARF declares this (TaskAttack.h:183); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (TaskAttack.h:183); no libGTASA unit defines it: a payment (#2103)
     tMeleeComboSet &GetMeleeComboData();
     float GetStrikeDamage(CPed *pPed);
     bool BeHitWhileBlocking(CPed *pPed, CPed *pAttacker, int8 nAttackCombo, int8 nAttackMove);
@@ -536,7 +538,7 @@ public:
         return m_bFiredGun && m_nLastCommand != GCOMMAND_FIRE && m_nLastCommand != GCOMMAND_FIREBURST;
     }
     bool GetIsFiring() const { return m_nLastCommand == GCOMMAND_FIRE || m_nLastCommand == GCOMMAND_FIREBURST; }
-    // libGTASA's DWARF declares this (TaskAttack.h:337); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (TaskAttack.h:337); no libGTASA unit defines it: a payment (#2103)
     bool GetIsAiming() const;
     bool GetIsReloading() const { return m_nLastCommand == GCOMMAND_RELOAD && m_pAnim; }
     CAnimBlendAssociation *GetAnim() { return m_pAnim; }
@@ -544,7 +546,7 @@ public:
     // a byte as on Android's bool, but its copy (61c250) returns it as it is, and CTaskSimpleGunControl::ProcessPed
     // turns it into a bool
     bool8 IsLineOfSightBlocked() { return m_bBlockedLOS; }
-    // libGTASA's DWARF declares this (TaskAttack.h:342); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (TaskAttack.h:342); no libGTASA unit defines it: a payment (#2103)
     void SetLineOfSightBlocked(bool);
     void StartCountDown(uint8 nNumIdleFrames, bool bMax);
     void ClearAnim(CPed *pPed);
@@ -589,7 +591,7 @@ public:
     virtual bool MakeAbortable(CPed *pPed, const int iPriority, const CEvent *pEvent);  // vtable 7
     virtual bool ProcessPed(CPed *pPed);  // vtable 9
     void SetAimImmediate(const bool b) { m_bAimImmediate = b; }
-    // libGTASA's DWARF declares this (TaskAttack.h:446); no libGTASA unit defines it: a payment (sa_modern#2103)
+    // libGTASA's DWARF declares this (TaskAttack.h:446); no libGTASA unit defines it: a payment (#2103)
     int8 GetFiringTask();
     bool IsLineOfSightBlocked() { return m_bBlockedLOS; }
     void ChangeFiringTask(int8 nFiringTask, CEntity *pTargetEntity, CVector *pTargetPos, CVector *pMoveTarget);

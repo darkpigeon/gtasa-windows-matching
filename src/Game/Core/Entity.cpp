@@ -5,13 +5,13 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Entity.cpp has 88 of their 88 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 // PC-only, with no name anywhere: this file's first two copies (5327c0, 5327d0) are bare jumps to nvc and nvcClump,
 // so the original called those through inlines taking the same arguments
 // The inlines are written from their copies; their real names, owner, header and which calls went through them
-// aren't known (was FAKEMATCH sa_modern#2870; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on
-// gtasa-windows-matching#16)
+// aren't known (was FAKEMATCH #2870; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on
+// #3296)
 // real name unknown: named from what it does: an invented inline that calls nvc (was sub_5327C0)
 inline void UpdateAtomicDNColours(RpAtomic *pAtomic, RwBool bForce)
 {
@@ -37,6 +37,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "../Control/replay.h"
 #include "../Control/script.h"
 #include "../Effects/fx.h"
+#include "../Effects/fxManager.h"
 #include "../ModelInfo/ClumpModelInfo.h"
 #include "../Pipes/CustomBuildingRenderer.h"
 #include "../Renderer/Coronas.h"
@@ -218,7 +219,7 @@ void CEntity::CreateEffects()
 
             RwFrameSetIdentity(rsFrame);
 
-            // RV (gtasa-windows-matching#16): libGTASA's axisX/axisY/axisZ are function-local statics (DW_OP_addr, 313-315), but PC builds
+            // RV (#3296): libGTASA's axisX/axisY/axisZ are function-local statics (DW_OP_addr, 313-315), but PC builds
             // them on the stack, and `static const RwV3d` gives other bytes (sta, rvn, 2026-11-21)
             const RwV3d axisX = {1.0f, 0.0f, 0.0f};
             const RwV3d axisY = {0.0f, 1.0f, 0.0f};
@@ -478,6 +479,10 @@ void CEntity::DeleteRwObject()
 {
     if (m_pRwObject)
     {
+        // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): effects made on the entity's own
+        // matrix (GetRwMatrix: a car's or helicopter's explosion, a gunshot's flash and smoke) would go on reading it
+        // after its frame is freed here, as when a blown-up car is deleted while its explosion still plays
+        g_fxMan.DetachFromMatrices(GetRwMatrix(), 1);
         if (RwObjectGetType(m_pRwObject) == rpATOMIC)
         {
             RpAtomic *pAtomic = (RpAtomic *)m_pRwObject;
@@ -488,6 +493,14 @@ void CEntity::DeleteRwObject()
         else if (RwObjectGetType(m_pRwObject) == rpCLUMP)
         {
             RpClump *pClump = (RpClump *)m_pRwObject;
+            // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): effects attached to one of the
+            // clump's bones (a gang member's exhale) would go on reading its matrices after they're freed here
+            if (IsClumpSkinned(pClump))
+            {
+                RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+                if (pHierarchy)
+                    g_fxMan.DetachFromMatrices(RpHAnimHierarchyGetMatrixArray(pHierarchy), pHierarchy->numNodes);
+            }
             if (IsClumpSkinned(pClump))
                 RpClumpForAllAtomics(pClump, AtomicRemoveAnimFromSkinCB, NULL);
             RpClumpDestroy(pClump);
@@ -641,7 +654,7 @@ RpMaterial *MaterialUpdateUVAnimCB(RpMaterial *material, void *data)
 
 // The original's frame and out-of-line calls come from reading the camera's right vector through TheCamera.GetMatrix():
 // that raises operator*(CVector, float)'s early inline score from 11 to 14, so it stays a call as in the original (rinl,
-// sa_modern#2053). The missile's branch skips a replay's playback (PC only). The flare's Max takes its arithmetic argument in
+// #2053). The missile's branch skips a replay's playback (PC only). The flare's Max takes its arithmetic argument in
 // brackets, which schedules the corona's `push 1` after the size's fmul as the original does (tiny7).
 void CEntity::PreRender()
 {
@@ -666,7 +679,19 @@ void CEntity::PreRender()
             }
         }
 
-        pBaseModel->IncreaseAlpha();
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC adds
+        // MI_ALPHA_FADE_IN_STEP (16) to a newly streamed model's alpha each frame, so a building's or tree's
+        // high-detail model fades in over its LOD in 0.64 s at 25 fps and in 0.05 s at 300 fps, where it pops in.
+        // Here the step is taken once for every 40 ms of the game clock the frame starts (PC's 25 fps frame), so at
+        // 25 fps, where every frame starts one, nothing changes. IncreaseAlpha's arithmetic, its steps at once. None
+        // when the game clock went back (a replay's start sets it to the recording's first frame): a negative count
+        // took the alpha below 0, whose uint8 conversion is undefined (UBSan, #4427)
+        // Written out, not CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back) this difference is
+        // negative and the frame takes no step, where GetStepsElapsed counts the wrap's steps (docs/timers.md)
+        int32 FadeSteps = MAX(0, (int32)(CTimer::GetTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS -
+                                         CTimer::GetPreviousTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS));
+        pBaseModel->SetAlpha(
+            (uint8)CMaths::Min(MI_ALPHA_OPAQUE, pBaseModel->GetAlpha() + MI_ALPHA_FADE_IN_STEP * FadeSteps));
 
         if (pAtomicModel)
             UpdateAtomicDNColours(pAtomicModel->GetAtomic(), false);

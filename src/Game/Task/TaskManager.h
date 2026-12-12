@@ -59,7 +59,7 @@ public:
     void FlushImmediately();
     // libGTASA's DWARF declares CountTasks, CountEvents and DeleteTaskOnServerMachine here and the two static ones
     // below (TaskManager.h:110-113, 136-137), as Android's TaskManager.h does, and no unit of libGTASA defines them;
-    // they pay for the count-fragile units' header moves (sa_modern#3499)
+    // they pay for the count-fragile units' header moves (#3499)
     int CountTasks(SArray<CTask *> &) const;
     int CountEvents() const;
     void DeleteTaskOnServerMachine(CTask *);

@@ -5,7 +5,7 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (8516b0-851750, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (8516b0-851750, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
@@ -39,7 +39,7 @@ void CPedType::LoadPedData()
     s_native fid;
     char *pLine;
     char *pToken;
-    char aString[32];  // gtasa-windows-matching#32: one of ped.dat's words, Android's size
+    char aString[32];  // #4452: one of ped.dat's words, Android's size
     char *seps = (char *)" ,\t";
     uint32 nHates = 0;
     uint32 nDislikes = 0;
@@ -54,7 +54,7 @@ void CPedType::LoadPedData()
         if (*pLine == '#' || *pLine == '\0')
             continue;
 
-        sscanf(pLine, "%s", aString);
+        sscanf(pLine, "%31s", aString);
 
         if (!strcmp(aString, "Hate"))
         {

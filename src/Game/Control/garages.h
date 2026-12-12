@@ -140,7 +140,7 @@ public:
     UInt32 FlagsLocal;
     UInt16 Bits;
     UInt16 ModelIndex;
-    int16 CarMods[15];  // gtasa-windows-matching#32: Vehicle.h's NUM_VEHICLE_UPGRADES, which this header doesn't include
+    int16 CarMods[15];  // #4452: Vehicle.h's NUM_VEHICLE_UPGRADES, which this header doesn't include
     UInt8 Colour1;
     UInt8 Colour2;
     UInt8 Colour3;
@@ -279,18 +279,18 @@ public:
     bool IsAnyCarBlockingDoor();
     Int32 CountCarsWithCenterPointWithinGarage(CEntity *pException);
     void RemoveCarsBlockingDoorNotInside();
-    // libGTASA's DWARF declares this (garages.h:230); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:230); no libGTASA unit defines it: a payment (#3499)
     bool IsNonPlayerCarTouchingGarage();
     static void BuildRotatedDoorMatrix(CEntity *pDoor, float RotationAmount);
-    // libGTASA's DWARF declares this (garages.h:232); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:232); no libGTASA unit defines it: a payment (#3499)
     void UpdateCrusherAngle();
-    // libGTASA's DWARF declares this (garages.h:233); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:233); no libGTASA unit defines it: a payment (#3499)
     void UpdateCrusherShake(float, float);
     Int32 FindMaxNumStoredCarsForGarage();
     void OpenThisGarage();
     void CloseThisGarage();
     float CalcDistToGarageRectangleSquared(float X, float Y);
-    // libGTASA's DWARF declares this (garages.h:247); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:247); no libGTASA unit defines it: a payment (#3499)
     void FindDoorsEntities();
     // libGTASA's DWARF declares this (garages.h:248); no libGTASA unit defines it
     void FindDoorsEntitiesSectorList(CPtrList &, bool);
@@ -381,17 +381,17 @@ public:
     static bool HasCarBeenDroppedOffYet(Int16 NumGarage);
     static void DeActivateGarage(Int16 NumGarage);
     static void ActivateGarage(Int16 NumGarage);
-    // libGTASA's DWARF declares this (garages.h:337); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:337); no libGTASA unit defines it: a payment (#3499)
     static Int32 QueryCarsCollected(Int16);
-    // libGTASA's DWARF declares this (garages.h:338); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:338); no libGTASA unit defines it: a payment (#3499)
     static bool HasImportExportGarageCollectedThisCar(Int16, Int32);
     static bool IsGarageOpen(Int16 NumGarage);
     static bool IsGarageClosed(Int16 NumGarage);
-    // libGTASA's DWARF declares this (garages.h:341); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:341); no libGTASA unit defines it: a payment (#3499)
     static bool HasThisCarBeenCollected(Int16, Int32);
     static bool HasResprayHappened(Int16 NumGarage);
     static bool IsThisCarWithinGarageArea(Int16 NumGarage, CEntity *pEntity);
-    // libGTASA's DWARF declares this (garages.h:344); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (garages.h:344); no libGTASA unit defines it: a payment (#3499)
     static bool HasCarBeenCrushed(Int32);
     static bool IsPointInAGarageCameraZone(CVector Coors);
     static bool CameraShouldBeOutside();

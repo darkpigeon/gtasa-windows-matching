@@ -15,10 +15,10 @@
 #include "../Renderer/RealTimeShadow.h"
 #include "../Renderer/Shadows.h"
 #include "../RwStuff/handy.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (850060-850100, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (850060-850100, #383)
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the full alpha, the smallest time step (0.01f),
+// The numbers left bare in this file (#4452), Android's literals too: the full alpha, the smallest time step (0.01f),
 // the ground probe's 5 m and the lighting's 0.1f rate
 
 CCutsceneObject::CCutsceneObject()
@@ -26,7 +26,11 @@ CCutsceneObject::CCutsceneObject()
       m_vecAddPos(0.0f, 0.0f, 0.0f)
 {
     ObjectCreatedBy = CUTSCENE_OBJECT;
-    m_boneIndex = 0;
+    // 64-bit: m_boneIndex is half of the union, so clearing it left the other half of m_pFrame as the pool slot's last
+    // object had it, and IsAttachedToMatrix() true: SetupCutsceneToStart then didn't place the object, nor PreRender
+    // and ProcessControl move it, and cutscene actors and props were missing at random (#5198). PC's 32-bit store
+    // clears the whole pointer
+    m_pFrame = NULL;
     m_pObj = NULL;
     SetStatus(STATUS_SIMPLE);
     SetUsesCollision(false);
@@ -94,7 +98,7 @@ void CCutsceneObject::SetModelIndex(uint32 index)
 // operator= (`push eax`), where the original loads the temporary's address again (`lea`): the original's are implicit
 // conversions through matrix.h's `CMatrix(RwMatrix *, bool = false)`, whose temporaries cl pushes with `lea`, and the
 // first one's destructor runs before SetWasPostponed(false), at the end of its statement
-// (docs/decompiling.md (symptom 2026-11-14-0158, listed in docs/symptoms/README.md)). Named locals did the same,
+// (docs/symptoms/2026-11-14-0158-an-implicit-conversions-temporary-is-pushed-with-lea.md). Named locals did the same,
 // the first only in a block of its own.
 void CCutsceneObject::ProcessControl()
 {

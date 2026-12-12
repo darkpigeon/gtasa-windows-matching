@@ -5,11 +5,11 @@
 #include "../Peds/PedAttractor.h"
 #include "../RwStuff/MemoryMgr.h"
 #include "../RwStuff/TxdStore.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (8544f0-854590, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (8544f0-854590, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the road sign flags' two-bit fields as 1-4
+// The numbers left bare in this file (#4452) are Android's literals too: the road sign flags' two-bit fields as 1-4
 // lines, 2-16 letters and palettes 0-3 (0 is the largest count), and the older entry/exit format, 4 bytes shorter
 
 RwInt32 g2dEffectPluginOffset;
@@ -111,9 +111,10 @@ void CScriptedEffectPair::Flush()
     m_iPartnerTask1 = -1;
     m_iPartnerUseMode1 = -1;
     m_iEffect2 = -1;
-    // original bug: m_iPartnerTask2 is never reset, as this resets m_iPartnerTask1 again. The store above is then dead, and
-    // only this one is left, between m_iEffect2 and m_iWaitingTask2.
-    m_iPartnerTask1 = -1;
+    // PC reset m_iPartnerTask1 a second time here and never m_iPartnerTask2. The stock game never reads it: nothing calls
+    // CScriptedEffectPairs::AddPair, so no effect has a pair. Code that adds pairs and flushes them for reuse kept a stale
+    // partner task in the second half.
+    m_iPartnerTask2 = -1;
     m_iWaitingTask2 = -1;
     m_iPartnerUseMode2 = -1;
     m_bUsePartnerImmediately = false;
@@ -531,7 +532,7 @@ uint16 C2dEffect::Roadsign_GetPaletteIDFromFlags(CRoadsignAttrFlags rsFlags)
     return palID;
 }
 
-// FAKEMATCH (gtasa-windows-matching#28): libGTASA has this constructor in class in 2DEffect.h. Defined here, it comes out where the
+// FAKEMATCH (#4399): libGTASA has this constructor in class in 2DEffect.h. Defined here, it comes out where the
 // original's 2dEffect.obj has it (6fa6d0, ahead of Init); in class it inlines the later Flush and waits until last.
 inline CEffectUserList::CEffectUserList()
 {

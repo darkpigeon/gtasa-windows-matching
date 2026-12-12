@@ -10,7 +10,7 @@
 
 static CColPoint aTempPedColPts[MAX_COLLISION_POINTS];
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: FindZCoorForPed's probes start 0.5f above the
+// The numbers left bare in this file (#4452) are Android's literals too: FindZCoorForPed's probes start 0.5f above the
 // spot, the second 0.1f across from the first, and the ped stands 1.0f above the higher hit. Named since: the defaults,
 // the car test's sphere and the probes' depth and no-ground heights (pedplacement.h)
 

@@ -50,7 +50,7 @@ struct _rwD3D9NativeRaster
 #define D3D9NATIVEWRITEBLOCKSIZE 1024 /* real name unknown */
 #define D3D9NATIVEWRITEBLOCKSHIFT 10 /* real name unknown */
 
-/* The bare numbers left (gtasa-windows-matching#32): a compressed level's pitch is a row of 4x4 DXT blocks, so it has height >> 2 of them;
+/* The bare numbers left (#4452): a compressed level's pitch is a row of 4x4 DXT blocks, so it has height >> 2 of them;
    the filter mode is filterAddressing's low byte and the U and V addressing modes the 4 bits at 8 and 12 */
 
 RwBool _rwD3D9NativeTextureGetSize(void *sizeOut, void *textureIn, RwInt32 unused3);

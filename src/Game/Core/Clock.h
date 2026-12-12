@@ -16,6 +16,9 @@
 #define CLOCK_MAX_DAYS_PER_MONTH 31  // real name unknown
 #define CLOCK_START_HOUR 12  // real name unknown
 #define CLOCK_START_DAY_OF_WEEK 4  // real name unknown
+// the time-lapse cheat's step: a game minute for every 40 ms of the game clock (CClock::Update, #4956), PC's frame at its
+// 25 fps, where PC moves it on a minute a frame
+#define CLOCK_TIME_LAPSE_FRAME_MS 40
 
 class CClock
 {

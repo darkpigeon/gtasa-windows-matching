@@ -122,6 +122,11 @@ public:
 #define PLAYER_HUNGRY_STAT_LOSS 25.0f  // real name unknown
 // the upside-down checks in a row (two each when fully upside down) that set the player's car on fire
 #define PLAYER_MAX_UPSIDE_DOWN_CHECKS 6  // real name unknown
+// how often the upside-down check is made (CPlayerInfo::Process, #4956): every 32 of PC's frames at its 25 fps
+#define PLAYER_UPSIDE_DOWN_CHECK_MS 1280
+// how often the HUD's money counter takes a step towards the money (CPlayerInfo::Process, #4956): once a frame at PC's
+// 25 fps
+#define DISPLAY_SCORE_STEP_MS 40
 
 // 0x190 bytes: CWorld::Players[2] runs up to CWorld::ms_aSectors. PC has no bGetOject: m_skinName follows CrossHair.
 class CPlayerInfo
@@ -220,12 +225,12 @@ public:
     void CancelPlayerEnteringCars(CVehicle *pSpecificCar);
     void MakePlayerSafe(bool bSafeState, float ExtinguishRange);
     void BlowUpRCBuggy(bool bCauseExplosion);
-    // libGTASA's DWARF declares this (player.h:355); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (player.h:355); no libGTASA unit defines it: a payment (#3499)
     void AwardMoneyForExplosion(CVehicle *);
     void SetPlayerSkin(const char *pSkinName);
     void LoadPlayerSkin();
     void DeletePlayerSkin();
-    // libGTASA's DWARF declares these (player.h:360-361); no libGTASA unit defines them: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares these (player.h:360-361); no libGTASA unit defines them: a payment (#3499)
     void ResetHavocCaused();
     Int32 ReturnHavocCaused();
     void AddHealth(Int32 Amount);
@@ -236,7 +241,7 @@ public:
 };
 
 // Only FindPlayerPed's default is Android's (its player.h has no other): the others' are a convenience the maintainer
-// asked for (sa_modern#3358, 2026-11-19), -1 being the local player and false what nearly every FindPlayerVehicle call passes.
+// asked for (#3358, 2026-11-19), -1 being the local player and false what nearly every FindPlayerVehicle call passes.
 // A default argument changes nothing cl generates, as the caller still pushes the value.
 CVector FindPlayerCoors(Int32 Player = -1);
 const CVector &FindPlayerSpeed(Int32 Player = -1);

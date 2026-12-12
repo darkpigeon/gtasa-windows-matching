@@ -32,7 +32,7 @@
 #include "../Weapons/WeaponInfo.h"
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the timer's minutes and seconds (60000 and
+// The numbers left bare in this file (#4452) are Android's literals too: the timer's minutes and seconds (60000 and
 // 1000 ms), the time limit kept in seconds, CalcFade's 255 (full alpha, faded in and out over DARKEL_FADE_TIME), the
 // drop shadow's black, and the weapon anims' instant blend out (-1000.0f: AnimBlendAssociation.h's
 // ANIM_INSTANT_BLEND_DELTA, which this file doesn't include)
@@ -363,7 +363,7 @@ void CDarkel::DealWithWeaponChangeAtEndOfFrenzy()
     // (aud36) libGTASA's DWARF declares RealWeaponType at 898 with no row there, loads WeaponType at 900:6 (an `if (`'s
     // condition) and starts RealWeaponType's range in r4 after the select ([+1e,+10e)): set in both arms, no
     // initialiser. The compare and select sit at 903:2, the then-arm's closing brace. An r15c splice of this text into
-    // Android's file gives all three; sa_modern#3956's one-case switch and Android's `= WeaponType` + `if` give [+16,+1e)
+    // Android's file gives all three; #3956's one-case switch and Android's `= WeaponType` + `if` give [+16,+1e)
     eWeaponType RealWeaponType;
 
     if (WeaponType == WEAPONTYPE_UZI_DRIVEBY)

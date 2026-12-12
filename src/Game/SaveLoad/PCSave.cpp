@@ -6,7 +6,7 @@
 #include "../Text/text.h"
 #include <stdio.h>
 #include <string.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (851c30-851cd0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (851c30-851cd0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
@@ -18,12 +18,14 @@ C_PcSave PcSaveHelper;
 char DefaultPCSaveFileName[MAX_PATH];
 char TopLineEmptyFile[27] = "THIS FILE IS NOT VALID YET";
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: TopLineEmptyFile's size (its text and NUL),
+// The numbers left bare in this file (#4452) are Android's literals too: TopLineEmptyFile's size (its text and NUL),
 // DeleteSlot's unused 300000 (the DWARF's constant) and the months 1 to 12 of the save's date, each with its MONTHn key
 
+// (fix) PC's sprintf calls here wrote the user's folder and a slot's name into MAX_PATH buffers unbounded: a folder near
+// MAX_PATH long ran past them. Each is bounded (a name cut short is a file that won't open, which the menu reports)
 void C_PcSave::SetSaveDirectory(const char *pDirName)
 {
-    sprintf(DefaultPCSaveFileName, "%s\\%s", pDirName, "GTASAsf");
+    snprintf(DefaultPCSaveFileName, sizeof(DefaultPCSaveFileName), "%s\\%s", pDirName, "GTASAsf");
 }
 
 Int8 C_PcSave::SaveSlot(int8 SlotNum)
@@ -41,7 +43,7 @@ Int8 C_PcSave::SaveSlot(int8 SlotNum)
 
 void C_PcSave::GenerateGameFilename(int SlotIndex, char *pString)
 {
-    sprintf(pString, "%s%i%s", DefaultPCSaveFileName, SlotIndex + 1, ".b");
+    snprintf(pString, MAX_PATH, "%s%i%s", DefaultPCSaveFileName, SlotIndex + 1, ".b");  // callers' are MAX_PATH long
 }
 
 bool C_PcSave::DeleteSlot(int8 SlotNumber)
@@ -53,7 +55,7 @@ bool C_PcSave::DeleteSlot(int8 SlotNumber)
     int AmountWritten = 0;  // AmountWritten, AmountToGo unused: libGTASA's DWARF (452 const 0, 453 const 300000)
     int AmountToGo = 300000;
 
-    sprintf(FileToUse, "%s%i.b", DefaultPCSaveFileName, SlotNumber + 1);
+    snprintf(FileToUse, sizeof(FileToUse), "%s%i.b", DefaultPCSaveFileName, SlotNumber + 1);
 
     DeleteFileA(FileToUse);
 
@@ -100,7 +102,11 @@ void C_PcSave::PopulateSlotInfo()
         {
             // past the first block's tag ("BLOCK")
             CFileMgr::Seek(FileHandle, SAVE_BLOCK_TAG_LENGTH, 0);
-            CFileMgr::Read(FileHandle, (char *)&slotData, sizeof(slotData));
+            // (fix) PC took slotData as read even when the file was shorter (an empty file from a save on a full
+            // disk): its mission name and date were whatever the stack held. A short file's are empty, so the slot is
+            // listed, and CheckDataNotCorrupt below marks it corrupted
+            if (CFileMgr::Read(FileHandle, (char *)&slotData, sizeof(slotData)) != (int32)sizeof(slotData))
+                memset(&slotData, 0, sizeof(slotData));
             if (strncmp((char *)slotData.m_MissionName, TopLineEmptyFile, sizeof(TopLineEmptyFile) - 1) != 0)
             {
                 *CGenericGameStorage::GetSlotPC(SlotIndex) = SLOT_FILLED;

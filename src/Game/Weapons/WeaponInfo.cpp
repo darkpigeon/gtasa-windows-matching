@@ -1,10 +1,10 @@
 #include <string.h>
 // Entity.h ahead of WeaponInfo.h, where Android has it after: the original's WeaponInfo.obj has CWeaponInfo()'s copy
-// (743c30) where it comes only with Entity.h's IL read first on the one precompiled header (gtasa-windows-matching#34). As Android's
+// (743c30) where it comes only with Entity.h's IL read first on the one precompiled header (#4885). As Android's
 // (TweakFloat's: libGTASA's DWARF has the typedef from Entity.h here)
 #include "../Core/Entity.h"
 #include "WeaponInfo.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (855d50-855df0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (855d50-855df0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #include "../Core/Stats.h"

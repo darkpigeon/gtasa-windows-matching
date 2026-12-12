@@ -1,6 +1,6 @@
-// FAKEMATCH (gtasa-windows-matching#35): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
+// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL. The original's unit parsed more IL of its
 // own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (gtasa-windows-matching#34)
+// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include "font.h"
 
@@ -18,15 +18,16 @@
 #include "../RwStuff/TxdStore.h"
 #include "../skeleton/skeleton.h"
 #include "../Text/messages.h"
-// Android's include: with it, ParseToken comes out in the original's place (sa_modern#3750)
+// Android's include: with it, ParseToken comes out in the original's place (#3750)
 #include "../Text/text.h"
-// the original's file works out Camera.h's constants at startup (854d80, sa_modern#383)
+// the original's file works out Camera.h's constants at startup (854d80, #383)
 #include "../Core/Camera.h"
 #include "../Core/Debug.h"
 
 #include "Sprite.h"
+#include "PadGlyphs.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too (the font buffer's 52 is twice Android's 26),
+// The numbers left bare in this file (#4452) are Android's literals too (the font buffer's 52 is twice Android's 26),
 // most explained where they're used: PrintChar's texture insets, the 3-character tokens, the text buffers, the font
 // buffer's room kept free and its 4-byte alignment (& 3), the subscripts of fonts.dat's widths (num[0] to num[7], a
 // line's FONT_PROP_WIDTHS_PER_LINE), FindSubFontCharacter's character map, foreign_table and
@@ -236,7 +237,7 @@ void CFont::LoadFontValues()
         if (*pLine == '#' || *pLine == 0)
             continue;
 
-        sscanf(pLine, "%s", title);
+        sscanf(pLine, "%31s", title);
 
         if (!strcmp(title, "[TOTAL_FONTS]"))
         {
@@ -293,10 +294,12 @@ void CFont::Shutdown()
 
     fontTxdId = CTxdStore::FindTxdSlot("ps2btns");
     CTxdStore::RemoveTxdSlot(fontTxdId);
+
+    CPadGlyphs::Shutdown();  // #5634
 }
 
 // a button symbol's width at the current scale, as PrintChar draws it and RenderFontBuffer steps past it. Its own
-// parentheses are what RenderFontBuffer needs (sa_modern#1766)
+// parentheses are what RenderFontBuffer needs (#1766)
 // real name unknown: named from its use in CFont::PrintChar and RenderFontBuffer (was UNK_MACRO_719840)
 #define BUTTON_SPRITE_WIDTH() (RenderState.ScaleY * 17.0f)
 // a button symbol's top and bottom below the text's y, at the current scale (PrintChar). Real names unknown: Android
@@ -319,6 +322,15 @@ void CFont::PrintChar(float x, float y, uint8 Character)
 {
     if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f || RsGlobal.screenWidth < x)
         return;
+
+    // a pad's button glyph (#5634): square, in the box PC gives its PS2 symbols
+    if (PS2Symbol >= FO_PAD_GLYPH_FIRST)
+    {
+        CRect rect(x, y + RenderState.ScaleY * BUTTON_SPRITE_TOP, x + CPadGlyphs::Width(RenderState.ScaleY),
+                   y + RenderState.ScaleY * BUTTON_SPRITE_BOTTOM);
+        CPadGlyphs::Draw(PS2Symbol - FO_PAD_GLYPH_FIRST, rect, RenderState.Colour.alpha);
+        return;
+    }
 
     if (PS2Symbol)
     {
@@ -456,6 +468,14 @@ void CFont::RenderFontBuffer()
                 RenderState.Colour = rgba;
         }
 
+        // A string that ends on a token (ZERO2's fuel counter "FUEL ~1~", a closing "~w~") has nothing left to draw.
+        // PC went on to its terminator as character 0 - ' ' = 224. A sub-font leaves that as 224, past fonts.dat's 209
+        // widths (Size[].x[224], out of bounds), and PrintChar drew its cell after the string: row 14 of the texture's
+        // 12.8, so the HUD's clamped last texel row, empty in font2 (the counters' style) but a white bar in font1 (the
+        // heading style). Android stops here too. A button token (PS2Symbol) at the end is still drawn below
+        if (*pBufferPosn == '\0' && !PS2Symbol)
+            continue;
+
         ThisChar = *pBufferPosn - ' ';
 
         if (RenderState.ExtraFont)
@@ -469,7 +489,9 @@ void CFont::RenderFontBuffer()
         if (!PS2Symbol || !RenderState.Shadow)
             PrintChar(x, y, ThisChar);
 
-        if (PS2Symbol)
+        if (PS2Symbol >= FO_PAD_GLYPH_FIRST)
+            x += RenderState.EdgeAmount + CPadGlyphs::Width(RenderState.ScaleY);
+        else if (PS2Symbol)
         {
             x += RenderState.EdgeAmount + BUTTON_SPRITE_WIDTH();
         }
@@ -631,7 +653,7 @@ void CFont::PrintStringFromBottom(float x, float Bottomy, char *pCharacters)
 
     NumberLines = GetNumberLines(x, Bottomy, pCharacters);
 
-    // the line's height written out, where Android's calls GetHeight: the original has no copy of font.h's inline (sa_modern#3901)
+    // the line's height written out, where Android's calls GetHeight: the original has no copy of font.h's inline (#3901)
     Bottomy -= NumberLines * (HALF_GLYPH_HEIGHT(Details.ScaleY, FONT_GLYPH_SIZE) + Details.ScaleY * FONT_LINE_SPACING);
 
     if (Details.Slope != 0.0f)
@@ -682,7 +704,7 @@ void CFont::ProcessStringToDisplay(float x, float y, char *pCharacters)
     ProcessCurrentString(true, x, y, pCharacters);
 }
 
-// A stand-in for text neither binary can recover (was FAKEMATCH sa_modern#2647), accepted on class K's footing (gtasa-windows-matching#16,
+// A stand-in for text neither binary can recover (was FAKEMATCH #2647), accepted on class K's footing (#3296,
 // 2026-11-20): the loop's second term, `&& *pNewStringChars`, rests on the original's asm, not on any source. It's
 // redundant, and it gives the original's second `cmp byte ptr [esi], 0; je` on the way into the loop, with its own
 // load. libGTASA's loop line (1561) has rows [9 41~]: the load at column 9 and the compare and branch at 41. r15c puts
@@ -692,7 +714,7 @@ void CFont::ProcessStringToDisplay(float x, float y, char *pCharacters)
 // leaves no rows. cl 13 folds a constant flag (`bool isAscii = true;`, which the DWARF lists at 1553 as const 1) before
 // it makes any code, so on PC the term is a real second read. An `if` round the loop shares one load with the loop's
 // test instead.
-// colour2's (sa_modern#2632) store placement is the original's: the newline arm's LineCharStart/NumberSpaces/LastWordEndx/
+// colour2's (#2632) store placement is the original's: the newline arm's LineCharStart/NumberSpaces/LastWordEndx/
 // FirstWord resets after the fCurrentX if/else; TempCoorx = x in else arms; FirstWord, PreviousColourTokenUsed and
 // LastWordEndx set ahead of the fCurrentX test; and fCurrentX zeroed at its declaration and again in the else arm.
 // (ccv, 2026-11-18) Android's text with these placements, compiled with r15c, gives libGTASA's location lists for all
@@ -720,7 +742,7 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y, char *
     CRGBA original_colour = Details.Color;
 
     FirstWord = true;
-    // RV (gtasa-windows-matching#16): libGTASA's location list starts PreviousColourTokenUsed at a constant 0 from +0x3c, which Android's
+    // RV (#3296): libGTASA's location list starts PreviousColourTokenUsed at a constant 0 from +0x3c, which Android's
     // initialiser reproduces under r15c, and so does an assignment after the colour copy. Its address goes to
     // ParseToken, so cl 13 keeps the store where it's written: as an initialiser it's 716 bytes off from +0x11
     PreviousColourTokenUsed = 0;
@@ -808,7 +830,7 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y, char *
 
             NewLine = false;
 
-            // the line's height written out, where Android's calls GetHeight: the original has no copy of font.h's inline (sa_modern#3901)
+            // the line's height written out, where Android's calls GetHeight: the original has no copy of font.h's inline (#3901)
             fCurrentY += HALF_GLYPH_HEIGHT(Details.ScaleY, FONT_GLYPH_SIZE) + Details.ScaleY * FONT_LINE_SPACING;
 
             if (Details.Centre || Details.RightJustify)
@@ -875,27 +897,32 @@ void CFont::GetTextRect(CRect *pRect, float x, float y, char *pCharacters)
 {
     UInt8 NumberLines = GetNumberLines(x, y, pCharacters);
 
+    // Fix from SilentPatch (MIT, by Silent; found there by Wesser): a text box's padding scales to the resolution.
+    // PC's is 4 pixels at every resolution (FONT_TEXT_RECT_MARGIN), where the text and its box are laid out on the
+    // 640 x 448 screen and scaled, so at a higher resolution a text's background box hugged its text
+    const float MarginX = SCALE_HUD_X(FONT_TEXT_RECT_MARGIN);
+    const float MarginY = SCALE_HUD_Y(FONT_TEXT_RECT_MARGIN);
+
     if (Details.Centre)
     {
-        pRect->left = x - (Details.Centrex * 0.5f + FONT_TEXT_RECT_MARGIN);
-        pRect->right = x + (Details.Centrex * 0.5f + FONT_TEXT_RECT_MARGIN);
+        pRect->left = x - (Details.Centrex * 0.5f + MarginX);
+        pRect->right = x + (Details.Centrex * 0.5f + MarginX);
     }
     else if (Details.RightJustify)
     {
-        pRect->left = Details.RightJustifyWrap - FONT_TEXT_RECT_MARGIN;
-        pRect->right = x + FONT_TEXT_RECT_MARGIN;
+        pRect->left = Details.RightJustifyWrap - MarginX;
+        pRect->right = x + MarginX;
     }
     else
     {
-        pRect->left = x - FONT_TEXT_RECT_MARGIN;
-        pRect->right = Details.WrapEnd + FONT_TEXT_RECT_MARGIN;
+        pRect->left = x - MarginX;
+        pRect->right = Details.WrapEnd + MarginX;
     }
 
-    pRect->top = y - FONT_TEXT_RECT_MARGIN;
-    // the line's height written out, where Android's calls GetHeight: the original has no copy of font.h's inline (sa_modern#3901)
+    pRect->top = y - MarginY;
     pRect->bottom =
         y + (HALF_GLYPH_HEIGHT(Details.ScaleY, FONT_GLYPH_SIZE) + Details.ScaleY * FONT_LINE_SPACING) * NumberLines +
-        FONT_TEXT_RECT_MARGIN;
+        MarginY;
 }
 
 float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUsingWithScriptValues)
@@ -928,6 +955,20 @@ float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUs
                 return Width;
 
             pCharacters++;
+
+            // A pad's button glyph (#5634) is as wide as it's drawn (CFont::RenderFontBuffer), so that the lines it's
+            // on wrap and box right. PC's tokens, its PS2 symbols' too, are measured as nothing
+            if (CPadGlyphs::GlyphOfToken(*pCharacters) >= 0 && pCharacters[1] == '~')
+            {
+                if (!bUsingWithScriptValues)
+                    Width += Details.EdgeSpace + CPadGlyphs::Width(Details.ScaleY);
+                else
+                {
+                    const intro_text_line &text = CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame];
+                    Width += text.ScriptTextEdge + CPadGlyphs::Width(text.ScriptTextYScale);
+                }
+            }
+
             while (*pCharacters != '~')
                 pCharacters++;
             pCharacters++;
@@ -1000,7 +1041,7 @@ char *CFont::ParseToken(char *pCharacters, CRGBA &color, bool8 shadow, char *lat
         if (!shadow)
         {
             uint32 r, g, b;
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2397).
+            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2397).
             // the DWARF has only r, g and b. With red's product in its Min call too, as Android has
             // it, cl stores the int for the fild after the first push; green's and blue's are Android's (lev2,
             // 2026-11-21: with fRed, either or both in place match; without it, every set differs)
@@ -1097,6 +1138,11 @@ char *CFont::ParseToken(char *pCharacters, CRGBA &color, bool8 shadow, char *lat
     case 'N':
     case 'n':
         NewLine = true;
+        break;
+    default:
+        // a pad's button glyph (#5634)
+        if (CPadGlyphs::GlyphOfToken(*pCharacters) >= 0)
+            PS2Symbol = FO_PAD_GLYPH_FIRST + CPadGlyphs::GlyphOfToken(*pCharacters);
         break;
     }
 
@@ -1374,6 +1420,16 @@ uint8 CFont::RemapCharacterWithoutGraphic(uint8 Character)
     else if (Character > 155)
         Character = 0;
     return Character;
+}
+
+const CFontDetails &CFont::GetDetails()
+{
+    return Details;
+}
+
+void CFont::SetDetails(const CFontDetails &NewDetails)
+{
+    Details = NewDetails;
 }
 
 void RenderFontBuffer()

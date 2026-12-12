@@ -53,6 +53,11 @@ uint8 *FxMemoryPool_c::GetMem(s_native numBytes, int32 alignment)
 // Android's is empty. This build shrinks the pool to what's been used.
 void FxMemoryPool_c::Optimise()
 {
-    m_pMem = (uint8 *)CMemoryMgr::Realloc(m_pMem, m_currByte, 0);
-    m_size = m_currByte;
+    // The ports leave the pool as it is, as Android's empty Optimise does (#4660): the blueprints loaded into it point
+    // into it, and PC's heap shrinks a block in place where a C library's realloc may move it (glibc under qemu-user
+    // does, as macOS's malloc can when the size drops to a smaller size class), which left every pointer dangling.
+    // Fix from SilentPatch (MIT, by Silent): its "heap corruption fix" removes LoadFxProject's call to this (5c25d3),
+    // the only one. Nothing in the language keeps a shrinking realloc in place, and if the block moves, every
+    // blueprint, key table and emitter particle the effects project loaded into the pool is freed memory the game
+    // goes on using; so GTA_FIXES keeps the whole pool too, at the cost of the unused part of its 1 MB
 }

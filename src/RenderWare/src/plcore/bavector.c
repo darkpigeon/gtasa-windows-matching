@@ -134,12 +134,12 @@ static RwV3d *VectorMultPoint(RwV3d *pointOut, const RwV3d *pointIn, const RwMat
 static RwV3d *VectorMultVectors(RwV3d *pointsOut, const RwV3d *pointsIn, RwInt32 numPoints, const RwMatrix *matrix);
 static RwV3d *VectorMultVector(RwV3d *pointOut, const RwV3d *pointIn, const RwMatrix *matrix);
 
-/* The rows are libGTASA's (sa_modern#1937): scale first in each product, and each increment written out as
- * ((image) + ( (scale) * (member))), which gives the scheduler the original's region edge (rwsched: 12 sa_modern#611 nodes more
+/* The rows are libGTASA's (#1937): scale first in each product, and each increment written out as
+ * ((image) + ( (scale) * (member))), which gives the scheduler the original's region edge (rwsched: 12 #611 nodes more
  * than the earlier `+=` forms). The pos sums need two more float brackets each than VectorMultPoint's
  * ((image) + (pos)) (130 bytes off; with 1, 3 or 5 brackets in all it doesn't match either), and libGTASA's columns for
  * them ([22 34 49]: the `=`, the `+` and pos.x) leave room for brackets only in the two places that would otherwise
- * be spaces, after the `=` and after the `+` (sa_modern#2325): any other place moves a column, as the earlier
+ * be spaces, after the `=` and after the `+` (#2325): any other place moves a column, as the earlier
  * `((((image) + (pos))))` did (the `+` at 36). */
 static RwV3d *VectorMultPoints(RwV3d *pointsOut, const RwV3d *pointsIn, RwInt32 numPoints, const RwMatrix *matrix)
 {
@@ -176,7 +176,7 @@ static RwV3d *VectorMultPoints(RwV3d *pointsOut, const RwV3d *pointsIn, RwInt32 
     return cachedOut;
 }
 
-/* VectorMultPoint, VectorMultVectors and VectorMultVector are written as libGTASA's rows have them (sa_modern#1937; every row of
+/* VectorMultPoint, VectorMultVectors and VectorMultVector are written as libGTASA's rows have them (#1937; every row of
  * VectorMultPoint reproduced with Android's r15c): scale first in each bracketed product, each increment written out as
  * ((image) + ( (scale) * (member))), VectorMultPoint's pos sums ((image) + (pos)) and the others' last rows
  * ( ((scale) * (member) ) + (image)). */

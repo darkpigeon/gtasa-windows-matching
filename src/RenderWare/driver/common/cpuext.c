@@ -4,6 +4,7 @@
 
 #include <rwcore.h>
 
+#include "portcpu.h"
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/common/cpuext.c#1 $";
@@ -22,7 +23,7 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/comm
 #define CPUIDFEATURESSE2 0x04000000 /* real name unknown: cpuid 1's edx bit 26 */
 #define CPUIDEXTFEATURE3DNOW (1 << 31) /* real name unknown: cpuid 0x80000001's edx bit 31, signed (see below) */
 
-/* cpuid's leaves (gtasa-windows-matching#32): the vendor, the family and model with the feature bits, AMD's extended signature and
+/* cpuid's leaves (#4452): the vendor, the family and model with the feature bits, AMD's extended signature and
    features, and the first of the brand string's three. The asm keeps the original's immediates (0x80000000 too, the
    highest extended leaf, which only the asm asks for) */
 #define CPUIDLEAFVENDOR 0 /* real name unknown */
@@ -48,7 +49,7 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/comm
 #define CPUIDFAMILY686 6 /* real name unknown */
 #define CPUIDFAMILYPENTIUM4 15 /* real name unknown */
 
-/* The bare numbers left (gtasa-windows-matching#32): the model cases, which the names printed beside them say; the signature's family and
+/* The bare numbers left (#4452): the model cases, which the names printed beside them say; the signature's family and
    model nibbles (`>> 8`, `>> 4`, `& 0x0f`); the Windows versions, whose names are printed beside them too; and the
    asm's immediates and offsets, as the original has them */
 
@@ -63,24 +64,11 @@ void _rwCPUGetCPUName(RwChar *cpuName)
     cpuName[0] = '\0';
     result = 0;
 
-    __asm
+    /* the ports' (#4472): cpuid as an intrinsic (every x86-64 processor has it) */
     {
-        push ebx
-        pushf
-        pop eax
-        mov ebx, eax
-        xor eax, 0x00200000
-        push eax
-        popf
-        pushf
-        pop eax
-        xor eax, ebx
-        je noCPUID
-        mov result, 1
-    noCPUID:
-        push ebx
-        popf
-        pop ebx
+        unsigned int regs[CPUIDNUMREGS];
+
+        result = _rwPortCPUID(CPUIDLEAFVENDOR, regs);
     }
 
     if (result)
@@ -89,63 +77,37 @@ void _rwCPUGetCPUName(RwChar *cpuName)
         result = 0;
 
         /* the brand string, with its leading spaces taken off, or else the vendor's name, which only that sets result for */
-        __asm
         {
-            mov eax, 0x80000000
-            xor ebx, ebx
-            xor ecx, ecx
-            xor edx, edx
-            cpuid
-            cmp eax, 0x80000004
-            jb noBrand
-            mov edi, cpuName
-            mov eax, 0x80000002
-            cpuid
-            mov [edi], eax
-            mov [edi + 4], ebx
-            mov [edi + 8], ecx
-            mov [edi + 12], edx
-            mov eax, 0x80000003
-            cpuid
-            mov [edi + 16], eax
-            mov [edi + 20], ebx
-            mov [edi + 24], ecx
-            mov [edi + 28], edx
-            mov eax, 0x80000004
-            cpuid
-            mov [edi + 32], eax
-            mov [edi + 36], ebx
-            mov [edi + 40], ecx
-            mov [edi + 44], edx
-            mov byte ptr [edi + 48], 0
-            xor edx, edx
-        skipSpaces:
-            mov al, [edi + edx]
-            cmp al, ' '
-            jne spacesSkipped
-            inc edx
-            jmp skipSpaces
-        spacesSkipped:
-            test edx, edx
-            je done
-            lea esi, [edi + edx]
-            mov ecx, 49
-            sub ecx, edx
-            rep movsb
-            jmp done
-        noBrand:
-            mov eax, 0
-            xor ebx, ebx
-            xor ecx, ecx
-            xor edx, edx
-            cpuid
-            mov eax, cpuName
-            mov [eax], ebx
-            mov [eax + 4], edx
-            mov [eax + 8], ecx
-            mov byte ptr [eax + 12], 0
-            mov result, 1
-        done:
+            unsigned int regs[CPUIDNUMREGS];
+            RwInt32 spaces;
+
+            if (_rwPortCPUID(CPUIDLEAFBRAND + 2, regs))
+            {
+                _rwPortCPUID(CPUIDLEAFBRAND, regs);
+                memcpy(cpuName, regs, sizeof(regs));
+                _rwPortCPUID(CPUIDLEAFBRAND + 1, regs);
+                memcpy(cpuName + sizeof(regs), regs, sizeof(regs));
+                _rwPortCPUID(CPUIDLEAFBRAND + 2, regs);
+                memcpy(cpuName + 2 * sizeof(regs), regs, sizeof(regs));
+                cpuName[CPUIDBRANDLENGTH] = '\0';
+
+                for (spaces = 0; cpuName[spaces] == ' '; spaces++)
+                    ;
+
+                if (spaces)
+                {
+                    memmove(cpuName, cpuName + spaces, CPUIDBRANDLENGTH + 1 - spaces);
+                }
+            }
+            else
+            {
+                _rwPortCPUID(CPUIDLEAFVENDOR, regs);
+                memcpy(cpuName, &regs[CPUIDREGEBX], sizeof(regs[0]));
+                memcpy(cpuName + sizeof(regs[0]), &regs[CPUIDREGEDX], sizeof(regs[0]));
+                memcpy(cpuName + 2 * sizeof(regs[0]), &regs[CPUIDREGECX], sizeof(regs[0]));
+                cpuName[CPUIDVENDORLENGTH] = '\0';
+                result = 1;
+            }
         }
 
 
@@ -163,61 +125,25 @@ void _rwCPUGetCPUName(RwChar *cpuName)
             model = 0;
             haveCPUID = 0;
 
-            __asm
             {
-                push ebx
-                pushf
-                pop eax
-                mov ebx, eax
-                xor eax, 0x00200000
-                push eax
-                popf
-                pushf
-                pop eax
-                xor eax, ebx
-                je noCPUID2
-                mov haveCPUID, 1
-            noCPUID2:
-                push ebx
-                popf
-                pop ebx
+                unsigned int regs[CPUIDNUMREGS];
+
+                haveCPUID = _rwPortCPUID(CPUIDLEAFVENDOR, regs);
             }
 
             if (haveCPUID)
             {
                 /* the extended signature if there is one, or else the standard one */
-                __asm
                 {
-                    mov eax, 0x80000000
-                    xor ebx, ebx
-                    xor ecx, ecx
-                    xor edx, edx
-                    cpuid
-                    cmp eax, 0x80000001
-                    jb standard
-                    mov eax, 0x80000001
-                    xor ebx, ebx
-                    xor ecx, ecx
-                    xor edx, edx
-                    cpuid
-                    test eax, eax
-                    jne haveSignature
-                standard:
-                    mov eax, 1
-                    xor ebx, ebx
-                    xor ecx, ecx
-                    xor edx, edx
-                    cpuid
-                haveSignature:
-                    mov ebx, eax
-                    mov esi, pFamily
-                    mov edi, pModel
-                    shr eax, 8
-                    shr ebx, 4
-                    and eax, 0x0f
-                    and ebx, 0x0f
-                    mov [esi], eax
-                    mov [edi], ebx
+                    unsigned int regs[CPUIDNUMREGS];
+
+                    if (!_rwPortCPUID(CPUIDLEAFEXTFEATURES, regs) || !regs[CPUIDREGEAX])
+                    {
+                        _rwPortCPUID(CPUIDLEAFFEATURES, regs);
+                    }
+
+                    *pFamily = (RwInt32)((regs[CPUIDREGEAX] >> 8) & 0x0f);
+                    *pModel = (RwInt32)((regs[CPUIDREGEAX] >> 4) & 0x0f);
                 }
             }
 
@@ -329,38 +255,21 @@ RwBool _rwCPUHaveMMX(void)
 
     /* whether EFLAGS' ID bit can be toggled, which is whether there's cpuid. pushf and popf are the 16-bit forms, as in
        the original, so this only ever sees the low word of EFLAGS */
-    __asm
     {
-        push ebx
-        pushf
-        pop eax
-        mov ebx, eax
-        xor eax, 0x00200000
-        push eax
-        popf
-        pushf
-        pop eax
-        xor eax, ebx
-        je noCPUID
-        mov features, 1
-    noCPUID:
-        push ebx
-        popf
-        pop ebx
+        unsigned int regs[CPUIDNUMREGS];
+
+        features = _rwPortCPUID(CPUIDLEAFVENDOR, regs);
     }
 
     if (features)
     {
         features = 0;
 
-        __asm
         {
-            mov eax, 1
-            xor ebx, ebx
-            xor ecx, ecx
-            xor edx, edx
-            cpuid
-            mov features, edx
+            unsigned int regs[CPUIDNUMREGS];
+
+            _rwPortCPUID(CPUIDLEAFFEATURES, regs);
+            features = regs[CPUIDREGEDX];
         }
 
         result = (features & CPUIDFEATUREMMX) != 0;
@@ -374,38 +283,21 @@ RwBool _rwCPUHaveSSE(void)
     RwUInt32 features = 0;
     RwBool result = FALSE;
 
-    __asm
     {
-        push ebx
-        pushf
-        pop eax
-        mov ebx, eax
-        xor eax, 0x00200000
-        push eax
-        popf
-        pushf
-        pop eax
-        xor eax, ebx
-        je noCPUID
-        mov features, 1
-    noCPUID:
-        push ebx
-        popf
-        pop ebx
+        unsigned int regs[CPUIDNUMREGS];
+
+        features = _rwPortCPUID(CPUIDLEAFVENDOR, regs);
     }
 
     if (features)
     {
         features = 0;
 
-        __asm
         {
-            mov eax, 1
-            xor ebx, ebx
-            xor ecx, ecx
-            xor edx, edx
-            cpuid
-            mov features, edx
+            unsigned int regs[CPUIDNUMREGS];
+
+            _rwPortCPUID(CPUIDLEAFFEATURES, regs);
+            features = regs[CPUIDREGEDX];
         }
 
         result = (features & CPUIDFEATURESSEORSSE2) != 0;
@@ -419,38 +311,21 @@ RwBool _rwCPUHaveSSE2(void)
     RwUInt32 features = 0;
     RwBool result = FALSE;
 
-    __asm
     {
-        push ebx
-        pushf
-        pop eax
-        mov ebx, eax
-        xor eax, 0x00200000
-        push eax
-        popf
-        pushf
-        pop eax
-        xor eax, ebx
-        je noCPUID
-        mov features, 1
-    noCPUID:
-        push ebx
-        popf
-        pop ebx
+        unsigned int regs[CPUIDNUMREGS];
+
+        features = _rwPortCPUID(CPUIDLEAFVENDOR, regs);
     }
 
     if (features)
     {
         features = 0;
 
-        __asm
         {
-            mov eax, 1
-            xor ebx, ebx
-            xor ecx, ecx
-            xor edx, edx
-            cpuid
-            mov features, edx
+            unsigned int regs[CPUIDNUMREGS];
+
+            _rwPortCPUID(CPUIDLEAFFEATURES, regs);
+            features = regs[CPUIDREGEDX];
         }
 
         result = (features & CPUIDFEATURESSE2) != 0;
@@ -468,24 +343,10 @@ RwBool _rwCPUHave3DNow(void)
     RwInt32 features = 0;
     RwBool result = FALSE;
 
-    __asm
     {
-        push ebx
-        pushf
-        pop eax
-        mov ebx, eax
-        xor eax, 0x00200000
-        push eax
-        popf
-        pushf
-        pop eax
-        xor eax, ebx
-        je noCPUID
-        mov features, 1
-    noCPUID:
-        push ebx
-        popf
-        pop ebx
+        unsigned int regs[CPUIDNUMREGS];
+
+        features = _rwPortCPUID(CPUIDLEAFVENDOR, regs);
     }
 
     if (features)
@@ -493,31 +354,21 @@ RwBool _rwCPUHave3DNow(void)
         features = 0;
 
         /* whether there are extended functions */
-        __asm
         {
-            mov eax, 0x80000000
-            xor ebx, ebx
-            xor ecx, ecx
-            xor edx, edx
-            cpuid
-            cmp eax, 0x80000000
-            jbe noExtended
-            mov features, 1
-        noExtended:
+            unsigned int regs[CPUIDNUMREGS];
+
+            features = _rwPortCPUID(CPUIDLEAFEXTFEATURES, regs);
         }
 
         if (features)
         {
             features = 0;
 
-            __asm
             {
-                mov eax, 0x80000001
-                xor ebx, ebx
-                xor ecx, ecx
-                xor edx, edx
-                cpuid
-                mov features, edx
+                unsigned int regs[CPUIDNUMREGS];
+
+                _rwPortCPUID(CPUIDLEAFEXTFEATURES, regs);
+                features = (RwInt32)regs[CPUIDREGEDX];
             }
 
             result = (features & CPUIDEXTFEATURE3DNOW) != 0;

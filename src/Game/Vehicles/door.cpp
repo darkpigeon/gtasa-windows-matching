@@ -12,7 +12,7 @@
 #include "../Maths/matrix.h"
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32), Android's literals too: the door's share of gravity (0.2f) and a popped
+// The numbers left bare in this file (#4452), Android's literals too: the door's share of gravity (0.2f) and a popped
 // door's random 0.75 to 1.5 of POP_OPEN_DOOR_ACCEL_LIMIT
 
 float CDoor::DOOR_SPEED_MAX_CAPPED = 0.5f;
@@ -39,13 +39,31 @@ static const float DOOR_SPEED_MAX_CAPPED_CHASSIS = 0.02f;
 static const float DOOR_SPEED_MAX_CAPPED_FIRETRUCK = 0.05f;
 static const float DOOR_SPRING_RATE_FIRETRUCK = 0.01f;
 static const float DOOR_SLAM_SHUT_SPEED = 0.1f;
+// CDoor::Process's per-time-step forms (#4850, #4956), m_fAngVel staying in radians per 25 fps frame: PC's values a
+// frame at its 25 fps, a frame being 2.0 of time step. An amount is half its value a frame, a damping its square root.
+// The share of m_fAngVel the angle moves by a time step (all of it in a 25 fps frame)
+static const float DOOR_ANG_VEL_PER_TIME_STEP = 0.5f;
+// the push under which a still door isn't moved: DOOR_SPEED_MIN_LIMIT (0.001) a frame at PC's 25 fps
+static const float DOOR_SPEED_MIN_LIMIT_PER_TIME_STEP = 0.0005f;
+// the dampings: DOOR_DAMP_RATE, _BOAT, _FIRETRUCK and _BONNET (0.97, 0.98, 0.92, 0.97) a frame at PC's 25 fps, per
+// time step
+static const float DOOR_DAMP_RATE_PER_TIME_STEP = 0.9848858f;
+static const float DOOR_DAMP_RATE_BOAT_PER_TIME_STEP = 0.9899495f;
+static const float DOOR_DAMP_RATE_FIRETRUCK_PER_TIME_STEP = 0.9591663f;
+static const float DOOR_DAMP_RATE_BONNET_PER_TIME_STEP = 0.9848858f;
+// CDoor::Process's and CBouncingPanel::ProcessPanel's push (#4956): the share of the centre of mass's term a time step
+// (all of it once a frame at PC's 25 fps; see ProcessPanel)
+static const float SWING_COM_TERM_PER_TIME_STEP = 0.5f;
 
 bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed, CVector &vecOldTurnSpeed, CVector &vecOffset)
 {
     CVector vecVelocity = pVehicle->GetSpeed(vecOffset);
     CVector vecOldVelocity = CrossProduct(vecOldTurnSpeed, vecOffset) + vecOldMoveSpeed;
 
-    CVector vecAcceleration = vecVelocity - vecOldVelocity;
+    // the centre of mass's term once a frame, as in CBouncingPanel::ProcessPanel (#4956): see there
+    CVector vecVelocityAboutPos = CrossProduct(pVehicle->m_vecTurnSpeed, vecOffset) + pVehicle->m_vecMoveSpeed;
+    CVector vecAcceleration = (vecVelocityAboutPos - vecOldVelocity) +
+                              (vecVelocity - vecVelocityAboutPos) * (SWING_COM_TERM_PER_TIME_STEP * CTimer::GetTimeStep());
     if (m_nDirn & DOOR_FLAG_BONNET)
         vecAcceleration.z += CTimer::GetTimeStep() * (PHYSICAL_GRAVITY * 0.2f);
     else
@@ -94,10 +112,21 @@ bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed, CVector &vecOl
         break;
     }
 
+    // A fix of PC's own frame-rate dependence (#4850, GTA_FIXES: docs/decompiling.md): PC keeps m_fAngVel in radians
+    // per frame, damps it by a fixed factor each frame, adds it to the angle once a frame and latches the door when it
+    // shuts faster than DOOR_SLAM_SHUT_SPEED radians a frame, while the push it gets (the change in the car's velocity
+    // over the frame) goes with the time step. So the faster the frame rate, the harder the damping and the faster in
+    // radians a second a door has to shut to latch: at 100 fps a door that a turn swings shut and latches at 25 fps
+    // bounces off its frame and stays open. Here m_fAngVel is in radians per 25 fps frame (PC's default rate, a frame
+    // of 2.0 of time step) at every rate, and what PC does to it once a frame is done per time step: the dampings are
+    // their per-time-step factors raised to the time step, the angle moves by half of m_fAngVel a time step, a push is
+    // compared with half the minimum a time step, and the limits stay as they were: at 25 fps nothing changes. Its
+    // units stay per frame, not per time step, so the caps, the slam speed and the pops that set it (CAutomobile's
+    // 0.2 and -2.0) keep PC's values
 
     if (m_nDirn & DOOR_FLAG_SPRING)
     {
-        // Android's test and arms, with each product bracketed (sa_modern#586): the brackets renumber C2's temporary for
+        // Android's test and arms, with each product bracketed (#586): the brackets renumber C2's temporary for
         // &m_fAngVel (tv596 -> tv597 in the commute log), so the angle's sum below loads m_fAngVel first, as the
         // original does; the second arm's alone renumbers it too but moves the arms' own code
         if (TheCamera.m_WideScreenOn ||
@@ -108,7 +137,8 @@ bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed, CVector &vecOl
     }
     else
     {
-        if (CMaths::Abs(fAngVel) > DOOR_SPEED_MIN_LIMIT || CMaths::Abs(m_fAngVel) > DOOR_SPEED_MIN_LIMIT)
+        if (CMaths::Abs(fAngVel) > DOOR_SPEED_MIN_LIMIT_PER_TIME_STEP * CTimer::GetTimeStep() ||
+            CMaths::Abs(m_fAngVel) > DOOR_SPEED_MIN_LIMIT)
             m_fAngVel += fAngVel;
     }
 
@@ -122,16 +152,16 @@ bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed, CVector &vecOl
         m_fAngVel -= m_fAngle * DOOR_SPRING_RATE_CHASSIS * CTimer::GetTimeStep();
     }
     else if (pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_BOAT)
-        m_fAngVel *= DOOR_DAMP_RATE_BOAT;
+        m_fAngVel *= CMaths::Pow(DOOR_DAMP_RATE_BOAT_PER_TIME_STEP, CTimer::GetTimeStep());
     else if (pVehicle->GetModelIndex() == MODEL_FIRELA)
     {
-        m_fAngVel *= DOOR_DAMP_RATE_FIRETRUCK;
+        m_fAngVel *= CMaths::Pow(DOOR_DAMP_RATE_FIRETRUCK_PER_TIME_STEP, CTimer::GetTimeStep());
         m_fAngVel -= m_fAngle * DOOR_SPRING_RATE_FIRETRUCK * CTimer::GetTimeStep();
     }
     else if (m_nDirn & DOOR_FLAG_BONNET)
-        m_fAngVel *= DOOR_DAMP_RATE_BONNET;
+        m_fAngVel *= CMaths::Pow(DOOR_DAMP_RATE_BONNET_PER_TIME_STEP, CTimer::GetTimeStep());
     else
-        m_fAngVel *= DOOR_DAMP_RATE;
+        m_fAngVel *= CMaths::Pow(DOOR_DAMP_RATE_PER_TIME_STEP, CTimer::GetTimeStep());
 
     float fCapSpeed = DOOR_SPEED_MAX_CAPPED;
     if (m_nDirn & DOOR_FLAG_SPRING)
@@ -144,10 +174,10 @@ bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed, CVector &vecOl
     else if (m_fAngVel < -fCapSpeed)
         m_fAngVel = -fCapSpeed;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2396).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2396).
     // fAngle isn't in the DWARF. Android has m_fAngle += m_fAngVel and compares m_fAngle below;
     // the original keeps the new angle on the x87 stack for the comparisons, as cl does only for a named float local
-    float fAngle = m_fAngle + m_fAngVel;
+    float fAngle = m_fAngle + m_fAngVel * DOOR_ANG_VEL_PER_TIME_STEP * CTimer::GetTimeStep();
     m_fAngle = fAngle;
 
     if (!(m_nDirn & DOOR_FLAG_KEEP_STATE))
@@ -371,7 +401,18 @@ void CBouncingPanel::ProcessPanel(CVehicle *pVehicle, RwFrame *pNode, CVector ve
 
     CVector vecVelocity = pVehicle->GetSpeed(vecOffset);
     CVector vecOldVelocity = CrossProduct(vecOldTurnSpeed, vecOffset) + vecOldMoveSpeed;
-    CVector vecAccel = vecVelocity - vecOldVelocity;
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The push is the change in the
+    // panel's velocity since the last frame, but the two velocities aren't worked out alike: GetSpeed turns about the
+    // centre of mass (and adds the frictions), the old one about the car's position. So each frame's push carries the
+    // turn speed crossed with the centre of mass, a velocity, not a change in one, and it's added once a frame: the
+    // more frames, the more of it. A car swaying on its hydraulics had its loose bumper swing to 4 degrees at 25 fps,
+    // 9 at 120, 23 at 300 and all the way round uncapped. Here that term is added per time step, half of it a time step
+    // (all of it in a 25 fps frame): at 25 fps nothing changes. The cap, BOUNCE_VEL_CHANGE_LIMIT a frame, stays a
+    // frame's: a landing's push comes partly in one frame (a cap a time step cut it by 38% uncapped) and partly spread
+    // over several (PC's cap lets 55% more of it through uncapped, 9% at 120 fps)
+    CVector vecVelocityAboutPos = CrossProduct(pVehicle->m_vecTurnSpeed, vecOffset) + pVehicle->m_vecMoveSpeed;
+    CVector vecAccel = (vecVelocityAboutPos - vecOldVelocity) +
+                       (vecVelocity - vecVelocityAboutPos) * (SWING_COM_TERM_PER_TIME_STEP * CTimer::GetTimeStep());
     vecAccel = Multiply3x3(vecAccel, pVehicle->GetMatrix());
 
     float fLimit;

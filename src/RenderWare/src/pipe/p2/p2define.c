@@ -3,6 +3,7 @@
 
 #include <stdarg.h>
 #include <string.h>
+#include <stddef.h>
 
 #include "../../plcore/baerr.h"
 
@@ -64,7 +65,7 @@ void *StalacMiteAlloc(RwUInt32 size)
 /* lastAddress is taken from newAddress at the top of the loop, as the original does: its back jump lands on that copy
  * (805968, mov ebp, edi), and the first pass copies the NULL newAddress starts with, from the register that also clears
  * the count. Android sets lastAddress to NULL before the loop and copies at the bottom, after the count, which VC6
- * compiles as a copy at the bottom and a separate xor ebp, ebp (72 bytes off, sa_modern#1838) */
+ * compiles as a copy at the bottom and a separate xor ebp, ebp (72 bytes off, #1838) */
 RwUInt32 PipelineCalcNumUniqueClusters(RxPipeline *pipeline)
 {
     RxClusterDefinition *newAddress, *lastAddress;
@@ -116,7 +117,8 @@ static RwBool ReallocAndFixupSuperBlock(RxPipeline *pipeline, RwUInt32 newSize)
     if (newBlock != NULL)
     {
         const RwUInt32 numNodes = pipeline->numNodes;
-        RwInt32 diff;
+        /* the ports' (#4471): the old and new blocks may be more than 2 GB apart */
+        ptrdiff_t diff;
 
         diff = (RwUInt8 *)newBlock - (RwUInt8 *)oldBlock;
 
@@ -808,7 +810,7 @@ void *RxPipelineNodeGetInitData(RxPipelineNode *node)
 /* (vc6frame, 2026-11-15) Matches rwcore.lib's object. The frame (0x14) comes from PipelineUnlockTopSort's result going
    straight into a local (pipeline): VC6 gives an inlined function's address-taken locals (the three RwErrors and data)
    slots that conflict with each other when the call's value is used any other way (tested, returned, an argument),
-   which made the frame 0x20 (the symptom of 2026-11-15-1124 (docs/symptoms/README.md) *). topSortBlockSize is computed first and the outputs
+   which made the frame 0x20 (docs/symptoms/2026-11-15-1124-*). topSortBlockSize is computed first and the outputs
    loop tests numOutputs == 0 first, as the object's instruction order and its NULL store (the tested register) show.
    (audit2) libGTASA's rows back both: 1761's one column (32) is `topSortBlockSize = ` at three tabs (clang puts both
    products on the first statement's line, and Android's depChaseBlockSize first gives 33), and the memcpy is at 1844,

@@ -1,6 +1,6 @@
 #pragma once
 
-/* Port-only (sa_modern#4421, sa_modern#4472): the processor queries RenderWare's driver and osw.cpp make with inline assembly in the
+/* Port-only (#4421, #4472): the processor queries RenderWare's driver and osw.cpp make with inline assembly in the
    original (cpuid, rdtsc, stmxcsr/ldmxcsr), as compiler intrinsics for the ports, which have no __asm: an x86-64
    compiler takes none, and the Linux port's gcc doesn't read MSVC's. Only GTA_PORT units include it; the matching
    builds keep the original's asm.
@@ -20,7 +20,7 @@
 #endif
 
 /* The numbers left in this file: cpuid's four registers (regs[0] to [3]) and the extended leaves' top bit
-   (0x80000000) (gtasa-windows-matching#32) */
+   (0x80000000) (#4452) */
 
 /* cpuid's leaf into regs (eax, ebx, ecx, edx), returning whether the processor has that leaf: a standard leaf up to
    leaf 0's eax, an extended one (0x80000000 and up) up to 0x80000000's. regs are zeros where it doesn't. Every x86-64

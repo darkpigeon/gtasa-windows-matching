@@ -48,7 +48,7 @@ void CObjectData::SetObjectData(int32 nModelIndex, CObject &obj)
         else if (info.m_nCollisionSpecial == OB_COL_HANGING)
         {
             obj.m_nPhysicalFlags.bHangingPhysics = true;
-            // a hanging object's centre of mass sits near its bottom, Android's 0.8f (gtasa-windows-matching#32)
+            // a hanging object's centre of mass sits near its bottom, Android's 0.8f (#4452)
             obj.SetCentreOfMass(0.0f, 0.0f, CModelInfo::GetColModel(nModelIndex).GetBoundBoxMin().z * 0.8f);
         }
         else if (info.m_nCollisionSpecial == OB_COL_POOLBALL)

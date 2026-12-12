@@ -223,7 +223,7 @@ public:
     void Service();
     Int16 GetVehicleTypeForAudio();
     // libGTASA's DWARF declares these (AEVehicleAudioEntity.h:194, 195, 198); no libGTASA unit defines them:
-    // a payment (sa_modern#3499)
+    // a payment (#3499)
     UInt8 GetAudioGear();
     Int16 GetPlayerEngineBank();
     Int16 GetACPlayPositionWhenStopped();

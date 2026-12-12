@@ -4,9 +4,9 @@
 // CAnimBlendAssociation::IsFlagSet (4ce910) and CAnimBlendClumpData's (4ce920/4ce930)
 #include "List.h"
 #include "AnimBlendNode.h"
-// FAKEMATCH (gtasa-windows-matching#37): PedIntelligence.h and replay.h are read here only for their IL: AnimBlendAssociation.h's copies
+// FAKEMATCH (#4966): PedIntelligence.h and replay.h are read here only for their IL: AnimBlendAssociation.h's copies
 // then come after the precompiled CAnimBlendSequence and CAnimBlendHierarchy accessors (4ce880-4ce900), and
-// List.h's and AnimBlendNode.h's ahead of them, as the original's do under the one precompiled header (gtasa-windows-matching#34)
+// List.h's and AnimBlendNode.h's ahead of them, as the original's do under the one precompiled header (#4885)
 #include "../Peds/PedIntelligence.h"
 #include "../Control/replay.h"
 #include "AnimBlendAssociation.h"
@@ -108,6 +108,12 @@ CAnimBlendAssociation::CAnimBlendAssociation()
       m_pAnimBlendNodes(NULL),
       m_pAnimBlendHierarchy(NULL)
 {
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). No constructor sets m_pCBData (Android's
+    // neither), only SetFinishCallback and SetDeleteCallback do, so a new association held what its heap block held.
+    // CTaskSimpleRunNamedAnim::ProcessPed takes an association with callback data as another task's and finishes at
+    // once: a ped's named anim (a sequence's next idle, say) was skipped when the block's old bytes weren't zero. A new
+    // association has none
+    m_pCBData = NULL;
     ClearListLink(&m_list);
 }
 
@@ -123,6 +129,7 @@ CAnimBlendAssociation::CAnimBlendAssociation(RpClump *pClump, CAnimBlendHierarch
       m_cbType(ABCB_NONE),
       m_pAnimBlendNodes(NULL)
 {
+    m_pCBData = NULL;  // a new association has no callback data (the first constructor's comment)
     ClearListLink(&m_list);
 
     Init(pClump, pAnimBlendHierarchy);
@@ -137,6 +144,7 @@ CAnimBlendAssociation::CAnimBlendAssociation(CAnimBlendAssociation &assoc)
       m_cbType(ABCB_NONE),
       m_pAnimBlendNodes(NULL)
 {
+    m_pCBData = NULL;  // a new association has no callback data (the first constructor's comment)
     ClearListLink(&m_list);
 
     Init(assoc);
@@ -153,6 +161,7 @@ CAnimBlendAssociation::CAnimBlendAssociation(CAnimBlendStaticAssociation &assoc)
       m_cbType(ABCB_NONE),
       m_pAnimBlendNodes(NULL)
 {
+    m_pCBData = NULL;  // a new association has no callback data (the first constructor's comment)
     ClearListLink(&m_list);
 
     Init(assoc);

@@ -4,7 +4,7 @@
 #include "../Core/dma.h"
 #include <windows.h>
 #include <mmsystem.h>
-#include <prerelease/dsound.h>
+#include <dsound.h>
 
 class CVector;
 

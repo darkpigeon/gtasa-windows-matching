@@ -1,4 +1,4 @@
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84a300-84a3a0, sa_modern#383); Camera.h first
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84a300-84a3a0, #383); Camera.h first
 // for MIN_HORIZONTAL_ACCEL's place among them
 #include "../Core/Camera.h"
 #include <stdio.h>
@@ -124,7 +124,7 @@ void CVehicleRecording::SetRecordingToPointClosestToCoors(Int32 C, CVector Coors
 {
     Int32 IndexInRecording;
     IndexInRecording = 0;
-    float NearestDist = 999999.9f;  // gtasa-windows-matching#32: further than any point, Android's literal
+    float NearestDist = 999999.9f;  // #4452: further than any point, Android's literal
     while (IndexInRecording < PlaybackBufferSize[C])
     {
         CVehicleStateEachFrame *pVehState = (CVehicleStateEachFrame *)&pPlaybackBuffer[C][IndexInRecording];

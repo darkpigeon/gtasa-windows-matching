@@ -11,11 +11,53 @@
 #include "VehicleModelInfo.h"
 #include "../Renderer/HierarchyIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): FindOtherTimeModel's 24-byte name and the 4 bytes of "_dy" and "_nt"
+// The numbers left bare in this file (#4452): FindOtherTimeModel's 24-byte name and the 4 bytes of "_dy" and "_nt"
 // with their terminator
 
 bool CDamageAtomicModelInfo::m_bCreateDamagedVersion;
 
+// A translucent material as RenderWare's own mesh builder sorts it (bameshop.c's SortPolygons): a raster format with
+// alpha (1555, 4444, 8888) or a material colour that isn't opaque
+static bool IsMaterialTranslucent(const RpMaterial *pMaterial)
+{
+    if (pMaterial->color.alpha != 0xFF)
+        return true;
+    if (pMaterial->texture && pMaterial->texture->raster)
+    {
+        RwInt32 format = RwRasterGetFormat(pMaterial->texture->raster) & rwRASTERFORMATPIXELFORMATMASK;
+        return format == rwRASTERFORMAT1555 || format == rwRASTERFORMAT4444 || format == rwRASTERFORMAT8888;
+    }
+    return false;
+}
+
+// A model's meshes are drawn in the order its DFF's mesh list has them, and RenderWare's mesh builder puts translucent
+// materials last, but many of the game's models were exported with a see-through material (a chain-link fence, a
+// cage, a grille) ahead of solid ones. The fence's soft-edged texels between the alpha test's reference and opaque
+// write depth, so the model's own floor, walls or parapet drawn after it fail the depth test behind every strand, and
+// what was drawn before shows through instead: the tracks or the sky under the caged footbridge near Unity Station
+// (lasbrid1_LAS: lasjmfence1 is its second mesh, its floor and ramps the next three). PC draws it the same. The
+// meshes are put in the builder's order once, as the model is set up: solid ones first, each group keeping its order
+static void DrawTranslucentMeshesLast(RpGeometry *pGeom)
+{
+    RpMeshHeader *pHeader = pGeom->mesh;
+    if (pHeader == NULL || pHeader->numMeshes < 2 || (RpGeometryGetFlags(pGeom) & rpGEOMETRYNATIVE))
+        return;
+
+    RpMesh *pMeshes = (RpMesh *)(pHeader + 1);
+    RwUInt32 firstTranslucent = 0;
+    for (RwUInt32 i = 0; i < pHeader->numMeshes; i++)
+    {
+        if (IsMaterialTranslucent(pMeshes[i].material))
+            continue;
+        if (firstTranslucent < i)
+        {
+            RpMesh solid = pMeshes[i];
+            memmove(&pMeshes[firstTranslucent + 1], &pMeshes[firstTranslucent], (i - firstTranslucent) * sizeof(RpMesh));
+            pMeshes[firstTranslucent] = solid;
+        }
+        firstTranslucent++;
+    }
+}
 
 void CAtomicModelInfo::SetAtomic(RpAtomic *pAtomic)
 {
@@ -34,6 +76,7 @@ void CAtomicModelInfo::SetAtomic(RpAtomic *pAtomic)
 
     m_num2dEffects += RpGeometryGetNum2dEffects(pGeom);
 
+    DrawTranslucentMeshesLast(pGeom);
 
     AddTexDictionaryRef();
     if (GetAnimFileIndex() != -1)
@@ -134,7 +177,7 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName)
         int32 id;
     } UpgradePrefix;
 
-    // RV (gtasa-windows-matching#16): libGTASA's two prefix tables are function-local statics (DW_OP_addr, 272/288), but PC builds them on
+    // RV (#3296): libGTASA's two prefix tables are function-local statics (DW_OP_addr, 272/288), but PC builds them on
     // the stack, and `static const` gives other bytes (sta, rvn, 2026-11-21)
     const UpgradePrefix pUpgradePrefixes[NUM_UPGRADE_PREFIXES + 1] = {
         {"bnt_", VEH_UPGRADE_BONNET},        {"bntl_", VEH_UPGRADE_BONNET_LEFT},

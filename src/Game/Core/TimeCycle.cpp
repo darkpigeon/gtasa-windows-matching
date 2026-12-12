@@ -1,11 +1,11 @@
 #include "TimeCycle.h"
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2914; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2914; closed as unimprovable, maintainer 2026-11-19)
 // ReturnFloat is written as a free function with an invented name: nothing in the
 // exe refers to it, so its class, name and parameters are unknown, and only its address puts it here. libGTASA's DWARF
-// declares no float(float) at its place (sa_modern#3751, wpi). 55f450: the original's run has it after TimeCycle.h's
+// declares no float(float) at its place (#3751, wpi). 55f450: the original's run has it after TimeCycle.h's
 // CColourSet() (55f440) and ahead of Clock.h's GetGameClockSeconds (55f460) and GetMinutesSinceMidnight (55f470).
 // cl writes a function where its body is parsed, so right after TimeCycle.h is where a definition takes that place
-// (definition order fitted to the original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, sa_modern#3750), with
+// (definition order fitted to the original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, #3750), with
 // Clock.h parsed by this unit under the maths .pch (build.py's MATHS_PCH_UNITS)
 float ReturnFloat(float f) // real name unknown: named from what it does; nothing calls it (was sub_55F450)
 {
@@ -110,7 +110,7 @@ static uint8 aTimeSamples[NUM_TIMECYCLE_HOURS + 1] = {0, 5, 6, 7, 12, 19, 20, 22
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TimeCycle.cpp has 49 of their 53 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 CColourSet::CColourSet(Int32 Time, Int32 Weather)
 {
@@ -184,7 +184,7 @@ CColourSet::CColourSet(Int32 Time, Int32 Weather)
 
 // The three helpers' named results (color, f) are the original's: its DWARF lists them in every inlined copy. They're
 // one more named symbol per copy in CalcColoursForPoint, which gives the bottom red channel's table read the original's
-// stack slot (the sa_modern#2132 local isn't needed with them, dconst 2026-11-14)
+// stack slot (the #2132 local isn't needed with them, dconst 2026-11-14)
 float InterpColorFloat(float val1, float mult1, float val2, float mult2)
 {
     float color = val1 * mult1 + val2 * mult2;
@@ -482,11 +482,13 @@ float CTimeCycle::GetAmbientBlue_BeforeBrightness()
     return m_CurrentColours.m_fAmbientBlue_BeforeBrightness * gfLaRiotsLightMult;
 }
 
+// CalcColoursForPoint steps m_FogReduction once a 25 fps frame (#4956): this many times a time step
+#define FOG_REDUCTION_FRAMES_PER_TIME_STEP 0.5f
 
 // cl only emits the inline copy of CClock::GetGameClockSeconds (55f460) for this function (2026-11-11-1551).
 // The underwater colours' sky and ambient members are multiplied by DarknessMult, a constant 1.0f that Android's text
 // declares and never uses: cl folds each product away and keeps the assignment, a member copied onto itself in memory,
-// which is what the original has there (docs/decompiling.md (symptom 2026-11-13-0504, listed in docs/symptoms/README.md))
+// which is what the original has there (docs/symptoms/2026-11-13-0504-a-member-copied-onto-itself-is-a-product-with-a-constant-one.md)
 void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
 {
     float TimeInt, TimeInt2, WInt, WInt2;
@@ -808,15 +810,25 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
                                   &m_fShadowSideY[m_CurrentStoredValue], &m_fShadowDisplacementX[m_CurrentStoredValue],
                                   &m_fShadowDisplacementY[m_CurrentStoredValue]);
 
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC steps m_FogReduction 1 a
+    // frame over its 0-64, so the faster the frame rate, the faster the far clip opened out (to 650 m) and the rain
+    // streaks faded on entering a no-rain zone (a tunnel) or looking down, and back on leaving: 2.6 s at 25 fps, 1.1
+    // at 60, 0.47 at 140, 0.22 at 300 and 0.03 uncapped. Here the step is taken FOG_REDUCTION_FRAMES_PER_TIME_STEP
+    // (0.5) times a time step, once a frame at PC's 25 fps, the fraction carried to the next frame. At 25 fps nothing
+    // changes
+    static float fogReductionFramesDue;
+    fogReductionFramesDue += FOG_REDUCTION_FRAMES_PER_TIME_STEP * CTimer::GetTimeStep();
+    Int32 fogReductionFrames = (Int32)fogReductionFramesDue;
+    fogReductionFramesDue -= fogReductionFrames;
     if (TheCamera.m_cameraMatrix.GetForward().z < -0.9f ||
         (!CWeather::bScriptsForceRain &&
          (CCullZones::PlayerNoRain() || CCullZones::CamNoRain() || CCutsceneMgr::IsCutsceneRunning())))
     {
-        m_FogReduction = MIN(m_FogReduction + 1, 64);
+        m_FogReduction = MIN(m_FogReduction + fogReductionFrames, 64);
     }
     else
     {
-        m_FogReduction = MAX(m_FogReduction - 1, 0);
+        m_FogReduction = MAX(m_FogReduction - fogReductionFrames, 0);
     }
 
     const float CamZ = TheCamera.GetPosition().z;

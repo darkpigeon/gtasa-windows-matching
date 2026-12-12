@@ -10,7 +10,7 @@
 // IsForeground (Android's has IsForegroundApp in its place)
 #include "../win/osw.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32): the thread's 5 ms service period and its 100 ms sleep a loop
+// The numbers left bare in this file (#4452): the thread's 5 ms service period and its 100 ms sleep a loop
 
 CAEStreamThread::CAEStreamThread()
 {
@@ -57,6 +57,11 @@ void CAEStreamThread::Start()
 void CAEStreamThread::Stop()
 {
     m_bActive = false;
+
+    // A fix of PC's own bug (#4427): PC deleted the track loader here, and CAEAudioHardware::Terminate waited for the
+    // thread only after. A game quit while a track was loading (Service's GetDataStream, on this thread) read the
+    // deleted loader and its freed tables. The thread ends at its loop's next turn, so it's waited for first
+    WaitForExit();
 
     // delete tests the pointer itself: an explicit test, as Android has, saves edi after the branch
     if (m_bInitialised)

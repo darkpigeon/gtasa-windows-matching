@@ -227,7 +227,7 @@ public:
     // The DWARF defines all of them after the class in that order (:278-353), as Android's text does. That order is the
     // original's copy order in streaming.cpp's run (GetPedGroupPed 406e80, GetPedGroupPedIsEmpty 406eb0, GetCarGroupCar
     // 406ee0, GetCarGroupCarIsEmpty 406f00, GetNumPedsInGroup 406f20, GetNumCarsInGroup 406f40, IsCarInCarGroup
-    // 406f50). Here the first eleven bodies are in the class and the last two come after it (fitted, sa_modern#4475): each body
+    // 406f50). Here the first eleven bodies are in the class and the last two come after it (fitted, #4475): each body
     // out of the class is 2 more symbols for every later key of the header's readers, and this split keeps main's count.
     // The declaration place matters for carctrl's GenerateOneRandomCar (430050): with this block where the class's
     // other members are, it doesn't match. The first body that reads m_PedGroups comes before the first that reads

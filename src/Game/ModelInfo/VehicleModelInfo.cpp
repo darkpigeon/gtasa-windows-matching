@@ -24,7 +24,7 @@
 
 #include "../RwStuff/NodeNamePlugin.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the material name prefixes' lengths for
+// The numbers left bare in this file (#4452) are Android's literals too: the material name prefixes' lengths for
 // strncmp ("remap", "windscreen", "toprotor", "rearrotor"), name buffers, the four car colours by index (ms_currentCol,
 // m_lastCol, m_possibleColours: primary to quaternary, as VEHICLE_MATCOL_* test them), the four lights and wheels, the
 // passenger seats' counts (a coach or bus's 8, three doors for an unknown model), gStoredMaterials' room, the
@@ -36,8 +36,8 @@ int8 CVehicleModelInfo::ms_compsToUse[2] = {-2, -2};
 // the statics VehicleModelInfo.h's bodies touch first, in the reverse of that order (ms_compsUsed, ms_pRemapTexture,
 // ms_vehicleColourTable, m_pInfoPool), then the run from gbUseCarColTex (b4e684) to initialised (b4e6bc) in definition
 // order, then the header constants and ms_linkedUpgrades. That run's zero initialisers stand for that: under /Yu, a
-// zero-initialised global comes after the plain ones, in definition order (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *). Android's
-// have none (K, gtasa-windows-matching#16).
+// zero-initialised global comes after the plain ones, in definition order (docs/symptoms/2026-11-20-1342-*). Android's
+// have none (K, #3296).
 bool gbUseCarColTex = false;
 
 CPool<CVehicleModelInfo::CVehicleStructure, CVehicleModelInfo::CVehicleStructure>
@@ -539,12 +539,15 @@ static int32 wheelIds[4] = {CAR_WHEEL_LF, CAR_WHEEL_LR, CAR_WHEEL_RF, CAR_WHEEL_
 // Saves a material value SetEditableMaterialsCB or RemoveWindowAlphaCB is about to change, for ResetEditableMaterials:
 // its address, then its old word. libGTASA's rows put each whole save (Android's three pushes there: the address, the
 // value's size and the old value) on one row at one column, where the pushes written out have a row each: a macro
-// (sa_modern#2777). real name unknown: named from what it does
-#define STORE_MATERIAL_VALUE(pp, pValue) (*(*(pp))++ = (uint32)(pValue), *(*(pp))++ = *(uint32 *)(pValue))
-// a word of gStoredMaterials
-#define MATERIAL_WORD uint32
+// (#2777). real name unknown: named from what it does
+// the ports' (#4421): an address doesn't fit a uint32, nor does a texture pointer, so each save is three words, as
+// Android's: the address, the value's size (a pointer's, or the word PC saves of the others) and the old value
+#define STORE_MATERIAL_VALUE(pp, pValue)                                                                              \
+    (*(*(pp))++ = (u_native)(pValue), *(*(pp))++ = sizeof(*(pValue)) == sizeof(u_native) ? sizeof(u_native) : 4,      \
+     *(*(pp))++ = sizeof(*(pValue)) == sizeof(u_native) ? *(u_native *)(pValue) : *(uint32 *)(pValue))
+#define MATERIAL_WORD u_native
 
-static uint32 gStoredMaterials[512];
+static u_native gStoredMaterials[768];
 
 // Android's, which its FindEditableMaterialList keeps the most of; PC's doesn't, so nothing reads them, but the original
 // has their five dwords (b4e6a4-b4e6b8) in the zero-initialised run, between gDefaultFindCB and pMatFxIdentityFrame as
@@ -700,6 +703,13 @@ void CVehicleModelInfo::ConvertAnimFileIndex()
     m_animFileIndex = (char *)(s_native)index;
 }
 
+// GTA_FIXES only (SetClump's fix from SilentPatch): an atomic of a door_lf frame no longer culled as a left-side part
+static RpAtomic *ClearLeftFrontDoorLeftFlagCB(RpAtomic *pAtomic, void *pData)
+{
+    if (strncmp(GetFrameNodeName(RpAtomicGetFrame(pAtomic)), "door_lf", 7) == 0)
+        CVisibilityPlugins::ClearAtomicFlag(pAtomic, VEHICLE_ATOMIC_LEFT);
+    return pAtomic;
+}
 
 void CVehicleModelInfo::SetClump(RpClump *pClump)
 {
@@ -712,6 +722,12 @@ void CVehicleModelInfo::SetClump(RpClump *pClump)
 
     PreprocessHierarchy();
 
+    // Fix from SilentPatch (MIT, by Silent): a vehicle with the Rustler's animations has a left front door that
+    // opens upwards. The Hunter's (heliIds) was still marked a left-side part, so seen from the right
+    // CVisibilityPlugins' alpha sort took it for one on the body's far side, and the cabin's interior vanished
+    // through its glass. Only the Hunter is affected: planeIds' door_lf isn't a left-side part
+    if (GetAnimFileIndex() != -1 && GetAnimFileIndex() == CAnimManager::GetAnimationBlockIndex("rustler"))
+        RpClumpForAllAtomics((RpClump *)m_pRwObject, ClearLeftFrontDoorLeftFlagCB, NULL);
 
     ReduceMaterialsInVehicle();
 
@@ -723,11 +739,11 @@ void CVehicleModelInfo::SetClump(RpClump *pClump)
 // Matched (ch20, 2026-11-13) from a 9-byte draft that had the original's code with pClump's and pParentFrame's stack
 // slots swapped. fr1's reading with the frame log (docs/decompiling.md#the-stack-frame): pClump has 5 references and
 // pParentFrame needs 5 to stay ahead of it, with only 4 in the listing, so one was in code cl merged afterwards.
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2238).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2238).
 // GetFrameFromId is called from two ifs, where Android has one test (and RpClumpGetFrame in each of
 // its arms, which gives the count too, but the two copies get different scratch registers and don't merge: 212
 // bytes). The frame is packed before cross-jumping, so the second arm's store is the fifth reference, and the two calls
-// are merged into the one at 4c96b5 (the symptom of 2026-11-13-0710 (docs/decompiling.md; listed in docs/symptoms/README.md)*). The split isn't decided: bike
+// are merged into the one at 4c96b5 (docs/symptoms/2026-11-13-0710-code-cl-merges-*). The split isn't decided: bike
 // alone and then the other two, or three arms, match too; `< boat` first is 5 bytes off.
 RwObject *CVehicleModelInfo::CreateInstance()
 {
@@ -781,6 +797,12 @@ RwObject *CVehicleModelInfo::CreateInstance()
     {
         ms_compsUsed[0] = -1;
         ms_compsUsed[1] = -1;
+        // Fix from SilentPatch (MIT, by Silent): the extras asked for (SetComponentsToUse: a stored car, a script) are
+        // used up by a model with none too. ChooseComponent and ChooseSecondComponent take the request back only when
+        // they run, so PC kept it for the next vehicle with extras, which got the wrong ones or none: taxis with no
+        // light, bikes with no engine
+        ms_compsToUse[0] = -2;
+        ms_compsToUse[1] = -2;
     }
 
     RpClumpForAllAtomics(pClump, SetEnvironmentMapAtomicCB, (void *)0);
@@ -1244,24 +1266,6 @@ void CVehicleModelInfo::PreprocessHierarchy()
 
                         CVisibilityPlugins::SetAtomicRenderCallback(pAtomic, CVisibilityPlugins::RenderWheelAtomicCB);
 
-                        if (pVehicle->pAssocArray[i].hierId != CAR_WHEEL_RF &&
-                            pVehicle->pAssocArray[i].hierId != CAR_WHEEL_LF &&
-                            (pHandling->mFlags & MF_DOUBLE_REAR_WHEELS))
-                        {
-                            pAtomic = RpAtomicClone(pParentWheelAtomic);
-                            RwFrame *pExtraFrame = RwFrameCreate();
-                            RpAtomicSetFrame(pAtomic, pExtraFrame);
-                            RwFrameAddChild((RwFrame *)assoc.pObject, pExtraFrame);
-                            RwMatrix *pExtraMatrix = RwFrameGetMatrix(pExtraFrame);
-                            RwMatrixSetIdentityMacro(pExtraMatrix);
-                            static float DOUBLE_WHEEL_POS_MULT = 1.15f;
-                            pExtraMatrix->pos.x = -0.25f * DOUBLE_WHEEL_POS_MULT;
-
-                            RpClumpAddAtomic((RpClump *)m_pRwObject, pAtomic);
-
-                            CVisibilityPlugins::SetAtomicRenderCallback(pAtomic,
-                                                                        CVisibilityPlugins::RenderWheelAtomicCB);
-                        }
                     }
                     else
                     {
@@ -1271,6 +1275,29 @@ void CVehicleModelInfo::PreprocessHierarchy()
                                                                     CVisibilityPlugins::RenderWheelAtomicCB);
                     }
 
+                    // Fix from SilentPatch (MIT, by Silent): dual rear wheels (MF_DOUBLE_REAR_WHEELS: the Yosemite, the
+                    // Tanker and others) show. PC set the extra wheel's matrix to the identity and then moved it, but
+                    // left it marked as the identity (rwMATRIXINTERNALIDENTITY), so RenderWare skipped the move and
+                    // drew the extra wheel inside the other; RwMatrixUpdate clears the mark. A trailer's front wheels
+                    // are doubled too, the parent wheel (wheel_rf_dummy) with them, as SilentPatch does
+                    if ((m_vehicleType == VEHICLE_TYPE_TRAILER || (pVehicle->pAssocArray[i].hierId != CAR_WHEEL_RF &&
+                                                                    pVehicle->pAssocArray[i].hierId != CAR_WHEEL_LF)) &&
+                        (pHandling->mFlags & MF_DOUBLE_REAR_WHEELS))
+                    {
+                        pAtomic = RpAtomicClone(pParentWheelAtomic);
+                        RwFrame *pExtraFrame = RwFrameCreate();
+                        RpAtomicSetFrame(pAtomic, pExtraFrame);
+                        RwFrameAddChild((RwFrame *)assoc.pObject, pExtraFrame);
+                        RwMatrix *pExtraMatrix = RwFrameGetMatrix(pExtraFrame);
+                        RwMatrixSetIdentityMacro(pExtraMatrix);
+                        static float DOUBLE_WHEEL_POS_MULT = 1.15f;
+                        pExtraMatrix->pos.x = -0.25f * DOUBLE_WHEEL_POS_MULT;
+                        RwMatrixUpdate(pExtraMatrix);
+
+                        RpClumpAddAtomic((RpClump *)m_pRwObject, pAtomic);
+
+                        CVisibilityPlugins::SetAtomicRenderCallback(pAtomic, CVisibilityPlugins::RenderWheelAtomicCB);
+                    }
                 }
             }
             else if ((pVehicle->pAssocArray[i].flags & VEHCOMP_CLONE) && pParentCloneAtomic)
@@ -1449,7 +1476,9 @@ int32 ChooseComponent(int32 rule, int32 comps)
             return -1;
         return (comps >> (COMPRULE_COMP_BITS * rnd)) & COMPRULE_COMP_MASK;
     case COMPRULE_ANY:
-        return CGeneral::GetRandomNumberInRange(0, COMPRULE_ANY_NUM_EXTRAS);
+        // Fix from SilentPatch (MIT, by Silent): any of the six extras. PC's range, 0 to COMPRULE_ANY_NUM_EXTRAS (5),
+        // is 0 to 4 (the int GetRandomNumberInRange leaves out its max), so extra6 was never picked
+        return CGeneral::GetRandomNumberInRange(0, NUM_VEHICLE_EXTRAS);
     }
 
     return -1;
@@ -1549,6 +1578,12 @@ RpMaterial *CVehicleModelInfo::SetEditableMaterialsCB(RpMaterial *pMat, void *pD
         {
             STORE_MATERIAL_VALUE(ppData, &pMat->texture);
             STORE_MATERIAL_VALUE(ppData, &pMat->surfaceProps);
+            // Fix from SilentPatch (MIT, by Silent): vehicle lights no longer get dark after they were first lit. The
+            // save above keeps only the surface properties' first word (ambient), but the next line replaces all
+            // three with gLightSurfProps' (specular and diffuse 0), so ResetEditableMaterials left the light's
+            // material with the lit diffuse and specular for good. The other two words are saved as well.
+            STORE_MATERIAL_VALUE(ppData, &pMat->surfaceProps.specular);
+            STORE_MATERIAL_VALUE(ppData, &pMat->surfaceProps.diffuse);
             pMat->texture = ms_pLightsOnTexture;
             pMat->surfaceProps = gLightSurfProps;
         }
@@ -1608,6 +1643,12 @@ void CVehicleModelInfo::SetEditableMaterials(RpClump *pClump)
     *pData = 0;
 }
 
+void CVehicleModelInfo::SetEditableMaterials(RpAtomic *pAtomic)
+{
+    MATERIAL_WORD *pData = gStoredMaterials;
+    SetEditableMaterialsCB(pAtomic, &pData);
+    *pData = 0;
+}
 
 void CVehicleModelInfo::ResetEditableMaterials(RpClump *pClump)
 {
@@ -1615,14 +1656,54 @@ void CVehicleModelInfo::ResetEditableMaterials(RpClump *pClump)
 
     while (*pData)
     {
-        uint32 *pDest = (uint32 *)*pData++;
-        *pDest = *pData++;
+        u_native Address = *pData++;
+        u_native Size = *pData++;
+        if (Size == sizeof(u_native))
+            *(u_native *)Address = *pData++;
+        else
+            *(uint32 *)Address = (uint32)*pData++;
     }
 }
 
+// FindEditableMaterialList's list of a model's dirt materials, filled in order
+struct DirtMaterialList
+{
+    RpMaterial **ppMaterials;
+    int32 num;
+    int32 max;
+};
+
+static RpMaterial *FindDirtMaterialCB(RpMaterial *pMaterial, void *pData)
+{
+    DirtMaterialList *pList = (DirtMaterialList *)pData;
+    RwTexture *pTexture = RpMaterialGetTexture(pMaterial);
+
+    if (pTexture && rwstrcmp(RwTextureGetName(pTexture), "vehiclegrunge256") == 0 && pList->num < pList->max)
+        pList->ppMaterials[pList->num++] = pMaterial;
+
+    return pMaterial;
+}
+
+static RpAtomic *FindDirtMaterialsAtomicCB(RpAtomic *pAtomic, void *pData)
+{
+    RpGeometryForAllMaterials(RpAtomicGetGeometry(pAtomic), FindDirtMaterialCB, pData);
+    return pAtomic;
+}
 
 void CVehicleModelInfo::FindEditableMaterialList()
 {
+    // Fix from SilentPatch (MIT, by Silent): dirty cars get clean. PC's FindEditableMaterialList never fills
+    // m_aDirtMaterials, so CCarFXRenderer::RemapDirt had nothing to give the vehicle's dirt level to, and every car
+    // kept its model's own dirt texture. The model's and its extras' "vehiclegrunge256" materials go in it here, as
+    // Android's has it (the stock models have 27 at most, of the 32 slots)
+    const int32 maxDirtMaterials = sizeof(m_aDirtMaterials) / sizeof(m_aDirtMaterials[0]);
+    DirtMaterialList dirtList = {m_aDirtMaterials, 0, maxDirtMaterials};
+
+    RpClumpForAllAtomics(GetClump(), FindDirtMaterialsAtomicCB, &dirtList);
+    for (int32 i = 0; i < m_pStructure->m_numXtraAtomics; i++)
+        FindDirtMaterialsAtomicCB(m_pStructure->m_pXtraAtomic[i], &dirtList);
+    for (int32 i = dirtList.num; i < maxDirtMaterials; i++)
+        m_aDirtMaterials[i] = NULL;
     m_lastCol[0] = VEHICLE_COLOUR_NONE;
     m_lastCol[1] = VEHICLE_COLOUR_NONE;
     m_lastCol[2] = VEHICLE_COLOUR_NONE;
@@ -1689,7 +1770,11 @@ int32 CVehicleModelInfo::GetNumRemaps()
 {
     int32 count = 0;
 
-    while (m_remaps[count] != -1 && count < NUM_VEHICLE_REMAPS)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The remap is read before the bound is tested, so
+    // a model with all NUM_VEHICLE_REMAPS paint jobs reads m_remaps[NUM_VEHICLE_REMAPS], past the array. That read is
+    // undefined behaviour, and gcc (16, -O2) takes it as proof that the loop ends before it: it never reads the last
+    // remap and counts at most NUM_VEHICLE_REMAPS - 1 (no stock vehicle has four, a mod's can). The bound first
+    while (count < NUM_VEHICLE_REMAPS && m_remaps[count] != -1)
         count++;
 
     return count;
@@ -1835,16 +1920,6 @@ void CVehicleModelInfo::SetCarCustomPlate()
     SetCustomCarPlateText(NULL);
     SetCustomCarPlateDesign(CARPLATE_DESIGN_DEFAULT);
 
-    // Fix from SilentPatch (MIT, by Silent), off under GTA_FIXES: this gave the model's plate one random text, which
-    // every vehicle of the model without a custom plate showed. Each vehicle makes its own now and puts it on the
-    // model's plates while it renders (CVehicle::SetupRender)
-    char plateText[CARPLATE_NUM_CHARS + 1] = "DEFAULT";
-    CCustomCarPlateMgr::GeneratePlateText(plateText, CARPLATE_NUM_CHARS);
-
-    RpMaterial *pMaterial =
-        CCustomCarPlateMgr::SetupClump((RpClump *)m_pRwObject, plateText, GetCustomCarPlateDesign());
-    if (pMaterial)
-        pCustomPlateMaterial = pMaterial;
 }
 
 char *CVehicleModelInfo::GetCustomCarPlateText()

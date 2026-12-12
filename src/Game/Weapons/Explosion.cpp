@@ -1,5 +1,5 @@
 #include "explosion.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (855920-8559c0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (855920-8559c0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #include "../Audio/AEExplosionAudioEntity.h"
@@ -25,6 +25,7 @@
 #include "../Core/Timer.h"
 #include "../Core/World.h"
 #include "../Collision/ColPoint.h"
+#include "../Effects/fx.h"
 #include "../Effects/fxManager.h"
 #include "../Effects/fxSystem.h"
 #include "../Renderer/color.h"
@@ -35,7 +36,7 @@ static CExplosion gaExplosion[MAX_EXPLOSIONS];
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Explosion.cpp has 31 of their 31 values as literals too, and no name
-// is known for them, so they stay numbers (gtasa-windows-matching#32).
+// is known for them, so they stay numbers (#4452).
 
 void CExplosion::Initialise()
 {
@@ -54,7 +55,7 @@ void CExplosion::ClearAllExplosions()
         gaExplosion[i].m_fGroundZ = 0.0f;
         gaExplosion[i].m_pEntExplosionOwner = NULL;
         gaExplosion[i].m_pExplodingEntity = NULL;
-        gaExplosion[i].m_TimeExpires = 0.0f;
+        gaExplosion[i].m_TimeExpires = 0;
         gaExplosion[i].m_cExplosionActive = false;
         gaExplosion[i].m_ParticleTimer = 0.0f;
         gaExplosion[i].m_bMakeSound = true;
@@ -148,6 +149,8 @@ void CExplosion::RemoveAllExplosionsInArea(CVector Centre, float Radius)
     }
 }
 
+// a vehicle explosion's fuel jets, a 25 fps frame (#4956): PC starts a burst along each jet once a frame
+#define EXPLOSION_FUEL_BURSTS_PER_FRAME 1
 
 void CExplosion::Update()
 {
@@ -162,7 +165,10 @@ void CExplosion::Update()
 
         if (pExplosion->m_ActivationTime)
         {
-            if (CTimer::GetTimeInMilliseconds() > pExplosion->m_ActivationTime)
+            // A fix of PC's own (#4427, wrapA): PC tests `GetTimeInMilliseconds() > m_ActivationTime`, so a delayed
+            // explosion waiting when the clock wraps at 2^32 ms (49.7 days, which a save carries on) never went off,
+            // and one whose delay passed 2^32 went off at once. The delay left is now the signed difference
+            if (CTimer::HasPassed(pExplosion->m_ActivationTime))
             {
                 pExplosion->m_ActivationTime = 0;
                 if (pExplosion->m_fExplosionForce != 0.0f)
@@ -179,17 +185,25 @@ void CExplosion::Update()
             continue;
         }
 
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A vehicle's wreck starts a
+        // fire beside it on 1 frame in 32, and a helicopter's explosion throws out a rocket's on 1 frame in 20, while
+        // they last; here those chances are drawn every 40 ms of the game clock, PC's frame at its 25 fps
+        bool bExplosionFrame = CTimer::IsNewStep(EXPLOSION_FRAME_MS);
         float fRad = pExplosion->m_fExplosionPropagationRate * CTimer::GetTimeStep();
         pExplosion->m_fExplosionRadius += fRad;
         CVector Temp = pExplosion->m_vecExplosionPosition;
-        int32 nTimeLeft = pExplosion->m_TimeExpires - CTimer::GetTimeInMilliseconds();
+        // (#4427, wrapA) PC keeps the end as a float and takes the clock from it as floats, so when the clock wrapped
+        // at 2^32 ms (49.7 days, which a save carries on) an explosion going on then ended at once. The end is now a
+        // time on the clock, the float's own value, and the time left the signed difference from the clock rounded as
+        // PC's float rounded it (to the float's step past 2^24 ms): PC's time left below 2^31 ms
+        int32 nTimeLeft = CTimer::GetTimeDifference(pExplosion->m_TimeExpires, CTimer::GetTimeInMillisecondsAsFloat());
 
         switch (pExplosion->m_eExplosionType)
         {
         case EXP_TYPE_CAR:
         case EXP_TYPE_CAR_QUICK:
         case EXP_TYPE_BOAT:
-            if (pExplosion->m_pExplodingEntity && (CGeneral::GetRandomNumber() & 31) == 0)
+            if (bExplosionFrame && pExplosion->m_pExplodingEntity && (CGeneral::GetRandomNumber() & 31) == 0)
             {
                 CVector RandomOffset(CGeneral::GetRandomNumberInRange(-0.5f, 0.5f),
                                      CGeneral::GetRandomNumberInRange(-0.5f, 0.5f), 0.0f);
@@ -212,8 +226,8 @@ void CExplosion::Update()
             if (CTimer::m_FrameCounter & 1)
                 CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, Temp, CVector(0.0f, 0.0f, 0.0f), 20.0f, 1.0f,
                                        1.0f, 0.5f, CPointLights::FOGEFF_OFF, true, NULL);
-            if (pExplosion->m_eExplosionType == EXP_TYPE_HELI && CGeneral::GetRandomNumberInRange(0, 100) < 5 &&
-                pExplosion->m_pExplodingEntity)
+            if (bExplosionFrame && pExplosion->m_eExplosionType == EXP_TYPE_HELI &&
+                CGeneral::GetRandomNumberInRange(0, 100) < 5 && pExplosion->m_pExplodingEntity)
                 AddExplosion(pExplosion->m_pExplodingEntity, pExplosion->m_pEntExplosionOwner, EXP_TYPE_ROCKET,
                              pExplosion->m_pExplodingEntity->GetPosition(), 0, true, -1.0f, false);
             break;
@@ -244,8 +258,16 @@ void CExplosion::Update()
             break;
         }
 
+        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). m_cExplosionActive is a
+        // byte counting the explosion's frames, so on its 256th frame it wrapped to 0 and the explosion ended: a car's
+        // explosion (4250 ms), burning and setting fires, lasted 1.8 s at 140 fps, 0.85 s at 300 and 0.2 s uncapped,
+        // a molotov's (3000 ms, setting peds and cars in it alight) the same. Here the count stops at 255 and the
+        // explosion lasts its time
         if (nTimeLeft > 0)
-            pExplosion->m_cExplosionActive++;
+        {
+            if (pExplosion->m_cExplosionActive < 255)
+                pExplosion->m_cExplosionActive++;
+        }
         else
             pExplosion->m_cExplosionActive = 0;
 
@@ -256,6 +278,10 @@ void CExplosion::Update()
              pExplosion->m_eExplosionType == EXP_TYPE_BOAT || pExplosion->m_eExplosionType == EXP_TYPE_HELI) &&
             pExplosion->m_fuelTime <= 200)
         {
+            // A fix of PC's own frame-rate dependence (#4956): PC starts a jet's burst of burning fuel on every frame of
+            // the 200 ms, five along each jet at 25 fps and sixty at 300 (300 fuel particles for 70); here as often as
+            // at 25 fps, once every 40 ms of the game clock (fx.h)
+            if (FxParticlesThisFrame(EXPLOSION_FUEL_BURSTS_PER_FRAME, (uint32)I) > 0)
             for (int32 i = 0; i < NUM_EXPLOSION_FUEL_JETS; i++)
             {
                 if (pExplosion->m_fuelOffsetDist[i] > 0.0f)
@@ -292,7 +318,10 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
 
     // original bug: tests the slot before the bound, so a full table reads gaExplosion[MAX_EXPLOSIONS]
     int32 I = 0;
-    while (gaExplosion[I].m_cExplosionActive && I < MAX_EXPLOSIONS)
+    // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as CBulletInfo::AddBullet's: clang 22 and 23
+    // (-O2, -O3) take the read past a full table as proof that a slot is always free, drop the bound and the return
+    // below, and write the new explosion over whatever follows gaExplosion. The bound first
+    while (I < MAX_EXPLOSIONS && gaExplosion[I].m_cExplosionActive)
     {
         I++;
     }
@@ -358,7 +387,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_GRENADE_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_GRENADE_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         FxSystem_c *fxSysPtr = NULL;
@@ -394,7 +424,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_MOLOTOV_RADIUS;
             pExplosion->m_fExplosionForce = 0.0f;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_MOLOTOV_TIME;
+        pExplosion->m_TimeExpires = CTimer::FloatTimeToClock(
+            (float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_MOLOTOV_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         float TempZ = CWorld::FindGroundZFor3DCoord(vecExplosionPosition.x, vecExplosionPosition.y,
@@ -444,7 +475,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_ROCKET_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_ROCKET_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         if (ExplosionType == EXP_TYPE_ROCKET_WEAK)
@@ -487,7 +519,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_CAR_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_CAR_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_CAR_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_CAR_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
         pExplosion->m_ParticleTimer = (int32)CTimer::GetTimeInMilliseconds();
 
@@ -529,7 +562,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_HELI_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_HELI_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_HELI_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_HELI_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
         pExplosion->m_ParticleTimer = (int32)CTimer::GetTimeInMilliseconds();
 
@@ -566,7 +600,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_MINE_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_MINE_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         CVector Temp = vecExplosionPosition;
@@ -588,7 +623,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_MINE_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_MINE_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         if (pExplosion->m_bMakeSound)
@@ -607,7 +643,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_MINE_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_MINE_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         FxSystem_c *fxSysPtr = NULL;
@@ -643,7 +680,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_SMALL_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_SMALL_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         FxSystem_c *fxSysPtr = NULL;
@@ -679,7 +717,8 @@ bool CExplosion::AddExplosion(CEntity *pExplodingEntity, CEntity *pEntExplosionO
             pExplosion->m_fExplosionRadius = EXPLOSION_SMALL_RADIUS;
             pExplosion->m_fExplosionForce = EXPLOSION_SMALL_FORCE;
         }
-        pExplosion->m_TimeExpires = CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME;
+        pExplosion->m_TimeExpires =
+            CTimer::FloatTimeToClock((float)(CTimer::GetTimeInMilliseconds() + ActivationDelay + EXPLOSION_TIME));
         pExplosion->m_fExplosionPropagationRate = EXPLOSION_PROPAGATION_RATE;
 
         FxSystem_c *fxSysPtr = NULL;

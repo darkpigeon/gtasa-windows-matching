@@ -1,7 +1,7 @@
 #include "General.h"
 #include "../Maths/Maths.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: the angle arithmetic (180.0f / PI, a whole
+// The numbers left bare in this file (#4452) are Android's literals too: the angle arithmetic (180.0f / PI, a whole
 // turn's 360.0f and half turn's 180.0f, 1.5f * PI a three-quarter turn), GetRadianAngleBetweenPoints' 0.0001f in place
 // of a zero y, LimitRadianAngle's +-25.0f clamp ahead of its turns, and the eight headings GetNodeHeadingFromVector
 // rounds to (half of one, PI / 8.0f, first). RADTODEG would multiply by 180.0f and then divide, where this file divides

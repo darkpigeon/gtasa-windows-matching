@@ -115,6 +115,13 @@ class CVehicle;
 #define CARAI_RAM_REVERSE_SHORT_TIME 50  // real name unknown: against a player's car that still moves
 #define CARAI_RAM_CAR_STOPPED_SPEED 0.04f  // real name unknown: our own car's, after it rams its target car
 #define CARAI_GET_OUT_OF_CAR_TIME 2500  // real name unknown
+// GetOutOfCarTimer's step (#4956): PC adds the time step times 1000/60 a frame, so the timer counts 5/6 of the game
+// clock's milliseconds (CARAI_OUT_OF_CAR_TIMER_MS_NUM / _DEN, 2500 in 3 s). A frame with at least
+// CARAI_OUT_OF_CAR_TIMER_PC_TIME_STEP of time step (a 30 fps frame, 1000/30 ms less a millisecond) adds PC's step
+#define CARAI_OUT_OF_CAR_TIMER_MS_NUM 5
+#define CARAI_OUT_OF_CAR_TIMER_MS_DEN 6
+#define CARAI_OUT_OF_CAR_TIMER_PC_TIME_STEP 1.6f
+UInt16 CarAIGetOutOfCarTimerAfterFrame(UInt16 timer);
 #define CARAI_GET_OUT_OF_CAR_TIME_F 2500.0f  // real name unknown: the same, APPROACHPLAYER_CLOSE's float
 #define CARAI_GET_OUT_OF_COPBIKE_TIME_F 20000.0f  // real name unknown
 #define CARAI_RHINO_CREW_LEAVE_MIN_SEED 10000  // real name unknown

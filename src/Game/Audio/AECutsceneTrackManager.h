@@ -60,5 +60,5 @@ private:
 };
 
 // defined in AECutsceneTrackManager.cpp
-extern Int16 gBeatTrackLookup[14];  // gtasa-windows-matching#32: the 14 beat tracks a cutscene picks by number, Android's literal
+extern Int16 gBeatTrackLookup[14];  // #4452: the 14 beat tracks a cutscene picks by number, Android's literal
 extern CAECutsceneTrackManager AECutsceneTrackManager;

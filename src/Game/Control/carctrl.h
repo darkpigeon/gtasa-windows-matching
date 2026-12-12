@@ -298,6 +298,8 @@
 #define DOGFIGHT_FLY_STRAIGHT_TIME 1500  // real name unknown
 #define DOGFIGHT_SHARP_TURN_TIME 700  // real name unknown
 #define DOGFIGHT_FLY_UP_TIME 3000  // real name unknown
+// the step an AI plane's dogfight chances are drawn in (#4956): PC's 25 fps frame, 40 ms
+#define DOGFIGHT_ROLL_FRAME_MS 40
 #define HS_MISSILE_INTERVAL 2000  // real name unknown
 #define HS_MISSILE_MAX_DIST 160.0f  // real name unknown
 #define HS_MISSILE_MIN_DIST 30.0f  // real name unknown
@@ -437,7 +439,7 @@ public:
     static void SlowCarDownForPedsSectorList(CPtrList &list, CVehicle *pVehicle, float MinX, float MinY, float MaxX,
                                              float MaxY, float *pMaxSpeed, float OriginalMaxSpeed);
     static int32 ChooseBoatModel();
-    // libGTASA's DWARF declares this (carctrl.h:364); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (carctrl.h:364); no libGTASA unit defines it: a payment (#3499)
     static int32 ChooseBoatGroup();
     static int32 ChoosePoliceCarModel(Bool bNoBikes);
     static int32 ChooseGangCarModel(int32 gang);
@@ -472,7 +474,7 @@ public:
     static void RemoveDistantCarsSector(CSector &);
     // libGTASA's DWARF declares this (carctrl.h:168); no libGTASA unit defines it
     static void RemoveDistantCarsSectorList(CPtrList &);
-    // libGTASA's DWARF declares this (carctrl.h:172); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (carctrl.h:172); no libGTASA unit defines it: a payment (#3499)
     static Int32 CountCarsOfType(Int32);
     static bool PickNextNodeAccordingStrategy(CVehicle *pVehicle);
     static bool PickNextNodeToChaseCar(CVehicle *pVehicle, float CarX, float CarY, float CarZ, CVehicle *pCarWeChase);
@@ -531,7 +533,7 @@ public:
     static void SteerAICarTowardsPointInEscort(CVehicle *pCar, CVehicle *pTargetCar, float OffsetX, float OffsetY,
                                                float *pSteerAngle, float *pGasPedal, float *pBrakePedal,
                                                bool *pHandBrake);
-    // libGTASA's DWARF declares this (carctrl.h:280); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (carctrl.h:280); no libGTASA unit defines it: a payment (#3499)
     static void SteerAICarTowardsPointInEscort_HoldOffPlayer(CVehicle *, CVehicle *, float, bool, float *, float *,
                                                              float *, bool *);
     static void SteerAICarParkParallel(CVehicle *pCar, float *pSteerAngle, float *pGasPedal, float *pBrakePedal,

@@ -43,7 +43,7 @@
 #include "../Task/TaskCarUtils.h"
 #include "../Task/TaskCollisionResponse.h"
 // weather.h after TaskCollisionResponse.h: the unit parses it itself (build.SHORT_PCH_UNITS), so CWeather::IsRaining
-// comes where the original has it (an include fitted to the original's layout, sa_modern#3751 fpa)
+// comes where the original has it (an include fitted to the original's layout, #3751 fpa)
 #include "../Renderer/weather.h"
 // PedGroup.h and Pools.h after TaskCollisionResponse.h and weather.h, in the order of the original's copies:
 // TaskCollisionResponse.h's (4abf10-4abf40), CWeather::IsRaining (4abf50), then
@@ -118,7 +118,7 @@ float CEventGunShotWhizzedBy::ms_fThresholdDist = 2.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Events.cpp has 45 of their 45 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 CEvent::CEvent()
     : m_bIsPersistent(false),
@@ -148,7 +148,7 @@ bool CEvent::IsValid(CPed *pPed) const
 
 // The quiet sound's position through CEventSoundQuiet::GetTargetPosAtHeardTime, where Android reads the member as a
 // friend: libGTASA's DWARF has the member private and no friend in that class, and the original has the getter's copy
-// (4abd10) among this file's (sa_modern#3751)
+// (4abd10) among this file's (#3751)
 float CEvent::GetSoundLevel(const CEntity *pSourceEnt, const CVector &vecMicPos) const
 {
     if ((pSourceEnt && GetSourceEntity() != pSourceEnt) || GetLocalSoundLevel() == 0.0f)
@@ -214,7 +214,10 @@ void CInformFriendsEvent::Process()
 {
     if (!m_pPedToInform)
         Flush();
-    else if ((uint32)m_informTime < CTimer::GetTimeInMilliseconds())
+    // A fix of PC's own (#4427, wrapA): PC tests `(uint32)m_informTime < now` here (and in CInformGroupEvent's),
+    // so once the game clock (saved with the game) wrapped to 0 after 2^32 ms (49.7 days) an inform time from before
+    // the wrap was never reached and the friends were never told. -1 (none) is never reached, as in PC's test
+    else if (m_informTime != -1 && CTimer::HasPassedOrUnset((uint32)m_informTime))
     {
         m_pPedToInform->GetPedIntelligence()->AddEvent(*m_pEvent, false);
         Flush();
@@ -322,7 +325,7 @@ void CInformGroupEvent::Process()
 {
     if (!m_pPedWhoInformed)
         Flush();
-    else if ((uint32)m_informTime < CTimer::GetTimeInMilliseconds())
+    else if (m_informTime != -1 && CTimer::HasPassedOrUnset((uint32)m_informTime))  // PC: (uint32)time < now (#4427)
     {
         CPedGroup *pPedGroup = CPedGroups::GetPedsGroup(m_pPedWhoInformed);
         if (pPedGroup)
@@ -649,10 +652,10 @@ bool CEventGunShot::TakesPriorityOver(const CEvent &otherEvent) const
             (otherGunShotEvent.m_pFiringEntity && otherGunShotEvent.m_pFiringEntity->GetType() == ENTITY_TYPE_PED)
                 ? ((CPed *)otherGunShotEvent.m_pFiringEntity)->IsPlayer()
                 : false;
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3464).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
         // contradicted: r15c gives libGTASA's code, and its epilogue on the test's row (881:16, the
         // `&&`), only with Android's `if (bIsPlayer && bIsOtherPlayer == false) return true; return false;`; this
-        // form compiles to other code there. Kept for cl's sete, which none of 12 `&&` forms gives (sa_modern#3403)
+        // form compiles to other code there. Kept for cl's sete, which none of 12 `&&` forms gives (#3403)
         if (bIsPlayer)
             return bIsOtherPlayer ? false : true;
         return false;
@@ -1218,6 +1221,17 @@ void CPedDamageResponseCalculator::ComputeWillKillPed(CPed *pVictim, CPedDamageR
             {
                 if (m_eWeaponUsed == WEAPONTYPE_DROWNING)
                     pVictim->Say(CONTEXT_GLOBAL_PAIN_CJ_DROWNING, 0, 1.0f, false, false, false);
+                // Fix from SilentPatch (MIT, by Silent): a ped sprayed with a spray can or an extinguisher, or
+                // choking on tear gas, says its PAIN_SPRAYED line. The speech table has the context for peds, cops,
+                // gangs and girlfriends, but nothing ever said it, so they gave the usual low or high pain line. Not
+                // when the can was used to pistol-whip: that's a hit, not a spray
+                else if ((m_eWeaponUsed == WEAPONTYPE_TEARGAS || m_eWeaponUsed == WEAPONTYPE_SPRAYCAN ||
+                          m_eWeaponUsed == WEAPONTYPE_EXTINGUISHER) &&
+                         !(m_pInflictor && m_pInflictor->GetIsTypePed() &&
+                           ((CPed *)m_pInflictor)->GetPedIntelligence()->GetTaskUseGun() &&
+                           ((CPed *)m_pInflictor)->GetPedIntelligence()->GetTaskUseGun()->GetCurrentCommand() ==
+                               GCOMMAND_PISTOLWHIP))
+                    pVictim->Say(CONTEXT_GLOBAL_PAIN_SPRAYED, 0, 1.0f, false, false, false);
                 else
                 {
                     if (m_fRawDamage < PAIN_LOW_MAX_DAMAGE && pVictim->m_nHealth > PAIN_LOW_MIN_HEALTH)
@@ -2089,7 +2103,11 @@ void CEventDamage::ComputeDamageAnim(CPed *pPed, bool bAtGenerateEventStage)
             m_nAnimId = (AnimationId)(ANIM_STD_HITBYGUN_FRONT + m_iPedHitDir);
             if (pPed->IsPlayer())
             {
-                if (CTimer::GetTimeInMilliseconds() > pPed->GetPlayerData()->m_nHitAnimDelayTimer &&
+                // A fix of PC's own (#4427, wrapA): PC tests `now > m_nHitAnimDelayTimer` here and `now <=` below, so
+                // once the game clock (saved with the game) wrapped to 0 after 2^32 ms (49.7 days) a delay set before
+                // the wrap stopped the player's hit anims for 49.7 days. CTimer::HasPassedOrUnset takes the clock's
+                // signed difference
+                if (CTimer::HasPassedOrUnset(pPed->GetPlayerData()->m_nHitAnimDelayTimer) &&
                     pPed->GetPedState() != PED_DRIVING)
                 {
                     if (m_eWeaponUsed == WEAPONTYPE_M4)
@@ -2108,7 +2126,8 @@ void CEventDamage::ComputeDamageAnim(CPed *pPed, bool bAtGenerateEventStage)
             bool bSkipAnim = false;
             if (pPed->IsPlayer() && m_eWeaponUsed >= WEAPONTYPE_PISTOL)
             {
-                if (CTimer::GetTimeInMilliseconds() <= pPed->GetPlayerData()->m_nHitAnimDelayTimer ||
+                // PC: now <= timer (#4427)
+                if (!CTimer::HasPassedOrUnset(pPed->GetPlayerData()->m_nHitAnimDelayTimer) ||
                     pPed->GetPedState() == PED_DRIVING)
                     bSkipAnim = true;
                 else
@@ -2867,7 +2886,7 @@ bool CEventAcquaintancePed::TakesPriorityOver(const CEvent &otherEvent) const
         const bool bIsOtherPlayer = otherAcquaintanceEvent.m_pAcquaintancePed
                                         ? otherAcquaintanceEvent.m_pAcquaintancePed->IsPlayer()
                                         : false;
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3464).
+        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
         // contradicted, as in CEventGunShot's: r15c gives libGTASA's code (epilogue on 4826:16, the
         // `&&`) only with Android's `if (bIsPlayer && bIsOtherPlayer == false) return true; return false;`. Kept for
         // cl's sete
@@ -3946,9 +3965,10 @@ CEventCarUpsideDown::CEventCarUpsideDown(CVehicle *pVehicle)
 
 CEventCarUpsideDown::~CEventCarUpsideDown()
 {
-    // The original registers the reference again here instead of cleaning it up (a bug in the game).
-    if (m_pVehicle)
-        REGREF(m_pVehicle, (CEntity **)&m_pVehicle);
+    // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): PC registers the reference again
+    // here instead of cleaning it up, so the dead event's member (on the stack in CTaskSimpleCarDrive::ProcessPed, or
+    // a freed clone) stays registered, and deleting the car later writes NULL into whatever then uses that memory
+    TIDYREF(m_pVehicle, (CEntity **)&m_pVehicle);
 }
 
 bool CEventCarUpsideDown::AffectsPed(CPed *pPed) const

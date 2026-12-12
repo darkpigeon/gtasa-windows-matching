@@ -1,7 +1,7 @@
 #include "carai.h"
 // here, not with the other ../Core headers: UpdateCarAI (41da30) pairs its Sqrt distances' GetPosition() copies by
 // FindPlayerCoors's symbol number, and under the real precompiled header it keeps its bytes with that number between
-// 967 and 3862 above the empty header's (the symptom of 2026-11-20-0833 (docs/symptoms/README.md) *). Android's carai.cpp lists its includes
+// 967 and 3862 above the empty header's (docs/symptoms/2026-11-20-0833-*). Android's carai.cpp lists its includes
 // sorted by path, so its order says nothing of the original's
 #include "../Core/player.h"
 #include "carctrl.h"
@@ -13,7 +13,7 @@
 // General.h after Events.h: the original's layout places it there, as its carai.obj has CGeneral::GetRandomNumberInRange's
 // copy (41bd90) after CEntity::SetStatus and CPhysical::GetMatrix (41bd60, 41bd80) and ahead of CVehicle's (41bdc0-41be10)
 #include "../Core/General.h"
-// after Events.h, which parses Placeable.h first: see Events.h's include of Object.h (sa_modern#3751, aeh)
+// after Events.h, which parses Placeable.h first: see Events.h's include of Object.h (#3751, aeh)
 #include "../Core/Wanted.h"
 #include "../Maths/Maths.h"
 #include "../ModelInfo/ModelInfo.h"
@@ -41,7 +41,7 @@
 #include "../Vehicles/Vehicle.h"
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: chances out of GetRandomNumberInRange(0, 100)
+// The numbers left bare in this file (#4452) are Android's literals too: chances out of GetRandomNumberInRange(0, 100)
 // or in quarters (`GetRandomNumber() & 3`), WhatToTryForReverse's tries 0 to 3 by `case`, a stopped player's wait
 // counted in 60ths of a second a step (`1000.0f / 60.0f`, as carctrl.cpp has it) and the 0.001f floor that keeps
 // a direction's length from being 0
@@ -64,6 +64,29 @@ float CCarAI::FindSwitchDistanceFar(CVehicle *pVehicle)
     return pVehicle->AutoPilot.AISwitchToStraightLineDistance + CARAI_SWITCH_DIST_FAR_MARGIN;
 }
 
+// A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A police car ramming or blocking
+// the player (MISSION_RAMPLAYER_CLOSE and MISSION_BLOCKPLAYER_CLOSE here, CCarCtrl's blocking car) counts how long
+// he has been stopped in GetOutOfCarTimer, and its crew gets out to arrest him once it passes 2500. PC adds the time
+// step times 1000/60 a frame to the 16-bit counter, which drops the fraction each frame: 33 a frame at 25 fps, 27 at
+// 30, 2 at 300, and nothing at all from about 834 fps, where a frame's share is under one. So the crew got out after
+// 3.0 s at 25 fps and 3.1 at 30, but 4.2 at 300, and never above 834 fps: the cops sat in their cars by a stopped
+// player for good. Here a frame shorter than a 30 fps frame adds its share of the game clock's milliseconds
+// (CARAI_OUT_OF_CAR_TIMER_MS_NUM / _DEN of them, PC's 1000/60 a time step), shared out as the clock passes them, so
+// the timer keeps the clock's time and the crew gets out after 3.0 s. At 25 and 30 fps nothing changes
+UInt16 CarAIGetOutOfCarTimerAfterFrame(UInt16 timer)
+{
+    if (CTimer::GetTimeStep() >= CARAI_OUT_OF_CAR_TIMER_PC_TIME_STEP)
+        return (UInt16)ClFtol(timer + CTimer::GetTimeStep() * (1000.0f / 60.0f));
+
+    Int64 now = CTimer::GetTimeInMilliseconds();
+    Int64 previous = CTimer::GetPreviousTimeInMilliseconds();
+    // across the game clock's wrap to 0 after 2^32 ms too (#4427, wrapA), where the difference came out about -3.58e9
+    // and added a random-looking 0-65535 to the timer on the one frame
+    if (now < previous && previous - now > 0x80000000LL)
+        now += 0x100000000LL;
+    return (UInt16)(timer + now * CARAI_OUT_OF_CAR_TIMER_MS_NUM / CARAI_OUT_OF_CAR_TIMER_MS_DEN -
+                    previous * CARAI_OUT_OF_CAR_TIMER_MS_NUM / CARAI_OUT_OF_CAR_TIMER_MS_DEN);
+}
 
 void CCarAI::BackToCruisingIfNoWantedLevel(CVehicle *pVehicle)
 {
@@ -74,6 +97,17 @@ void CCarAI::BackToCruisingIfNoWantedLevel(CVehicle *pVehicle)
                                               FindPlayerWanted()->PoliceBackOff() || CCullZones::NoPolice())))
         {
             CCarCtrl::JoinCarWithRoadSystem(pVehicle);
+            // Fix from SilentPatch (MIT, by Silent): a biker cop's drive-by ends with the chase. UpdateCarAI gives a
+            // police bike's driver a sequence of entering the bike and a gang drive-by at the player, and nothing
+            // cancelled it when the bike went back to cruising, so biker cops kept shooting at the player with no
+            // wanted level. The sequence is made abortable here, as SilentPatch does
+            if (CPed *pDriver = pVehicle->pDriver)
+            {
+                CTask *pTaskPrimary = pDriver->GetPedIntelligence()->GetTaskPrimary();
+                if (pTaskPrimary && pTaskPrimary->GetTaskType() == CTaskTypes::TASK_COMPLEX_SEQUENCE &&
+                    ((CTaskComplexSequence *)pTaskPrimary)->Contains(CTaskTypes::TASK_SIMPLE_GANG_DRIVEBY))
+                    pTaskPrimary->MakeAbortable(pDriver, CTask::ABORT_PRIORITY_URGENT, NULL);
+            }
             pVehicle->AutoPilot.Mission = CAutoPilot::MISSION_CRUISE;
             pVehicle->AutoPilot.DrivingMode = CAutoPilot::DRIVINGMODE_STOPFORCARS;
             pVehicle->m_nVehicleFlags.bSirenOrAlarm = false;
@@ -654,12 +688,12 @@ void CCarAI::MakeWayForCarWithSiren(CVehicle *pVehicleWithSiren)
     }
 }
 
-// Android's text, with no probes (carai, 2026-11-20, sa_modern#2674). Its Sqrt distances pair their GetPosition() copies by
+// Android's text, with no probes (carai, 2026-11-20, #2674). Its Sqrt distances pair their GetPosition() copies by
 // commute ranks whose low 16 bits add FindPlayerCoors's symbol number, so in the FindPlayerCoors cases (41ebc3,
 // 41f137, 41f788) the order depends on how many symbols the unit has ahead of player.h's declaration: this text keeps
 // its bytes with 967 to 3862 more than the empty precompiled header gave, except 1594 to 1660. Under the empty header
-// it took sa_modern#2674's five KeepIt probes; under the real one it has 2254 more with player.h right after carai.h, and none
-// of them (the symptom of 2026-11-20-0833 (docs/symptoms/README.md) *). Earlier notes, from the empty header:
+// it took #2674's five KeepIt probes; under the real one it has 2254 more with player.h right after carai.h, and none
+// of them (docs/symptoms/2026-11-20-0833-*). Earlier notes, from the empty header:
 // (top9, 2026-11-14) The x term's two `(sub ...)` trees are ranked by their GetPosition() return temporaries' C2
 // numbers mod 4 (the top two bits of the commute rank), so the higher rank goes first unless the pair wraps.
 // (ddiff, 2026-11-13) Android declares the same locals (it only leaves StuckDur and DesiredMultiplier uninitialised,
@@ -770,7 +804,8 @@ void CCarAI::UpdateCarAI(CVehicle *pVehicle)
 
                 if (FindPlayerVehicle() &&
                     FindPlayerVehicle()->GetMoveSpeed().Magnitude() < CARAI_RAM_PLAYER_STOPPED_SPEED)
-                    pVehicle->GetOutOfCarTimer += CTimer::GetTimeStep() * (1000.0f / 60.0f);
+                    // A fix of PC's own frame-rate dependence (#4956): CarAIGetOutOfCarTimerAfterFrame
+                    pVehicle->GetOutOfCarTimer = CarAIGetOutOfCarTimerAfterFrame(pVehicle->GetOutOfCarTimer);
                 else
                     pVehicle->GetOutOfCarTimer = 0;
 
@@ -829,7 +864,8 @@ void CCarAI::UpdateCarAI(CVehicle *pVehicle)
             {
                 if (FindPlayerVehicle() &&
                     FindPlayerVehicle()->GetMoveSpeed().Magnitude() < CARAI_BLOCK_PLAYER_STOPPED_SPEED)
-                    pVehicle->GetOutOfCarTimer += CTimer::GetTimeStep() * (1000.0f / 60.0f);
+                    // A fix of PC's own frame-rate dependence (#4956): CarAIGetOutOfCarTimerAfterFrame
+                    pVehicle->GetOutOfCarTimer = CarAIGetOutOfCarTimerAfterFrame(pVehicle->GetOutOfCarTimer);
                 else
                     pVehicle->GetOutOfCarTimer = 0;
 
@@ -1360,10 +1396,13 @@ void CCarAI::UpdateCarAI(CVehicle *pVehicle)
                     (pVehicle->RandomSeed & CARAI_STUCK_TIME_SEED_MASK) * CARAI_STUCK_TIME_SEED_STEP +
                     CARAI_STUCK_TIME_STOPFORCARS;
 
-            if ((Int32)(CTimer::GetTimeInMilliseconds() - pVehicle->AutoPilot.LastTimeNotStuck) > StuckDur)
+            if (CTimer::GetTimeSince(pVehicle->AutoPilot.LastTimeNotStuck) > StuckDur)
             {
-                if (CTimer::GetTimeInMilliseconds() <
-                    pVehicle->AutoPilot.LastTimeWeStartedTempActReverse + CARAI_REVERSE_RETRY_TIME)
+                // PC: now < last + CARAI_REVERSE_RETRY_TIME (#4427, wrapA): a reverse started before the game
+                // clock's wrap past 2^32 ms read as recent for 49.7 days. The time since is the clock's unsigned
+                // difference
+                if (CTimer::GetTimeInMilliseconds() - pVehicle->AutoPilot.LastTimeWeStartedTempActReverse <
+                    CARAI_REVERSE_RETRY_TIME)
                     pVehicle->AutoPilot.WhatToTryForReverse =
                         (pVehicle->AutoPilot.WhatToTryForReverse + 1) % CARAI_NUM_REVERSE_TRIES;
                 else
@@ -1452,7 +1491,7 @@ void CCarAI::UpdateCarAI(CVehicle *pVehicle)
     }
 
     // the up vector's z read in place, where Android has GetUp().z: carai.cpp's run of copies has no
-    // CMatrix::GetUp (the original's first is carctrl.cpp's, 420880), so the original's didn't call it (sa_modern#3751)
+    // CMatrix::GetUp (the original's first is carctrl.cpp's, 420880), so the original's didn't call it (#3751)
     if (pVehicle->GetMatrix().zz < -CARAI_UPSIDE_DOWN_UP_Z)
     {
         pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_WAIT;
@@ -1558,7 +1597,10 @@ void CCarAI::UpdateCarAI(CVehicle *pVehicle)
 
     if (pVehicle->m_nVehicleFlags.bSirenOrAlarm)
     {
-        if (((CGeneral::GetRandomNumber() ^ pVehicle->RandomSeed) & CARAI_SIREN_HORN_MASK) == CARAI_SIREN_HORN_VALUE)
+        // the fast siren's chance is 1 in 256 of PC's 25 fps frames, 40 ms of the game clock (#4956,
+        // CAutomobile::ReduceHornCounter)
+        if (CTimer::IsNewStep(HORN_COUNT_INTERVAL_MS) &&
+            ((CGeneral::GetRandomNumber() ^ pVehicle->RandomSeed) & CARAI_SIREN_HORN_MASK) == CARAI_SIREN_HORN_VALUE)
             pVehicle->m_cHorn = CARAI_SIREN_HORN_TIME;
     }
 

@@ -25,7 +25,7 @@
 #include "../Vehicles/Vehicle.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Core/ModelIds.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c370-84c410, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (84c370-84c410, #383)
 
 enum
 {
@@ -238,7 +238,7 @@ int gCollisionLookup[195][4] = {
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's AECollisionAudioEntity.cpp has 52 of their 52 values as literals too,
-// and no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// and no name is known for them, so they stay numbers (#4452).
 
 void CAECollisionAudioEntity::InitialisePostLoading()
 {
@@ -325,8 +325,12 @@ void CAECollisionAudioEntity::Service()
 
     for (int CollisionIndex = 0; CollisionIndex < COLLISION_SOUND_LIST_SIZE; CollisionIndex++)
     {
+        // A fix of PC's own (#4427, wrapA): PC tests `now >= stop`. The game clock is saved and wraps to 0 after
+        // 2^32 ms (49.7 days of play): a loop's stop time from just before the wrap stayed above the clock after it
+        // (a scrape looping on after the contact ended) and one past it came out small (cut at once). The signed
+        // difference is PC's answer for these stops 100 ms ahead, and right across the wrap
         if (m_CollisionSoundList[CollisionIndex].SoundStatus == COLLISION_SOUND_LOOPING &&
-            CurrentTimeMs >= m_CollisionSoundList[CollisionIndex].LoopStopTimeMs)
+            CTimer::GetTimeDifference(CurrentTimeMs, m_CollisionSoundList[CollisionIndex].LoopStopTimeMs) >= 0)
         {
             if (m_CollisionSoundList[CollisionIndex].pSound)
                 m_CollisionSoundList[CollisionIndex].pSound->StopSoundAndForget();
@@ -373,7 +377,9 @@ void CAECollisionAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
     case AUDIO_EVENT_GLASS_HIT_GROUND_SLOW:
         if (PlayTime >= 0)
         {
-            if (CTimer::GetTimeInMilliseconds() >= (UInt32)pSound->GetClientVariable())
+            // PC: `now >= start` (#4427, wrapA): across the clock's 2^32 wrap a delayed sound stayed silent (frequency
+            // 0) or started at once; the signed difference is PC's answer for these delays under a second
+            if (CTimer::HasReached((UInt32)pSound->GetClientVariable()))
                 pSound->SetRelativeFrequency(0.56f);
         }
         break;
@@ -382,14 +388,16 @@ void CAECollisionAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime)
     case 2:
         if (PlayTime >= 0)
         {
-            if (CTimer::GetTimeInMilliseconds() >= (UInt32)pSound->GetClientVariable())
+            // PC: now >= start
+            if (CTimer::HasReached((UInt32)pSound->GetClientVariable()))
                 pSound->SetRelativeFrequency(1.26f);
         }
         break;
     case 3:
         if (PlayTime >= 0)
         {
-            if (CTimer::GetTimeInMilliseconds() >= (UInt32)pSound->GetClientVariable())
+            // PC: now >= start
+            if (CTimer::HasReached((UInt32)pSound->GetClientVariable()))
                 pSound->SetRelativeFrequency(0.94f);
         }
         break;
@@ -801,11 +809,23 @@ void CAECollisionAudioEntity::PlayLoopingCollisionSound(CEntity *pEntityA, CEnti
 
     fRelativeFrequency = MAX(fScalingFactor, 0.75f) * 0.8f;
 
-    if (g_surfaceInfos.IsAudioGrass(SurfaceA) || g_surfaceInfos.IsAudioGrass(SurfaceB))
+    // A fix of PC's own read past a table (#4427, GTA_FIXES: the wiki's Fixes page). The audio engine's own surfaces,
+    // AE_SURFACE_TYPE_BMX to AE_SURFACE_TYPE_PUNCHBAG (188-194: ReportCollision's BMX, satchel charge, grenade, pool
+    // ball, basketball and punchbag), are past g_surfaceInfos' NUM_SURFACE_TYPES (179). PC reads their grass, water
+    // and metal bits from the .bss after it, CTimeCycle's ped shadow values (a BMX's from m_fShadowDisplacementX[4], a
+    // pool ball's from m_fShadowSideY[0]), so a BMX's or a pool ball's scrape took its loop from a float's low bits.
+    // Here they are none of the three, as in Android's table (209 surfaces, the ones past the data's all clear): the
+    // other surface's loop, or gravel's
+    Bool8 bInTableA = SurfaceA < NUM_SURFACE_TYPES;
+    Bool8 bInTableB = SurfaceB < NUM_SURFACE_TYPES;
+
+    if ((bInTableA && g_surfaceInfos.IsAudioGrass(SurfaceA)) || (bInTableB && g_surfaceInfos.IsAudioGrass(SurfaceB)))
         SoundID = SND_GENRL_COLLISIONS_GRASS_SKID;
-    else if (g_surfaceInfos.IsAudioWater(SurfaceA) || g_surfaceInfos.IsAudioWater(SurfaceB))
+    else if ((bInTableA && g_surfaceInfos.IsAudioWater(SurfaceA)) ||
+             (bInTableB && g_surfaceInfos.IsAudioWater(SurfaceB)))
         SoundID = SND_GENRL_COLLISIONS_WATER_LOOP;
-    else if (g_surfaceInfos.IsAudioMetal(SurfaceA) || g_surfaceInfos.IsAudioMetal(SurfaceB))
+    else if ((bInTableA && g_surfaceInfos.IsAudioMetal(SurfaceA)) ||
+             (bInTableB && g_surfaceInfos.IsAudioMetal(SurfaceB)))
         SoundID = SND_GENRL_COLLISIONS_METAL_SCRAPE;
     else
         SoundID = SND_GENRL_COLLISIONS_GRAVEL_SKID;
@@ -835,6 +855,18 @@ void CAECollisionAudioEntity::PlayBulletHitCollisionSound(UInt8 HitSurface, CVec
         do
             SoundID =
                 CAEAudioUtility::GetRandomNumberInRange(SND_GENRL_BULLET_HITS_BULPED1L, SND_GENRL_BULLET_HITS_BULPED3L);
+        while (SoundID == m_nLastBulletHitSoundID);
+    }
+    // A fix of PC's own read past a table (#4427, GTA_FIXES: the wiki's Fixes page). ReportBulletHit makes a BMX's
+    // surface AE_SURFACE_TYPE_BMX (188), past g_surfaceInfos' NUM_SURFACE_TYPES (179), so PC read the tests below from
+    // CTimeCycle::m_fShadowDisplacementX[4]'s bits (as PlayLoopingCollisionSound does) and a bullet on a BMX sounded
+    // like water, wood, metal or a wall at random. Here a surface past the table is none of them, so dirt's, as in
+    // Android's table (209 surfaces, the ones past the data's all clear)
+    else if (HitSurface >= NUM_SURFACE_TYPES)
+    {
+        do
+            SoundID =
+                CAEAudioUtility::GetRandomNumberInRange(SND_GENRL_BULLET_HITS_BULDIR01, SND_GENRL_BULLET_HITS_BULDIR03);
         while (SoundID == m_nLastBulletHitSoundID);
     }
     else if (g_surfaceInfos.IsAudioWater(HitSurface))
@@ -937,7 +969,7 @@ void CAECollisionAudioEntity::ReportCollision(CEntity *pEntityA, CEntity *pEntit
                 DotProduct(*pvNormal, pVehicle->GetMatrix().GetUp()) > 0.6f &&
                 pVehicle->GetVehicleType() != VEHICLE_TYPE_BMX)
             {
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3547).
+                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3547).
                 // the original has a dead TRUE store (location list =1), but not here: libGTASA's
                 // rows leave no line between the block's brace (122) and the inner if (123), and its =1 starts at
                 // 0x3938f0 (row 135, after the inner tests), where this place starts it at the block's top under r15c.

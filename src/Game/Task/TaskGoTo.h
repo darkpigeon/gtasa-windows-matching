@@ -36,6 +36,8 @@ class CPed;
 #define GOTO_NEVER_SPRINT_DIST 100000000.0f  // real name unknown: a running ped's sprint distance, never reached
 #define GOTO_SPRINT_DIST 10.0f  // real name unknown
 #define GOTO_STOP_MIN_EXTRACTED_SPEED 0.01f  // real name unknown
+// GOTO_STOP_MIN_EXTRACTED_SPEED a time step (#4956): PC's 0.01 a frame at its 25 fps
+#define GOTO_STOP_MIN_EXTRACTED_SPEED_PER_TIME_STEP 0.005f
 #define GOTO_STOP_MIN_DIST 0.01f  // real name unknown
 #define GOTO_STOP_EXACTLY_STAND_TIME 2000  // real name unknown
 
@@ -44,6 +46,8 @@ class CPed;
 #define GOTO_SHOOTING_BURST_LENGTH 3  // real name unknown
 #define GOTO_AIMING_GUN_CONTROL_TIME 600000  // real name unknown
 #define GOTO_SHOOTING_FIRE_CHANCE_MASK 0x3f  // real name unknown
+// the step the fire chance is drawn in (#4956): PC's 25 fps frame, 40 ms
+#define GOTO_SHOOTING_FIRE_CHANCE_STEP_MS 40
 
 // the point and node routes' corners: a turn sharper than 45 degrees slows the ped, by more and over a longer stretch
 // when sprinting; and the slowest a route lets it go, above a walk
@@ -170,9 +174,9 @@ public:
     virtual bool MakeAbortable(CPed *pPed, const int iPriority, const CEvent *pEvent);
     virtual bool ProcessPed(CPed *pPed);
     bool WasTaskSuccessful() { return m_bSuccessful; }
-    // libGTASA's DWARF declares this (TaskGoTo.h:147); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (TaskGoTo.h:147); no libGTASA unit defines it: a payment (#3499)
     void SetMustOverShootTarget(const bool);
-    // libGTASA's DWARF declares this (TaskGoTo.h:148); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (TaskGoTo.h:148); no libGTASA unit defines it: a payment (#3499)
     bool GetMustOverShootTarget();
     void SetDontCompleteThisFrame() { m_bDontCompleteThisFrame = true; }
 };
@@ -317,9 +321,9 @@ public:
     }
     void SetMoveState(const int iMoveState) { m_iMoveState = iMoveState; }
     int GetMoveState() const { return m_iMoveState; }
-    // libGTASA's DWARF declares this (TaskGoTo.h:438); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (TaskGoTo.h:438); no libGTASA unit defines it: a payment (#3499)
     void SetMustOverShootTarget(const bool);
-    // libGTASA's DWARF declares this (TaskGoTo.h:439); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (TaskGoTo.h:439); no libGTASA unit defines it: a payment (#3499)
     bool GetMustOverShootTarget();
     void SelectMoveState(CTaskSimpleGoToPoint *pGoToPoint, CPed *pPed, float fRunDistance, float fSprintDistance) const;
     void SetTrackingEntity(bool b) { m_bTrackingEntity = b; }
@@ -523,7 +527,7 @@ public:
     virtual CTask *CreateFirstSubTask(CPed *pPed);
     virtual CTask *ControlSubTask(CPed *pPed);
     virtual void StopTimer(const CEvent *pEvent);
-    // libGTASA's DWARF declares this (TaskGoTo.h:799); no libGTASA unit defines it: a payment (sa_modern#3499)
+    // libGTASA's DWARF declares this (TaskGoTo.h:799); no libGTASA unit defines it: a payment (#3499)
     int GetProgress();
     int GetRouteSize();
     void SetTarget(const CPed *pPed, const CVector &vTarget, const float fTargetRadius, const float fSlowDownDistance,

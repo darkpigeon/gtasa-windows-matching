@@ -106,7 +106,7 @@ class CText
 
     char GetUpperCase(const char C);
     // libGTASA's DWARF declares ChunkLoad, ReloadMissionText and IsJapanese (text.h:137, 148, 153), as Android's text.h
-    // does, and no unit of libGTASA defines them; they pay for the count-fragile units' header moves (sa_modern#3499)
+    // does, and no unit of libGTASA defines them; they pay for the count-fragile units' header moves (#3499)
     void ChunkLoad(Char *, UInt32);
 
 public:

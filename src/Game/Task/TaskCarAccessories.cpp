@@ -60,7 +60,7 @@ const float CTaskComplexGoToCarDoorAndStandStill::ms_fSmallDistSq = 0.1f * 0.1f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TaskCarAccessories.cpp has 41 of their 41 values as literals too, and
-// no name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// no name is known for them, so they stay numbers (#4452).
 
 CTaskComplexGoToCarDoorAndStandStill::CTaskComplexGoToCarDoorAndStandStill(
     CVehicle *pTargetVehicle, const int iMoveState, const bool bIsDriver, const int iTargetSeat,
@@ -215,9 +215,10 @@ CTask *CTaskComplexGoToCarDoorAndStandStill::CreateFirstSubTask(CPed *pPed)
         }
         return CreateSubTask(CTaskTypes::TASK_SIMPLE_STAND_STILL, pPed);
     }
-    const int iPassengerIndex = CCarEnterExit::ComputePassengerIndexFromCarDoor(*m_pTargetVehicle, m_iTargetSeat);
-    if (m_pTargetVehicle->pPassengers[iPassengerIndex] &&
-        m_pTargetVehicle->pPassengers[iPassengerIndex]->m_nPedFlags.bDontDragMeOutCar)
+    // A fix of PC's own read (#4427, ubF): a door with no passenger seat (the driver's) gives index -1, and PC reads
+    // pPassengers[-1], its pDriver
+    CPed *pSeatPed = CCarEnterExit::ComputePassengerFromCarDoor(*m_pTargetVehicle, m_iTargetSeat);
+    if (pSeatPed && pSeatPed->m_nPedFlags.bDontDragMeOutCar)
         return CreateSubTask(CTaskTypes::TASK_SIMPLE_STAND_STILL, pPed);
     m_iTargetDoor = m_iTargetSeat;
     m_vTarget = CCarEnterExit::GetPositionToOpenCarDoor(*m_pTargetVehicle, m_iTargetDoor);
@@ -287,7 +288,7 @@ CTask *CTaskComplexGoToCarDoorAndStandStill::CreateSubTask(const int iSubTaskTyp
     case CTaskTypes::TASK_FINISHED:
         pSubTask = NULL;
         break;
-    // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#3418). Android has
+    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3418). Android has
     // no default, but spliced into Android's file under r15c it gives libGTASA's code, location lists and rows (its
     // store has no row of its own), so libGTASA can't tell; without it cl lowers the switch to a sub chain
     default:
@@ -692,6 +693,13 @@ void CTaskSimpleCarOpenDoorFromOutside::FinishAnimCarOpenDoorFromOutsideCB(CAnim
     CTaskSimpleCarOpenDoorFromOutside *p = (CTaskSimpleCarOpenDoorFromOutside *)pData;
     p->m_pAnim = NULL;
     p->m_bIsFinished = true;
+    // A fix of PC's own crash (#4427, GTA_FIXES: the wiki's Fixes page). The vehicle is a registered reference, so it's
+    // NULL once the vehicle is deleted (DELETE_CAR, a mission's clean-up). The anims are updated before the peds' tasks
+    // each frame, so when that happens in the open-door anim's last frame this callback comes before ProcessPed can see
+    // it, and PC reads the vehicle's handling through NULL. Here, as CTaskSimpleCarCloseDoorFromInside's callback does,
+    // nothing is opened when the vehicle is gone
+    if (p->m_pTargetVehicle == NULL)
+        return;
     int animGroupId;
     int animId;
     p->ComputeAnimID(animGroupId, animId);
@@ -2180,7 +2188,13 @@ bool CTaskSimpleCarSetPedOut::ProcessPed(CPed *pPed)
     pPed->UpdateStatLeavingVehicle();
     if (!m_bKnockedOffBike)
     {
-        PositionPedOutOfCollision(pPed, NULL, m_iTargetDoor);
+        // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). With no vehicle given, the ped is placed by
+        // his own vehicle (m_pMyVehicle), using this task's door, which belongs to m_pTargetVehicle. They differ when
+        // CTaskComplexEnterCar::MakeAbortable runs this task for a get-in cut short at once (FlushImmediately, as
+        // SET_CHAR_COORDINATES and CLEAR_CHAR_TASKS_IMMEDIATELY do): the ped is then put at the door of the car he
+        // last drove, wherever it is, and for a bike's front (CAR_WINDSCREEN) on an ordinary car the window get-in's
+        // anim has no hierarchy and the game crashes. Here he is placed by the vehicle the door is on
+        PositionPedOutOfCollision(pPed, m_pTargetVehicle, m_iTargetDoor);
     }
     CCarEnterExit::RemoveCarSitAnim(*pPed);
     pPed->RestartNonPartialAnims();
@@ -2195,9 +2209,6 @@ bool CTaskSimpleCarSetPedOut::ProcessPed(CPed *pPed)
         if (pPed->m_pMyVehicle->pDriver == pPed)
         {
             pPed->m_pMyVehicle->RemoveDriver(!m_bSwitchOffEngine);
-            // Fix from SilentPatch (MIT, by Silent), off under GTA_FIXES: RemoveDriver sets the status, and this set a
-            // wreck abandoned again (CVehicle::RemoveDriver)
-            pPed->m_pMyVehicle->SetStatus(STATUS_ABANDONED);
             if (pPed->m_pMyVehicle->m_eDoorLockState == CARLOCK_LOCKED_INITIALLY)
                 pPed->m_pMyVehicle->m_eDoorLockState = CARLOCK_UNLOCKED;
             if (pPed->GetPedType() == PEDTYPE_COP && pPed->m_pMyVehicle->IsLawEnforcementVehicle())
@@ -2302,9 +2313,9 @@ bool CTaskSimpleCarSlowDragPedOut::ProcessPed(CPed *pPed)
                 pTargetPed = m_pTargetVehicle->pDriver;
             else
             {
-                const int iPassengerIndex =
-                    CCarEnterExit::ComputePassengerIndexFromCarDoor(*m_pTargetVehicle, m_iTargetDoor);
-                pTargetPed = m_pTargetVehicle->pPassengers[iPassengerIndex];
+                // A fix of PC's own read (#4427, ubF): a bike's or tandem seat's right front door gives index -1, and PC
+                // reads pPassengers[-1], its pDriver
+                pTargetPed = CCarEnterExit::ComputePassengerFromCarDoor(*m_pTargetVehicle, m_iTargetDoor);
             }
             if (pTargetPed)
             {
@@ -2681,7 +2692,9 @@ CTask *CTaskComplexCarSlowBeDraggedOut::CreateFirstSubTask(CPed *pPed)
 {
     if (pPed->m_nPedFlags.bInVehicle && pPed->m_pMyVehicle)
     {
-        PrepareVehicleForPedExit(pPed);
+        // Fix from SilentPatch (MIT, by Silent): a wreck's status stays STATUS_WRECKED (CVehicle::RemoveDriver)
+        if (m_pTargetVehicle == NULL || m_pTargetVehicle->GetStatus() != STATUS_WRECKED)
+            PrepareVehicleForPedExit(pPed);
         PreparePedForVehicleExit(pPed);
         CreateTaskUtilityLineUpPedWithCar(pPed);
         if (m_bDraggedBySelf)

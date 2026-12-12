@@ -40,7 +40,7 @@
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's script2.cpp has 26 of their 26 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
 Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand)
 {
@@ -92,6 +92,9 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand)
         CCarGenerator *CurrCarGen;
 
         CollectParameters(2);
+        // -1 from a CREATE_CAR_GENERATOR that failed: PC switched generator 65535 (#4427, see CreateCarGenerator)
+        if (ScriptParams[0] < 0)
+            return 0;
         CurrCarGen = CTheCarGenerators::GetCarGenerator(ScriptParams[0]);
         if (ScriptParams[1] == 0)
             CurrCarGen->SwitchOff();

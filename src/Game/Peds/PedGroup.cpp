@@ -8,8 +8,8 @@
 // the other two in until it stopped including them (evh3), and TaskAttack.h's symbols put the constructor in that range
 // under the real precompiled header (pay9, 2026-11-21; before it, TaskGoTo.h stood ahead of TaskBasic.h here for the
 // same reason), so a header change ahead of TaskBasic.h in this
-// unit had -4..+1 of room after pay9 and has -3..+2 by crU's cwprobe on main 85dc4753c after sa_modern#3777
-// (the symptom of 2026-11-17-0148 (docs/symptoms/README.md) ). Ours names Android's MI_GANG_DRINK and MI_GANG_SMOKE otherwise: the two externs
+// unit had -4..+1 of room after pay9 and has -3..+2 by crU's cwprobe on main 85dc4753c after #3777
+// (docs/symptoms/2026-11-17-0148). Ours names Android's MI_GANG_DRINK and MI_GANG_SMOKE otherwise: the two externs
 // below stand in. VehicleModelInfo.h right after Events.h, where Vehicle.h brought it in before it stopped including
 // it (the original's copy order, cpo3): that keeps every symbol number the constructor's window depends on.
 // PedAttractor.h ahead of Events.h, where the original's layout places it: CPedTaskPair() (5f6150) is PedGroup.obj's
@@ -28,7 +28,7 @@
 // constructor -7, paid by Events.h's queue declarations (+6): net -1, inside PedGroup's -1..+4 room (now -0..+5)
 #include "../Task/TaskAnims.h"
 // World.h, fxSystem.h, Pools.h and TaskBasic.h after PedGroup.h and TaskAnims.h, in Android's order of the four, where
-// Android's file has them after Camera.h, population.h, ModelIndices.h and taskallocator.h: with sa_modern#4061's header bodies
+// Android's file has them after Camera.h, population.h, ModelIndices.h and taskallocator.h: with #4061's header bodies
 // and declarations (cmk, cmk2, hdr) that keeps AllocateDefaultTasks' (5f8180) CTaskComplexSequence constructor in its
 // window (hdr: of the includes moved up to just ahead of TaskBasic.h, only fxSystem.h and TaskCarAccessories.h keep it;
 // of TaskBasic.h's own places, only the file's last). PedGroup.h brought Pools.h in through PedAttractor.h until
@@ -74,7 +74,7 @@ const float CPedGroupMembership::ms_fPlayerGroupMaxSeparation = 120.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PedGroup.cpp has 22 of their 22 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // The bare ints: the member subscripts in CPedGroupIntelligence::Process are the members 0 to 7 written out one by
 // one, and the rest are task arguments (durations in milliseconds, wander directions out of 8, the passenger wait's
 // count) and random chances, each used once and written as literals by Android too.
@@ -265,7 +265,7 @@ bool CPedGroupMembership::IsLeader(const CPed *pLeader) const
 bool CPedGroupMembership::IsFollower(const CPed *pFollower) const
 {
     // Accepted as the original's: VL, Android's own unused declaration
-    // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3489).
+    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
     // libGTASA's b has no location (declared, unused): Android's early returns, which are 41 bytes
     // off with cl (and move the three functions that inline this). Its i is at function scope, as here (fmrn: same
     // bytes). That mobile's text declares an unused b at all hints that an earlier revision used it as the result
@@ -763,7 +763,7 @@ void CPedGroupIntelligence::SetEventResponseTaskAllocator(CTaskAllocator *p)
     m_pEventResponseTaskAllocator = p;
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
 // libGTASA has no else here: its DWARF has rEventGroupEvent (868), pSourceEntity (893), pBaseEvent
 // (910) and pReporter (911) at function scope, with no lexical block, and the tests are at depth 1 (rows 862:5, 871:5,
 // 880:5, 894:5, 912:5, an `if(` spelling); an r15c splice of the flat form gives its code and every scope (nst2). The
@@ -1143,7 +1143,7 @@ void CPedGroupIntelligence::Process()
         m_pEventResponseTaskAllocator = NULL;
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3489).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
     // libGTASA's DWARF has a loop counter i here and bResync constant 1 where it's live: Android's
     // for (i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) loop. cl unrolls that loop into these same eight
     // tests, but after the last store it tests bResync again (mov al, 1; cmp al, bl) where the original jumps past
@@ -1378,12 +1378,12 @@ CTaskAllocator *CGroupEventHandler::ComputeEventResponseTasks(const CEventGroupE
     return pAllocator;
 }
 
-// (cfirst, 2026-11-17) Matches with the first loop's bound written constant-first (was FAKEMATCH sa_modern#2707, below), which
+// (cfirst, 2026-11-17) Matches with the first loop's bound written constant-first (was FAKEMATCH #2707, below), which
 // numbers the inlined SetTask's temporaries so its compare calls Task.GetTaskType() first, as the original does, where
 // the out-of-line copy (5f7540) calls m_pTask's first; the dead debug-flag block wl12b had there is gone.
 // (wl12b, 2026-11-15) Matched with a dead debug-flag block ahead of the followers' SetDefaultTask. KeepIt round either
 // call or m_pTask, the `!=` written the other way round, a task pointer local and 1-48 unused locals didn't; the other
-// notes are in sa_modern#2707 (closed).
+// notes are in #2707 (closed).
 // (frm, 2026-11-13) Both bForceFront locals are set to true in an `if`, not as `a && b` (whose false-path store of
 // 0 counts a fifth frame reference), which gives the original's stack slots.
 // The matching build also compiles it for CPedGroupIntelligence::GetGroupSequenceTaskID's out-of-line copy (5f6580),
@@ -1418,7 +1418,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(const CEvent
     CPed *orderedMembership[CPedGroupMembership::LEADER];
     int i;
     int iNumPeds = 0;
-    // Accepted as the original's under class U (gtasa-windows-matching#16, 2026-11-20; was FAKEMATCH sa_modern#2707): libGTASA's rows have nothing
+    // Accepted as the original's under class U (#3296, 2026-11-20; was FAKEMATCH #2707): libGTASA's rows have nothing
     // for any of the three loop headers (each loop is unrolled: 1765's stores, 1770/1772's tests), so the bound's
     // spelling can't be seen, and cl rejects Android's in all three. The bound constant-first, where Android has `i <
     // CPedGroupMembership::LEADER` (libGTASA unrolls the loop, so no row decides): no code of its own, it numbers the
@@ -2216,7 +2216,7 @@ CTaskAllocator *CGroupEventHandler::ComputeKillPlayerBasicResponse(CPedGroup *pP
 
     if (!IsKillTaskAppropriate(pPedGroup, pThreatPed))
     {
-        // Class RV (gtasa-windows-matching#16, 2026-11-20): PC returns the flee response's allocator. The call at 5fb6b5 goes straight to the
+        // Class RV (#3296, 2026-11-20): PC returns the flee response's allocator. The call at 5fb6b5 goes straight to the
         // epilogue with its eax, while libGTASA (and Android's text) discards it and returns NULL.
         return ComputeFleePedResponse(pPedGroup, pThreatPed, pOriginatorPed, false);
     }
@@ -2907,7 +2907,7 @@ float CPedGroup::FindDistanceToNearestMember(CPed **ppNearestPed)
 // Android's definitions in Android's order. The original's .bss is the plain ones reversed (ScriptReferenceIndex at
 // c098d0, ms_activeGroups), then ms_bIsPlayerOnAMission and ms_iNoOfPlayerKills in definition order, then the header
 // constants and ms_groups. Those two's zero initialisers stand for that: under /Yu, a zero-initialised global comes
-// after the plain ones (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *). Android's have none (K, gtasa-windows-matching#16).
+// after the plain ones (docs/symptoms/2026-11-20-1342-*). Android's have none (K, #3296).
 CPedGroup CPedGroups::ms_groups[MAX_NUM_GROUPS];
 bool CPedGroups::ms_activeGroups[MAX_NUM_GROUPS];
 UInt16 CPedGroups::ScriptReferenceIndex[MAX_NUM_GROUPS];
@@ -2925,6 +2925,13 @@ int32 CPedGroups::AddGroup()
             iGroupID = i;
             ms_activeGroups[i] = true;
             ms_groups[i].Flush();
+            // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). Only CPedGroupMembership's constructor
+            // sets m_fMaxSeparation (to ms_fMaxSeparation, 60 m); Flush doesn't, nor do Android's. A script's
+            // SET_GROUP_SEPARATION_RANGE (MUSIC5 gives its two groups 300 m) stayed in the slot when the mission's
+            // cleanup removed the group, so a group made there later by another mission's CREATE_GROUP kept members up
+            // to 300 m from their leader before they left it, rather than 60. A new group starts at the default, as one
+            // the constructor made does (the player's still gets ms_fPlayerGroupMaxSeparation when he recruits)
+            ms_groups[i].GetGroupMembership()->SetMaxSeparation(CPedGroupMembership::ms_fMaxSeparation);
             break;
         }
     }

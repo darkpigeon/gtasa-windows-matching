@@ -22,16 +22,27 @@ class CSprite2d
 {
 public:
     RwTexture *mpTexture;
-    static RwIm2DVertex maVertices[8];  // gtasa-windows-matching#32: the corners SetVertices takes at most (Android has the 8)
+    static RwIm2DVertex maVertices[8];  // #4452: the corners SetVertices takes at most (Android has the 8)
     static float RecipNearClip;
     static float NearScreenZ;
     static int32 nextBufferVertex;
     static int32 nextBufferIndex;
+    // Widescreen's 2D (#5554): every 2D vertex's x is put through x * scale + offset (and CSprite::RenderOneXLUSprite's
+    // too), so the front end, the HUD and the loading screens, laid out on PC's stretched 640 x 448 screen, are drawn
+    // as a 4:3 screen in the middle. BeginCentred43 sets it (on a screen no wider than 4:3 it stays 1 and 0, PC's),
+    // EndCentred43 puts it back to 1 and 0, and UnmapScreenX takes a screen x back to the stretched screen, for what
+    // must still reach the screen's edges while it's on
+    static float ms_fScreenXScale;
+    static float ms_fScreenXOffset;
+    static float ScreenX(float x) { return x * ms_fScreenXScale + ms_fScreenXOffset; }
+    static float UnmapScreenX(float x) { return (x - ms_fScreenXOffset) / ms_fScreenXScale; }
+    static void BeginCentred43();
+    static void EndCentred43();
     CSprite2d();
     ~CSprite2d();
     static void SetRecipNearClip();
     static void InitPerFrame();
-    // gtasa-windows-matching#32: a quad's two triangles (0 1 2, 3 0 2) from its four corners
+    // #4452: a quad's two triangles (0 1 2, 3 0 2) from its four corners
     static void AddTrilistIndices(RwImVertexIndex *pIndices, RwImVertexIndex baseIndex)
     {
         pIndices[0] = baseIndex;

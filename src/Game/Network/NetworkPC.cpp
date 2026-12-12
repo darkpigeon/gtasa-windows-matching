@@ -67,7 +67,7 @@ unsigned int CNetworkPC::Connect(unsigned int port, char *host)
     if (connect(s, (sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
         return 0;
     // a SOCKET is pointer-wide in a 64-bit build, but Windows' handles only use the low 32 bits, so the interface's
-    // unsigned int keeps it whole (sa_modern#4471)
+    // unsigned int keeps it whole (#4471)
     return (unsigned int)s;
 }
 

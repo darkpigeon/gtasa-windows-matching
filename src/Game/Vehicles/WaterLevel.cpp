@@ -29,11 +29,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "../Core/ModelIds.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (853f30-853fd0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (853f30-853fd0, #383)
 #include "handlingMgr.h"
 
 // the water block a world coordinate is in, from -3000 in blocks of 500 (placeholder name). Its parentheses are what
-// ScanThroughBlocks needs (sa_modern#1679), and every other block lookup here matches with it too
+// ScanThroughBlocks needs (#1679), and every other block lookup here matches with it too
 #define WATER_BLOCK_COORD(a) (((a) / WATER_BLOCK_SIZE_F) + 6.0f)
 
 extern "C"
@@ -214,14 +214,14 @@ extern "C"
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's WaterLevel.cpp has 150 of their 153 values as literals too, and no
-// name is known for them, so they stay numbers (gtasa-windows-matching#32).
+// name is known for them, so they stay numbers (#4452).
 // The bare ints are geometry and data: a quad's or triangle's corners in the temporary buffers are the + 0 to + 5
 // subscripts (its vertex and index counts are WaterLevel.h's WATER_QUAD_*/WATER_TRI_*), the grid steps in 2 units, the
 // vertex colours' alpha is full, the debug colours split a quad's index into three 16-step channels, the water fog
 // draws two triangles (6 corners) a layer in batches of 2046 vertices, water.dat's lines have 28 or 29 fields, and the
 // random towel and lounger picks are one draw in 8. Android writes them all as literals.
 // WaterLevel.h names the texture scales, the waves' and wobbles' periods and lengths, the light, the sea bed's grey,
-// the depth tests and the wakes' fades and slices (gtasa-windows-matching#32). What's left of the floats is one-off tuning: the wakes'
+// the depth tests and the wakes' fades and slices (#4452). What's left of the floats is one-off tuning: the wakes'
 // widths, alphas and heights, the triangle's centre and bounding radius, and the far-off sentinel distances.
 
 // unlike Android's, PC's retries opening the file until it succeeds, and keeps each texture's raster
@@ -456,7 +456,7 @@ void CWaterLevel::AddToQuadsAndTrianglesList(Int32 BlockX, Int32 BlockY, Int32 E
 
 // The `bInInterior == bWaterInInterior` operand order is a (U) form: r15c compiles it and Android's
 // `bWaterInInterior == bInInterior` to the same object (code, rows and DWARF byte for byte, the paths masked), so
-// libGTASA can't tell them apart, and cl 13 needs ours (Android's order is 4 bytes off from +6a) (fmv, sa_modern#3403)
+// libGTASA can't tell them apart, and cl 13 needs ours (Android's order is 4 bytes off from +6a) (fmv, #3403)
 void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY, bool bInInterior)
 {
     UInt16 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
@@ -550,7 +550,7 @@ void CWaterLevel::Shutdown()
 
 
 // (tails2, 2026-11-14) MATCH: each arm of the three branches sets all three indices (ThirdIndex last in each arm, not
-// once after the inner if/else). Read with the jump-list hook (sa_modern#2539): with a shared `ThirdIndex = Vtx3` after the first
+// once after the inner if/else). Read with the jump-list hook (#2539): with a shared `ThirdIndex = Vtx3` after the first
 // branch's inner if, its then-arm jumps to that (empty) join first and is only threaded to the stores later, so the
 // jump optimiser's first pass sinks the LAST branch's `ThirdIndex = Vtx1` copies into one (`merge sunk` at its then-arm)
 // before the first branch's then-arm gets its turn. With the assignment in each arm the first branch's then-arm jumps
@@ -1010,11 +1010,11 @@ bool CWaterLevel::TestTriangleToGetWaterLevel(CWaterTriangle *pTriangle, float x
             {
                 if (AlongX >= AlongY)
                 {
-                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#2503).
+                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2503).
                     // libGTASA's columns (1521: `*` at 91, the `-` of `1.0f - AlongX` at 99) put
                     // `(1.0f - AlongX)` in place, after the difference, and the DWARF has no such local. The original
                     // computes it first and multiplies it in deep on the x87 stack (`fmul st(2)`, after the AlongY
-                    // term), which only a named float local gives here (PR sa_modern#2084's rule; in place it's 76 bytes off,
+                    // term), which only a named float local gives here (PR #2084's rule; in place it's 76 bytes off,
                     // with Android's early returns and a tail in each arm 90); the waves below reuse the same register
                     float OneMinusAlongX = 1.0f - AlongX;
                     *pWaterZ =
@@ -1074,7 +1074,7 @@ bool CWaterLevel::TestLineAgainstWater(CVector StartCoors, CVector EndCoors, CVe
             {
                 if (MinCoors.z < 0.0f && MaxCoors.z > 0.0f)
                 {
-                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3464).
+                    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
                     // fabsf is contradicted: libGTASA's DWARF has CMaths::Abs inlined here (1583),
                     // which moves cl's frame slots (from +127)
                     *pPenetrationPoint =
@@ -1592,7 +1592,7 @@ inline float FindWaveMultiplierFromDistToCam(float DistToCam)
 // code; the reference is what's used, hdr).
 // pResultHighLight is read back already (the second line), so it needs nothing. Before (tinyV, 2026-11-12): it matched
 // on its own with Android's highlight, DotProduct(CVector(0.577f, ...), *pNormal) (since Vector.h brackets
-// DotProduct's sum, sa_modern#1988), but any body here moved the caller's frame.
+// DotProduct's sum, #1988), but any body here moved the caller's frame.
 // (ntiny, 2026-11-12) The original reads 0.577 at 872004 in the file's own .rdata, which the shading's factored
 // multiply reads too.
 void CWaterLevel::CalculateWavesForCoordinate(Int32 X, Int32 Y, float BigWavesAmpl, float SmallWavesAmpl,
@@ -1611,7 +1611,7 @@ void CWaterLevel::CalculateWavesForCoordinate(Int32 X, Int32 Y, float BigWavesAm
     Mult *= CWeather::Wavyness;
 
     // The cosines are the table read a quarter turn on, written out: the original has no copy of an inline doing it
-    // (sa_modern#3901), and CMaths::CosTabel's bracketed product is 7 bytes off here (sa_modern#3322). The bracket round the read keeps
+    // (#3901), and CMaths::CosTabel's bracketed product is 7 bytes off here (#3322). The bracket round the read keeps
     // it a factor of its own, as an inlined call's result is, so the products are taken onto it
     ArgToSinus = ((CTimer::GetTimeInMilliseconds() - m_nWaterTimeOffset) % WATER_BIG_WAVES_PERIOD) *
                      (TWOPI / WATER_BIG_WAVES_PERIOD_F) +
@@ -2011,12 +2011,12 @@ void CWaterLevel::RenderHighDetailWaterRectangle(Int32 MinX, Int32 MaxX, Int32 Y
 }
 
 
-// (w12c, 2026-11-15) Matches with one invented part, the dead block ahead of CamPos (was FAKEMATCH sa_modern#2712, accepted on
+// (w12c, 2026-11-15) Matches with one invented part, the dead block ahead of CamPos (was FAKEMATCH #2712, accepted on
 // class K's footing). The original keeps its four Start*Waves copies in slots of their own (integer moves) and reads
-// those in the loop, while P1.m_Z and P4.m_Z are read from the parameters: by cl 13's copy propagation (sa_modern#2623) the four
+// those in the loop, while P1.m_Z and P4.m_Z are read from the parameters: by cl 13's copy propagation (#2623) the four
 // locals must escape and P1/P4 must not. `volatile` on them is 97 bytes off and every natural form propagates them
 // (nslot, frame2, copyprop). With the escape, the last 59 bytes were one scheduling window in the P4 block: the bracket
-// ours had round `1.0f / XSizeInPolys` (not Android's) made a sa_modern#615 node that ended the first 81-instruction region one
+// ours had round `1.0f / XSizeInPolys` (not Android's) made a #615 node that ended the first 81-instruction region one
 // node early. Steam's VC10 copy (7237b0) is evidence AGAINST the escape: VC10 gives Steam's frame without it (steamdr).
 void CWaterLevel::RenderHighDetailWaterRectangle_OneLayer(Int32 MinX, Int32 MaxX, Int32 Y1, Int32 Y2, CRenPar P1,
                                                           CRenPar P2, CRenPar P3, CRenPar P4, Int32 WaterLayer,
@@ -2083,7 +2083,7 @@ void CWaterLevel::RenderHighDetailWaterRectangle_OneLayer(Int32 MinX, Int32 MaxX
         break;
     }
 
-    // Was FAKEMATCH sa_modern#2712, accepted on class K's footing (gtasa-windows-matching#16, 2026-11-20); EscapeWaveLocals is a guess: a stand-in
+    // Was FAKEMATCH #2712, accepted on class K's footing (#3296, 2026-11-20); EscapeWaveLocals is a guess: a stand-in
     // for dead code that took the four Start*Waves locals' addresses, so that they escape and cl 13 keeps their copies
     // (libGTASA's rows jump from 3495 to 3573 here, with no local declared in between).
     if (0)
@@ -2157,7 +2157,7 @@ void CWaterLevel::RenderHighDetailWaterRectangle_OneLayer(Int32 MinX, Int32 MaxX
             }
 
             // libGTASA's bSkipThis (WaterLevel.cpp:3677; Android's `bool bSkipThis;` at this spot): a static of this
-            // function, as its DIE comes ahead of the parameters (sa_modern#3549), which clang folded, as nothing writes it. PC
+            // function, as its DIE comes ahead of the parameters (#3549), which clang folded, as nothing writes it. PC
             // tests it (c278e0, ahead of HandleBeachToysStuff's statics)
             static bool bSkipThis;
 
@@ -2552,7 +2552,7 @@ void CWaterLevel::FindNearestWaterAndItsFlow()
     if (TestX <= -WORLD_HALF_SIZE || TestX >= WORLD_HALF_SIZE || TestY <= -WORLD_HALF_SIZE ||
         TestY >= WORLD_HALF_SIZE)
     {
-        // A (U) form (was FAKEMATCH sa_modern#3818, a `HeightOfNearestWater = DistanceToWater = 0.0f` chain): libGTASA's rows
+        // A (U) form (was FAKEMATCH #3818, a `HeightOfNearestWater = DistanceToWater = 0.0f` chain): libGTASA's rows
         // show one store a line, DistanceToWater's first (4293:29, the two merged into one strd), and no row for
         // HeightOfNearestWater's. r15c compiles this and `HeightOfNearestWater = 0.0f;` to the same object (code, rows
         // and DWARF byte for byte), as the load is forwarded from the store and the stores merged; under cl 13 the
@@ -2782,10 +2782,10 @@ void CWaterLevel::RenderBoatWakes()
 }
 
 // RenderBoatWakes (6ed9a0) only matches with this body in the file, since cl then knows it never reads fWidthA, so the
-// caller's unset fTimeWidthMult needs no stores (sa_modern#2173). It's defined after RenderBoatWakes and ahead of
+// caller's unset fTimeWidthMult needs no stores (#2173). It's defined after RenderBoatWakes and ahead of
 // RenderAndEmptyRenderBuffer and ChangeWaterConfiguration, as libGTASA has them (4562, 4723, 4984, 5019). It waits on
 // that one, defined after it, and RenderBoatWakes waits on it, so both come out where the original has them (6ea260,
-// 6ed9a0; sa_modern#3750).
+// 6ed9a0; #3750).
 // (frame, 2026-11-15) Matched. Each local position is two statements, `fLocalX = (...) / 32.0f; fLocalX -=
 // CMaths::Floor(fLocalX);`, kept on one line as libGTASA has one line per coordinate (4916/4917): the original stores
 // the quotient and the fraction in ONE slot (`fst [s]; call floor; fsubr [s]; fstp [s]`), which is one variable updated.
@@ -3049,7 +3049,7 @@ void CWaterLevel::SetUpWaterFog(Int32 minX, Int32 minY, Int32 maxX, Int32 maxY)
     // case3 first: cl sorts `case2 + case1 + case3` by symbol number (the first referred to is the lowest), and the
     // original adds case2, case1, case3, so case3 was set before the other two. The bracketed fog top is the paren a
     // named float local would also give: without it the fcomp waits out the fadd's latency, and the clears move ahead
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH sa_modern#3818).
+    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
     // libGTASA's DWARF declares case1, case2, case3 on consecutive lines (5185-5187); in that order
     // cl 13 is 6 bytes off from +9c
     Int32 case3 = 0;

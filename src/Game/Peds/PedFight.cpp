@@ -7,7 +7,7 @@
 #include "../Animation/AnimBlendClumpData.h"
 #include "../Animation/RpAnimBlend.h"
 #include "../Collision/ColPoint.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (851030-8510d0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (851030-8510d0, #383)
 #include "../Core/localisation.h"
 // for KillPedWithCar
 #include "../Vehicles/handlingMgr.h"
@@ -57,9 +57,9 @@ int32 gaUnusedFightAnims[2][17] = {
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PedFight.cpp has 39 of their 39 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2921; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2921; closed as unimprovable, maintainer 2026-11-19)
 // nullsub_388 is written as a free function with its placeholder name: nothing in the
 // exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
 void __stdcall nullsub_388(int)
@@ -183,9 +183,9 @@ uint8 CPed::IsPedHeadAbovePos(float fTestHeight)
 // swapped; a double 1.0 for the play speed; vecTrainMove * dot; the bike's scale as an if; the force's scalar product
 // ahead of vecImpact with no brackets. In the knocked-up arm the height the ped must rise to is kept in fVehicleTop and
 // the distance in fVehicleRear, where Android keeps them in fPedRelativeHeight and fVehicleFront: the original's stack
-// slots say so (the symptom of 2026-11-13-0726 (docs/decompiling.md; listed in docs/symptoms/README.md)*).
+// slots say so (docs/symptoms/2026-11-13-0726-a-local-*).
 // The share of the car's speed a run-over ped is carried with is a named constant at the top (fmb, 2026-11-24; was
-// FAKEMATCH sa_modern#2518's unused valued local): one symbol more there (1 or 2 match), or the run-over arm's distance loads
+// FAKEMATCH #2518's unused valued local): one symbol more there (1 or 2 match), or the run-over arm's distance loads
 // its factors the other way round. The knock-down arm's bAffectsPed is libGTASA's DWARF flag (declared in that arm's
 // block, beside event, with a location list of const 0 then const 1), as Android writes it; it doesn't pay for the
 // count (jnt2, 2026-11-20: with it, 0 and 3-9 unused locals leave 4 bytes at +df8, 1 and 2 match; Android's `== true`
@@ -254,6 +254,13 @@ void CPed::KillPedWithCar(CVehicle *pVehicle, float fImpulse, bool bAddAnims)
                                           80.0f);
             uint16 nLength = 40000 / nFreq;
             CPad::GetPad(0)->StartShake(nLength, nFreq, 0);
+            // Fix from SilentPatch (MIT, by Silent): the player's passengers comment on running a ped over. They only
+            // did in CAutomobile::VehicleDamage, when hitting a ped damaged the car (a ped gently pushed against a
+            // wall did, running one over mostly didn't). The ped-type voices have no CAR_HIT_PED lines, only
+            // TAXI_HIT_PED, so that's their fallback
+            CPed *pPassenger = pVehicle->PickRandomPassenger();
+            if (pPassenger && pPassenger->Say(CONTEXT_GLOBAL_CAR_HIT_PED, 0, 1.0f, false, false, false) < 0)
+                pPassenger->Say(CONTEXT_GLOBAL_TAXI_HIT_PED, 0, 1.0f, false, false, false);
         }
 
         SetIsStanding(false);

@@ -5,7 +5,7 @@
 #include "plcore/baerr.h"
 
 /* The numbers left in this file: image depths in bits a pixel (4 and 8 palettised, 32 true colour), the free lists'
-   block sizes (128 textures, 5 dictionaries) and the mip level name's 3 characters (gtasa-windows-matching#32) */
+   block sizes (128 textures, 5 dictionaries) and the mip level name's 3 characters (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
 static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/batextur.c#2 $";
@@ -310,7 +310,7 @@ RwTexture *RwTexDictionaryRemoveTexture(RwTexture *texture)
 }
 
 /* The last test returns TRUE or FALSE from an if, as the original branches on the compare (cmp cl, dl / je to the found
-   return in its inlined copies); Android's return *cpA == *cpB, or a ?:, gives VC6's sete and a test (sa_modern#1875) */
+   return in its inlined copies); Android's return *cpA == *cpB, or a ?:, gives VC6's sete and a test (#1875) */
 static RwBool StringCompare(const RwChar *cpA, const RwChar *cpB)
 {
     while (*cpA && *cpB)
@@ -356,7 +356,7 @@ RwTexture *RwTexDictionaryFindNamedTexture(RwTexDictionary *dict, const RwChar *
     {
         /* the texture in a local: the original works it out first (lea eax, [ebx - 8]), returns it and takes the name
            from it (lea ecx, [eax + 10h]), where Android's rwLLLinkGetData(...)->name in the call and again in the
-           return gives VC6's lea ecx, [ebx + 8] (sa_modern#1875) */
+           return gives VC6's lea ecx, [ebx + 8] (#1875) */
         RwTexture *texture = rwLLLinkGetData(cur, RwTexture, lInDictionary);
 
         /* PC tests the name's address (Android doesn't) */
@@ -583,7 +583,7 @@ void *_rwTextureClose(void *instance, RwInt32 offset, RwInt32 size)
    _rwTextureClose at 3341 and _rwTextureOpen at 3497; the exe has these functions in this order too). Their symbol
    numbers matter: VC6's C2 keeps cl 13's buckets mod 64 (docs/decompiling.md#symbol-numbers), and the pushed free
    lists' buckets decide which register RwEngineInstance and the module's offset load into in _rwTextureOpen; with the
-   free lists at the top of the file both come out the other way round (sa_modern#2045). The parameters are static, with
+   free lists at the top of the file both come out the other way round (#2045). The parameters are static, with
    Android's values (the original's), as in the SDK's object and in libGTASA; the free lists are declared only, as their
    .bss is still asm's (alias rows) */
 static RwInt32 _rwTextureFreeListBlockSize = 128;
@@ -608,7 +608,7 @@ void RwTexDictionarySetFreeListCreateParams(RwInt32 blockSize, RwInt32 numBlocks
 
 /* The default find and mipmap callbacks _rwTextureOpen installs, defined further down. Declared here, by their first
    user: at the top of the file, with batextur.h declaring _rwTextureOpen and _rwTextureClose, the free lists' numbers
-   swap _rwTextureOpen's RwEngineInstance and module offset registers (sa_modern#2045's lea, symptom 2026-11-12-1657) */
+   swap _rwTextureOpen's RwEngineInstance and module offset registers (#2045's lea, symptom 2026-11-12-1657) */
 static RwTexture *TextureDefaultFind(const RwChar *name);
 static RwRaster *TextureRasterDefaultBuildMipmaps(RwRaster *raster, RwImage *sourceImage);
 
@@ -756,7 +756,7 @@ static RwTexture *TextureDefaultNormalRead(const RwChar *name, const RwChar *mas
    TextureImageReadAndSize, TextureDefaultMipmapRead, TextureRasterDefaultBuildMipmaps, TextureDefaultFind; Android's
    file has the helpers first). That order is what matches (s24, 2026-11-13): with PalettizeMipmaps' body above it,
    VC6 keeps the image (whose address goes to it) in esi and the zero in ebx, apparently from what it has seen of the
-   callee (cl 13 does the same, the symptom of 2026-11-13-0720 (docs/symptoms/README.md) *); defined below it, the image stays in memory and the
+   callee (cl 13 does the same, docs/symptoms/2026-11-13-0720-*); defined below it, the image stays in memory and the
    zero takes esi, as in the original (446 bytes -> match). The rwstrncpyChecked form of
    RwTextureSetName/SetMaskName (tri4) gives the inline budget that calls RwTextureSetMaskName for "". */
 RwTexture *TextureDefaultRead(const RwChar *name, const RwChar *maskName)

@@ -33,7 +33,7 @@
 #include "../Weapons/WeaponInfo.h"
 #include "../Core/ModelIds.h"
 
-// The numbers left bare in this file (gtasa-windows-matching#32) are Android's literals too: random turns of a byte centred on 0
+// The numbers left bare in this file (#4452) are Android's literals too: random turns of a byte centred on 0
 // (`(GetRandomNumber() & 255) - 128.0f` times a scale), the barrier's random nudges in 16 steps of 0.05f and its
 // own turn scale 0.003f, a weapon roll out of GetRandomNumberInRange(0, 100), the stand-still task's blend delta and
 // the cops' places round a car or van (a data table)
@@ -41,7 +41,7 @@
 // Android's definitions in Android's order. The original's .bss is InOrOut (a43438), then NumRoadBlocks and
 // bGenerateDynamicRoadBlocks in definition order, then the header constants and the constructed arrays. Their zero
 // initialisers stand for that: under /Yu, a zero-initialised global comes after the plain ones, in definition
-// order (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *). Android's have none (K, gtasa-windows-matching#16).
+// order (docs/symptoms/2026-11-20-1342-*). Android's have none (K, #3296).
 int32 CRoadBlocks::NumRoadBlocks = 0;
 CNodeAddress CRoadBlocks::RoadBlockNodes[MAXNUMROADBLOCKS];
 bool8 CRoadBlocks::InOrOut[MAXNUMROADBLOCKS];
@@ -259,7 +259,10 @@ bool CRoadBlocks::GenerateRoadBlockPedsForCar(CVehicle *pVehicle, int nOrientati
             }
         }
 
-        if (modelId == -1)
+        // Fix from SilentPatch (MIT, by Silent): gang roadblocks in a zone with no gang ("End of the Line") spawned
+        // clones of CJ. modelId starts at 0, CJ's model, and stays 0 when no gang has a strength in the zone, so the
+        // roadblock's peds were made with it. With no gang's model there are no peds
+        if (modelId <= 0)
         {
             return false;
         }
@@ -397,7 +400,7 @@ bool CRoadBlocks::GenerateRoadBlockPedsForCar(CVehicle *pVehicle, int nOrientati
 // ground test's `OurMat.tz =` 950's `=` (14); `GetTranslate().` puts each 14 columns later. The objects are placed with
 // CPlaceable's three-float SetPosition, the inline libGTASA has at 782 and 968, whose two rows are 22 columns apart, as
 // `OurMat.tx, OurMat.ty, OurMat.tz` puts them. With these, cl numbers OurMat's members as the original did (the dead
-// flag block that sa_modern#2751 tracked did that before). The four car arms' RandomRot right-hand sides are in brackets for the
+// flag block that #2751 tracked did that before). The four car arms' RandomRot right-hand sides are in brackets for the
 // scheduler's nodes (the barrier's has libGTASA's columns, see there; the brackets were accepted as readable,
 // 2026-11-24). The cars' z adjustment is PC's `(z - min) + 0.3f`, as the compact exe computes it (Android and Steam's
 // VC10 build add `0.3f - min`). Other forms read off the asm, before it matched: ModelIndex == 433 before
@@ -860,7 +863,7 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2, 
 }
 
 // The outer test only sets bGenerateDynamicRoadBlocks, and the batch and the node loop run under a test of that flag
-// (sa_modern#3175). cl knows the flag's value on both paths, so the test leaves no code, but its edge lays the else store and
+// (#3175). cl knows the flag's value on both paths, so the test leaves no code, but its edge lays the else store and
 // the script road block right after the Width arm, as the original has them. libGTASA backs the form: it has both of
 // the flag's stores on line-0 rows. An r15c compile of Android's file with this form gives that, because clang sinks
 // the two stores into the flag's test and threads it, and all its other rows and code are unchanged. Android's own

@@ -2,7 +2,7 @@
 #include "PedType.h"
 #include "../Vehicles/Vehicle.h"
 
-// PC-only stub with no name or use in any source (was FAKEMATCH sa_modern#2919; closed as unimprovable, maintainer 2026-11-19)
+// PC-only stub with no name or use in any source (was FAKEMATCH #2919; closed as unimprovable, maintainer 2026-11-19)
 // EmptyEmergencyPedFunction is written as a free function with an invented name: nothing in
 // the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
 void EmptyEmergencyPedFunction() // real name unknown: an empty function nothing calls (was sub_5DE330)
@@ -17,7 +17,7 @@ CEmergencyPed::CEmergencyPed(uint32 pedType, uint32 pedModelId) : CPed(pedType)
 
 // Android's place (EmergencyPed.cpp:11), right after the constructor: its calls of MedicAI and FiremanAI, defined
 // later, hold it to the second pass, after CEmergencyPed's scalar deleting destructor, as the original's 5de3e0 and
-// 5de400 (sa_modern#3750, std)
+// 5de400 (#3750, std)
 void CEmergencyPed::ProcessControl()
 {
     CPed::ProcessControl();
@@ -63,7 +63,7 @@ bool CEmergencyPed::InRange(CPed *pInjuredPed)
     if (m_pMyVehicle)
     {
         vecToAmbulance = m_pMyVehicle->GetPosition() - pInjuredPed->GetPosition();
-        if (vecToAmbulance.Magnitude() > 30.0f)  // gtasa-windows-matching#32: Android's range
+        if (vecToAmbulance.Magnitude() > 30.0f)  // #4452: Android's range
             return false;
     }
     return true;

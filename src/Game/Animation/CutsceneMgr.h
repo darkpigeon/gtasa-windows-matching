@@ -86,7 +86,7 @@ class CCutsceneMgr
 {
 public:
     // Android's and libGTASA's IntroTextIsActiveHack (the DWARF's CutsceneMgr.h:44) is left out: no file defines it and
-    // PC has no data for it (a count payment for the audio headers' move out of the precompiled header, sa_modern#3751, aeh)
+    // PC has no data for it (a count payment for the audio headers' move out of the precompiled header, #3751, aeh)
 private:
     static char ms_cutsceneName[CUTSCENE_NAME_LENGTH];
     static bool ms_hasFileInfo;
@@ -124,7 +124,7 @@ private:
     static CDirectory *ms_pCutsceneDir;
     static char ms_aUncompressedCutsceneAnims[MAX_UNCOMPRESSED_CUTSCENE_ANIMS][CUTSCENE_ITEM_NAME_LENGTH];
     static int32 ms_numUncompressedCutsceneAnims;
-    static int32 ms_iAttachObjectToBone[MAX_CUTSCENE_ATTACHMENTS][3];  // gtasa-windows-matching#32: the three CUTS_ATTACH_* columns
+    static int32 ms_iAttachObjectToBone[MAX_CUTSCENE_ATTACHMENTS][3];  // #4452: the three CUTS_ATTACH_* columns
     static int32 ms_numAttachObjectToBones;
     static Int32 m_PrevExtraColour;
     static bool m_PrevExtraColourOn;

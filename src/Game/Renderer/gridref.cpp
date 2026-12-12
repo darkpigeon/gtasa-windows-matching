@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (854f10-854fb0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (854f10-854fb0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
@@ -33,7 +33,7 @@ void CGridRef::Init()
             continue;
         }
 
-        sscanf(pLine, "%c%d %s", &NewGridX, &NewGridY, name);
+        sscanf(pLine, "%c%d %31s", &NewGridX, &NewGridY, name);
 
         strcpy(GridRefList[NewGridX - 'A'].grid[NewGridY - 1].Name, strlwr(name));
     }

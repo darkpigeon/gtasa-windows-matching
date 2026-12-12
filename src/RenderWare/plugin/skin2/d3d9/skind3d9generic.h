@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../../../../deps/dx90bsdk/sdk/Include/d3d9.h"
+#include <d3d9.h>
 #include <rwcore.h>
 #include <rpworld.h>
 #include <rpskin.h>

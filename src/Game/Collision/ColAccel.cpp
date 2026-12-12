@@ -5,13 +5,13 @@
 #include "../Core/FileMgr.h"
 #include "../ModelInfo/BaseModelInfo.h"
 #include "../ModelInfo/ModelInfo.h"
-// the original's file works out Camera.h and handlingMgr.h's constants at startup (850140-8501e0, sa_modern#383)
+// the original's file works out Camera.h and handlingMgr.h's constants at startup (850140-8501e0, #383)
 #include "../Vehicles/handlingMgr.h"
 
 // Android's definitions in Android's order. The original's .bss (bc4090-bc40bc) is the plain ones reversed,
 // m_colBounds to m_iCachingColSize, then m_iCacheState to m_iNumColBounds in definition order. Their `= 0`s stand
-// for that: under /Yu, a zero-initialised global comes after the plain ones (the symptom of 2026-11-20-1342 (docs/symptoms/README.md) *).
-// Android's have no initialisers (K, gtasa-windows-matching#16).
+// for that: under /Yu, a zero-initialised global comes after the plain ones (docs/symptoms/2026-11-20-1342-*).
+// Android's have no initialisers (K, #3296).
 CColAccel::CacheState CColAccel::m_iCacheState = STATE_NONE;
 char *CColAccel::mp_cCacheName = "MODELS\\CINFO.BIN";
 CColAccelItem *CColAccel::mp_caccColItems = NULL;
@@ -19,7 +19,7 @@ int32 CColAccel::m_iNumColItems = 0;
 int32 CColAccel::m_iCachingColSize;
 CIplAccelItem *CColAccel::mp_caccIPLItems = NULL;
 int32 CColAccel::m_iNumIPLItems = 0;
-int32 CColAccel::m_iCachingIPLSize = 20000;  // gtasa-windows-matching#32: the IPL cache's starting room, Android's literal
+int32 CColAccel::m_iCachingIPLSize = 20000;  // #4452: the IPL cache's starting room, Android's literal
 int32 CColAccel::m_iNumSections = 0;
 int32 *CColAccel::m_iSectionSize;
 IplDef *CColAccel::m_iplDefs;
@@ -34,11 +34,11 @@ void CColAccel::startCache()
     m_iplDefs = new IplDef[MAX_IPLDEFS];
     m_colBounds = new CColDefAccelItem[MAX_COL_DEFS];
 
-    // Accepted as the original's: class K, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#3017). A stand-in for the
+    // Accepted as the original's: class K, maintainer 2026-11-20 on #3296 (was FAKEMATCH #3017). A stand-in for the
     // dead use the PC binary proves was there: cl emits CColAccelItem's implicit constructor (5b2ab0) only for a use,
     // and PC's startCache (5b31a0) has none live. It's Android's own `new CColAccelItem[...]` from the cache-file code
     // PC compiled out (libGTASA's DWARF inlines the constructor here, at line 63); the `if (0)` stands in for what
-    // removed it. It puts no object in .bss, where the original has none (dat8 placed bc4090-bc40d8, sa_modern#3603).
+    // removed it. It puts no object in .bss, where the original has none (dat8 placed bc4090-bc40d8, #3603).
     if (0)
         mp_caccColItems = new CColAccelItem[m_iCachingColSize];
 }
@@ -243,7 +243,7 @@ void CColAccel::addIPLEntity(CEntity **ppListIn, int32 iListSize, int32 iEntityI
         if (pEntity->m_nFlags.bUnderwater)
             add.m_iActions |= IPLACTION_UNDERWATER;
 
-        // RV (gtasa-windows-matching#16): libGTASA inlines CBaseModelInfo::HasColModel twice in this test (441, Android's
+        // RV (#3296): libGTASA inlines CBaseModelInfo::HasColModel twice in this test (441, Android's
         // `pModelInfo->HasColModel() && (!pLodModelInfo->HasColModel() || ...)`), but PC doesn't test the LOD's col
         // model: Android's form gives other bytes (5b3040 differs) (inl, 2026-11-21)
         if (&pLodModelInfo->GetColModel() != &pModelInfo->GetColModel() && pModelInfo->HasColModel())

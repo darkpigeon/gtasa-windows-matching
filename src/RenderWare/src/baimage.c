@@ -57,7 +57,7 @@ static RwModuleInfo imageModule;
 
 /* Depths here are bits a pixel (4 and 8 palettised, 32 RGBA): a row is ((depth + 7) >> 3) bytes a pixel, padded to 4
    bytes (`+ 3) & ~3`), and the gamma tables map 0-255. The free lists' 128 and 3 are their block sizes, as their
-   variables say (gtasa-windows-matching#32) */
+   variables say (#4452) */
 
 /* ImageCopy's switch: the source's depth in the high byte, the destination's in the low one */
 #define IMAGECOPYDEPTHS(_srcDepth, _dstDepth) (((_srcDepth) << 8) | (_dstDepth))  /* real name unknown */
@@ -910,7 +910,7 @@ RwUInt32 RwRGBAToPixel(RwRGBA *rgbIn, RwInt32 rasterFormat)
     return pixelValue;
 }
 
-/* VC6 keeps nInPixel in pixelValue's argument slot (the symptom of 2026-11-06-1628 (docs/decompiling.md; listed in docs/symptoms/README.md)
+/* VC6 keeps nInPixel in pixelValue's argument slot (docs/symptoms/2026-11-06-1628-renderwares-compiler-keeps-locals-in-
    argument-slots.md) */
 RwRGBA *RwRGBASetFromPixel(RwRGBA *rgbOut, RwUInt32 pixelValue, RwInt32 rasterFormat)
 {

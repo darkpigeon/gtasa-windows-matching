@@ -26,7 +26,7 @@ static const D3DPRIMITIVETYPE _RwD3D9PrimConvTable[] = {
 #include "d3d9raster.h"
 
 /* The numbers left in this file are a triangle list's 3 indices a triangle and the texture factor's opaque black
-   (0xff000000) (gtasa-windows-matching#32) */
+   (0xff000000) (#4452) */
 
 /* index is an RxVertexIndex: its zero extension at each use is the original's mov ax / and eax, 0FFFFh in the loop */
 void

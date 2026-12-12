@@ -23,6 +23,8 @@
 #include "../RwStuff/setup.h"
 #include "../Vehicles/Vehicle.h"
 
+// Direct3D 9's d3d9.h (the Windows SDK's) for the moon's alpha-only colour writes (D3DRS_COLORWRITEENABLE)
+#include <d3d9.h>
 
 // The file's .data is in the DWARF's line order, as the original's is (8d5370-8d579c): the rainbow's colours (86-88),
 // the volumetric clouds' values, the low clouds (113-115), the stars (160-162), RandomArray (1056) and
@@ -92,7 +94,7 @@ static float fgMovingFogAlphaFader = 1.0f;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's clouds.cpp has 150 of their 150 values as literals too, and no name is
-// known for them, so they stay numbers (gtasa-windows-matching#32).
+// known for them, so they stay numbers (#4452).
 // Its ints are Android's literals too: the moon's brightness, 220 at 03:40 and less by one a minute either side, the
 // stars' 60 minutes of fading and random twinkle (& 31, & 127), the shooting star's 8192 ms period and 64 paths, full
 // colour channels and alphas, the sky polys' 6 indices and 4 vertices a quad, the clouds' 512 and 256 unit wrap, the
@@ -179,8 +181,19 @@ void CClouds::Render()
                                             1.0f / CDraw::GetFarClipZ(), 255, 0, 0);
 
                 RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(gpMoonMask));
+                // Fix from SilentPatch (MIT, by Silent): the moon's phases. The disc above wrote full alpha over the
+                // moon; the mask (particle.txd's lunar: black, alpha 0 in a disc and 255 around it) is to take the
+                // alpha away where the Earth's shadow is, so the moon below (blended by the destination's alpha) shows
+                // only its lit part. PC added the mask's alpha to the frame's instead (source alpha, one), which takes
+                // nothing away, so the moon was always full. It now replaces the frame's alpha (source alpha, zero)
+                // with the colour channels left alone, and with no alpha test, which would skip the mask's alpha-0
+                // pixels. It needs a back buffer with alpha (32-bit colour)
+                RwAlphaTestFunction alphaTestFunction;
+                RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTION, &alphaTestFunction);
+                RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONALWAYS);
                 RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
-                RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+                RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+                RwD3D9SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA);
 
                 float ShadowTravelX = ScaleX * (4.0f + CCoronas::MoonSize * 2.0f) * 2.7f * 2.0f;
                 LunarCycle = (LunarCycle - 0.5f) * ShadowTravelX;
@@ -190,6 +203,9 @@ void CClouds::Render()
                                             CDraw::GetFarClipZ(), ScaleX * (4.0f + CCoronas::MoonSize * 2.0f) * 1.7f,
                                             ScaleY * (4.0f + CCoronas::MoonSize * 2.0f) * 1.7f, 0, 0, 0, 0,
                                             1.0f / CDraw::GetFarClipZ(), 255, 0, 0);
+                RwD3D9SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
+                                                                 D3DCOLORWRITEENABLE_BLUE | D3DCOLORWRITEENABLE_ALPHA);
+                RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)alphaTestFunction);
 
                 RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTALPHA);
                 RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
@@ -250,7 +266,7 @@ void CClouds::Render()
             }
 
             // y is -0.0f in the original: the DWARF gives the inlined constructor's y (line 517) the constant 0x80000000,
-            // where the loop's (line 485) has 0x0, so -0.0f + the camera's y folds away (sa_modern#454). Whether it was written
+            // where the loop's (line 485) has 0x0, so -0.0f + the camera's y folds away (#454). Whether it was written
             // -0.0f or as an expression that folds to it can't be told from the binary
             CVector Coors(100.0f, -0.0f, 10.0f);
             Coors += TheCamera.GetPosition();
@@ -348,6 +364,10 @@ void CClouds::Render()
             RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[1], 255, 255, 255, 0);
             RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[1], Coors2.x, Coors2.y, Coors2.z);
 
+            // Fix from SilentPatch (MIT, by Silent): the star's line is drawn with no texture. PC leaves whatever raster
+            // the sprites before it set (the rainbow's or the coronas'), and with no UVs on the line's vertices the
+            // texture's corner came out black, so the shooting star was a black streak
+            RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
             if (RwIm3DTransform(TempVertexBuffer.m_3d, 2, NULL, rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA))
             {
                 RwIm3DRenderIndexedPrimitive(rwPRIMTYPEPOLYLINE, LTrailIndices, 2);
@@ -391,7 +411,7 @@ void CClouds::SetUpOneSkyPoly(CVector Coors1, CVector Coors2, CVector Coors3, CV
     TempBufferVerticesStored += 4;
 }
 
-// Matches with CMaths::MultNorm's product bracketed in Maths.h (was FAKEMATCH sa_modern#2818, w16a 2026-11-16). From the grey
+// Matches with CMaths::MultNorm's product bracketed in Maths.h (was FAKEMATCH #2818, w16a 2026-11-16). From the grey
 // colour on, the function is one block, scheduled in regions of 82 nodes, and each bracket leaves one more node at
 // each of the six inlined MultNorm calls. Those six nodes, all ahead of the first cut, put every region edge where the
 // original's is; without them the first poly's cut fell 6 nodes early.
@@ -412,6 +432,10 @@ void CClouds::RenderSkyPolys()
     Forward.Normalise();
     CVector Right(Forward.y, -Forward.x, 0.0f);
     CVector Center = TheCamera.GetPosition();
+    // the polys reach 1.4 to each side of 1 ahead (tan 54.5 degrees), past a 4:3 view's sides; the widescreen
+    // setting's wider view (#5554) has them reach as much further
+    if (CDraw::GetWideScreenScale() > 1.0f)
+        Right *= CDraw::GetWideScreenScale();
 
     CRGBA InterpolatedGreyColour;
     float I = CMaths::Max(0.0f, CMaths::Min(1.0f, (TheCamera.GetPosition().z - 25.0f) / 80.0f));
@@ -897,7 +921,7 @@ Int32 CClouds::VolumetricClouds_Create(CVector *pPos)
             ms_vc.pos[i].y = pos.y + CGeneral::GetRandomNumberInRange(-randomPositionShift, randomPositionShift);
             ms_vc.pos[i].z = pos.z + CGeneral::GetRandomNumberInRange(-randomPositionShift, randomPositionShift);
 
-            // Accepted as the original's: class U, maintainer 2026-11-20 on gtasa-windows-matching#16 (was FAKEMATCH sa_modern#798).
+            // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #798).
             // Android copies the whole vector, which here keeps
             // &ms_vc.pos[i] in a register and spills n
             pos.x = ms_vc.pos[i].x;
@@ -1084,8 +1108,15 @@ void CClouds::VolumetricCloudsRender()
         {
             float fCloudDistance = (ms_vc.pos[c] - posCamera).Magnitude();
 
-            ms_vc.pos[c].x += CWeather::WindDir.x * m_fVolumetricCloudWindMoveFactor;
-            ms_vc.pos[c].y += CWeather::WindDir.y * m_fVolumetricCloudWindMoveFactor;
+            // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC moves each cloud
+            // by the wind times m_fVolumetricCloudWindMoveFactor once a frame, so the faster the frame rate, the
+            // faster the low clouds drifted: 2.5 m/s at a wind of 1 at 25 fps, 5.9 at 60, 13.8 at 140, 29.5 at 300
+            // and some 200 uncapped. Here that's the move a 25 fps frame, a frame of 2.0 of time step, so
+            // CLOUD_DRIFT_PER_TIME_STEP (0.5) of it a time step. At 25 fps nothing changes
+            ms_vc.pos[c].x +=
+                CWeather::WindDir.x * m_fVolumetricCloudWindMoveFactor * CLOUD_DRIFT_PER_TIME_STEP * CTimer::GetTimeStep();
+            ms_vc.pos[c].y +=
+                CWeather::WindDir.y * m_fVolumetricCloudWindMoveFactor * CLOUD_DRIFT_PER_TIME_STEP * CTimer::GetTimeStep();
 
             if (!ms_vc.bJustCreated[c] && fCloudDistance > m_fVolumetricCloudMaxDistance)
             {
@@ -1155,7 +1186,7 @@ void CClouds::VolumetricCloudsRender()
             }
 
             // Accepted as the original's: RV, PC's own code excludes mobile's form
-            // (maintainer, 2026-11-20, gtasa-windows-matching#16; was FAKEMATCH sa_modern#3489).
+            // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
             // libGTASA's DWARF declares color as a CRGBA[3] (2096, as Android's
             // CRGBA color[3] = {CRGBA(r, g, b, alpha[0]), ...}); with that form cl calls PC's out-of-line CRGBA::CRGBA and
             // differs (1013 bytes, and MovingFogRender with it), where the asm stores the bytes
@@ -1291,8 +1322,11 @@ void CClouds::MovingFog_Update()
 
         if (ms_mf.bUsed[i])
         {
-            ms_mf.pos[i].x += wind.x * ms_mf.fSpeedFactor[i];
-            ms_mf.pos[i].y += wind.y * ms_mf.fSpeedFactor[i];
+            // the same fix for San Fierro's moving fog (#4956): PC moved each patch by its share of the wind once a
+            // frame, 2.1 m/s for each unit of its share at 25 fps, 25 at 300 and over 200 uncapped. Per time step
+            // here, as the clouds' (VolumetricCloudsRender)
+            ms_mf.pos[i].x += wind.x * ms_mf.fSpeedFactor[i] * CLOUD_DRIFT_PER_TIME_STEP * CTimer::GetTimeStep();
+            ms_mf.pos[i].y += wind.y * ms_mf.fSpeedFactor[i] * CLOUD_DRIFT_PER_TIME_STEP * CTimer::GetTimeStep();
 
             if (fDistance > fDistanceMax)
             {

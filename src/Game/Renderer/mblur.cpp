@@ -1,9 +1,9 @@
-// FAKEMATCH (gtasa-windows-matching#38): PedIntelligence.h is read here only for its IL: with Timer.h after tag.h in the one
-// precompiled header (gtasa-windows-matching#34) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
+// FAKEMATCH (#4979): PedIntelligence.h is read here only for its IL: with Timer.h after tag.h in the one
+// precompiled header (#4885) this unit's callers of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "../Peds/PedIntelligence.h"
 #include "mblur.h"
 
-// the original's file works out Camera.h's MIN_HORIZONTAL_ACCEL at startup (854ff0, sa_modern#383)
+// the original's file works out Camera.h's MIN_HORIZONTAL_ACCEL at startup (854ff0, #383)
 #include "../Core/Camera.h"
 #include "../Core/Timer.h"
 #include "../Maths/Maths.h"
@@ -11,7 +11,7 @@
 // .data 8d5d5c-8d5d63 in definition order (libGTASA's DIEs put BlurOn's definition ahead of drunkColor's). drunkColor
 // is Android's `static CRGBA drunkColor(128, 128, 128, 255)` (libGTASA, mblur.cpp:83); PC has it as constant .data with
 // no initialiser or atexit stub, which only a destructor-less aggregate gives under cl, so it's an RwRGBA here (RV:
-// libGTASA's CRGBA is mobile's form; sa_modern#3689). Nothing in this build reads either. The 0, 1, 2, 0, 2, 3 ahead of them
+// libGTASA's CRGBA is mobile's form; #3689). Nothing in this build reads either. The 0, 1, 2, 0, 2, 3 ahead of them
 // (8d5d50) and the 1 after them (8d5d64) are the file's too: the same section, in definition order, with nothing
 // between glass.cpp's .data and occlusion.cpp's. Nothing reads them, and libGTASA and Android have no name for them
 // real name unknown: nothing reads it; a quad's two triangles, as specialfx.cpp's MirrorIndex, so named from its
@@ -21,7 +21,7 @@ bool CMBlur::BlurOn = true;
 // Android's mblur.cpp:6-9, defined in the order the precompiled header lays out last first: the original's .bss has
 // ms_bJustInitialised at c73c50, pFrontBuffer, Drunkness, then pBufVertCount at c73c5c (was unk_c73c5c) ahead of the
 // header constants. Nothing on PC reads ms_bJustInitialised or pBufVertCount; their slots are where LINK 7.0 needs
-// them (sa_modern#3736)
+// them (#3736)
 int32 CMBlur::pBufVertCount;
 float CMBlur::Drunkness;
 RwRaster *CMBlur::pFrontBuffer;
