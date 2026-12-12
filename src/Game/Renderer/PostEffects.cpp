@@ -1,3 +1,6 @@
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "PostEffects.h"
 #include "../RwStuff/handy.h"
 #include "../RwStuff/lights.h"
@@ -589,6 +592,12 @@ void CPostEffects::Render()
 {
     if (m_bDisableAllPostEffect)
         return;
+#if defined(PLATFORM_PSP)
+    // the PSP's: the post effects start with a copy of the screen and each is one or more full-screen passes of the
+    // GE's fill rate; with the colour filter off (psp_settings.txt) only the scripts' visions and filters are drawn
+    if (!pspTune.colourFilter && !m_bNightVision && !m_bInfraredVision && !m_bCCTV && !m_bDarknessFilter)
+        return;
+#endif
 
     RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
     RwCameraEndUpdate(Scene.camera);
@@ -1101,6 +1110,10 @@ void CPostEffects::HeatHazeFXInit()
 // each haze particle is one quad in the temp buffers, 4 vertices and 6 indices, its corners the subscripts
 void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
 {
+#if defined(PLATFORM_PSP)
+    if (!pspTune.heatHaze)
+        return;
+#endif
     bool bStencil = true;
 
     if (RwRasterGetDepth(RwCameraGetRaster(Scene.camera)) == 16)
@@ -1352,6 +1365,10 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
 // the passes' quads are written out vertex by vertex, white and opaque
 void CPostEffects::Radiosity(Int32 intensityLimit, Int32 filterPasses, Int32 renderPasses, Int32 intensity)
 {
+#if defined(PLATFORM_PSP)
+    // PC's bloom: several full-screen passes, more than the GE has a frame for
+    return;
+#endif
     Int32 i = 0;
     float u, v;
     Int32 downsampleSizeX = m_RadiosityPixelsX;
@@ -1913,6 +1930,10 @@ void CPostEffects::Grain(int32 strengthMask, bool update)
 
 void CPostEffects::UnderWaterRipple(RwRGBA col, float xoffset, float yoffset, int32 strength, float speed, float freq)
 {
+#if defined(PLATFORM_PSP)
+    if (!pspTune.heatHaze)
+        return;
+#endif
     Int32 r = col.red;
     Int32 g = col.green;
     Int32 b = col.blue;

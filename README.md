@@ -1,3 +1,8 @@
+> **The `psp` branch: a PSP port.** This branch builds GTA San Andreas for the PSP (`port/psp/`, an `EBOOT.PBP` for the
+> PSP-2000/3000/Go and one for the PSP-1000) on [sa_modern](https://github.com/Almamu/sa_modern)'s portable form of
+> this source, with a RenderWare device on the PSP's GE, sound through its audio hardware and Media Engine, and a
+> converter for the PC data. It builds; it hasn't been run yet. See [docs/psp-port.md](docs/psp-port.md).
+
 # gtasa-pc-matching
 
 > **This is the matching decompilation only:** the code that builds GTA San Andreas PC 1.0's exe byte for byte. The bug fixes (`GTA_FIXES`), the Linux, macOS and 64-bit Windows ports (`GTA_PORT`), the fixed scripts and the releases are in [Almamu/sa_modern](https://github.com/Almamu/sa_modern), which merges this repository as its upstream. Parts of this README describe those and are being trimmed.

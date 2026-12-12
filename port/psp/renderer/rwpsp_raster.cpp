@@ -949,14 +949,18 @@ RwBool ReadPspTexture(RwStream *stream, RwUInt32 length, RwTexture **out)
         return FALSE;
     }
     ext->hasAlpha = header.hasAlpha;
-    if (header.paletteEntries && ext->palette) {
-        unsigned int bytes = header.paletteEntries * 4;
-        if (RwStreamRead(stream, ext->palette, bytes) != bytes) {
+    if (header.paletteEntries) {
+        unsigned int room = ext->palette ? (ext->psm == RWPSP_PSM_T4 ? 16 : 256) : 0;
+        unsigned int take = header.paletteEntries < room ? header.paletteEntries : room;
+        if (take && RwStreamRead(stream, ext->palette, take * 4) != take * 4) {
             RwRasterDestroy(raster);
             return FALSE;
         }
-        left -= bytes;
-        sceKernelDcacheWritebackRange(ext->palette, bytes);
+        if (header.paletteEntries > take)
+            RwStreamSkip(stream, (header.paletteEntries - take) * 4);
+        left -= header.paletteEntries * 4;
+        if (take)
+            sceKernelDcacheWritebackRange(ext->palette, take * 4);
     }
     for (int i = 0; i < ext->numLevels; i++) {
         RwUInt32 size;

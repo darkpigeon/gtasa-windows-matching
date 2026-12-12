@@ -18,6 +18,7 @@
 #include "Core/Renderer.h"
 #include "Peds/population.h"
 #include "Control/carctrl.h"
+#include "Effects/fx.h"
 
 PSP_MODULE_INFO("GTASA", PSP_MODULE_USER, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -400,6 +401,8 @@ void pspApplyTune(void)
     CPopulation::PedDensityMultiplier = pspTune.pedDensity;
     CCarCtrl::CarDensityMultiplier = pspTune.carDensity;
     CRenderer::SetLodDistanceScale(pspDynLodScale);
+    // the particles: PC's Visual FX Quality, low or medium (high and very high double the particles and add passes)
+    g_fx.SetFxQuality(pspTune.particles ? FX_QUALITY_MEDIUM : FX_QUALITY_LOW);
 }
 
 // ---- the start ----

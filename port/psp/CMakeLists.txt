@@ -149,7 +149,7 @@ target_link_options(gta_sa PRIVATE
   -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/gta_sa.map)
 
 if(GTASA_PSP_LITE)
-  set(PSP_TITLE "GTA San Andreas (PSP-1000)")
+  set(PSP_TITLE "GTA San Andreas - PSP-1000")
   set(PSP_MEMSIZE 0)
 else()
   set(PSP_TITLE "GTA San Andreas")
