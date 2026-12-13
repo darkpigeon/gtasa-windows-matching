@@ -131,6 +131,9 @@ Stories:
 | L pressed and let go on its own | L1: the action button, conversations |
 | R | R1: aim, handbrake |
 | R + triangle / square / circle, on foot with a gun | right stick up / left / right: the aim (starts slow for small corrections, full speed after 0.4 s) |
+| d-pad left / right, aiming with R and a gun | switch the lock-on's target (L2 / R2, as on the PS2) |
+| d-pad down, aiming with R and a gun | crouch (L3) |
+| d-pad up, aiming with R and a gun | as always: aimed at a gang member, recruit him |
 | L + square, on foot | look behind (R3, as on the PS2; no jump while L is held) |
 | R + L, on foot with a gun | fire (held: automatic weapons keep firing); the only fire button while aiming, R + cross does nothing |
 | d-pad | the d-pad: conversations (yes / no), the group's orders, the radio |
@@ -139,8 +142,8 @@ Stories:
 
 "With a gun" is a weapon aimed in third person: pistols, shotguns, SMGs, assault and country rifles, the minigun. Not
 the sniper rifle, rocket launchers or camera (first person when aimed), melee weapons, thrown ones, the flamethrower or
-spray cans. `aim_buttons 0` in `psp_settings.txt` turns this off, with L + square's look behind (R + the face buttons are then
-the face buttons, R + L does nothing special, and L + square jumps). Without R, or without such a gun, the face buttons are themselves: the PS2's layout, Circle attacks, Cross sprints
+spray cans. `aim_buttons 0` in `psp_settings.txt` turns this off, with the aiming d-pad and L + square's look behind (R + the
+face buttons and the d-pad are then themselves, R + L does nothing special, and L + square jumps). Without R, or without such a gun, the face buttons are themselves: the PS2's layout, Circle attacks, Cross sprints
 (accelerates in a vehicle), Square jumps (brakes), Triangle gets in and out of vehicles. It's PC's default joypad
 layout for a pad that isn't its one special adapter, which the PSP's pad is given. A face button still held when R is let go stays
 quiet until it's let go, so letting go of the aim doesn't jump or get into a car.

@@ -121,8 +121,12 @@ struct PadMapper
         }
         const unsigned face = PSP_CTRL_TRIANGLE | PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE;
         aimHeld &= b;  // (let go: themselves again)
+        // the d-pad while aiming: left and right switch the lock-on's target (L2, R2: the game shifts the target with
+        // them while aiming, and doesn't change weapons), down crouches (L3), up stays up (a gang member aimed at is
+        // recruited). Left, right and down stay quiet after R until let go, as the face buttons do
+        const unsigned aimDpad = PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_DOWN;
         if (aimStick)
-            aimHeld |= b & face;
+            aimHeld |= b & (face | aimDpad);
         // on foot, L + square looks behind (R3, as the PS2's) instead of jumping; the square stays quiet until it's
         // let go, so letting go of L first doesn't jump. Part of aim_buttons
         bool lookBehind = pspTune.aimButtons && l && (context == 1 || context == 3) && (b & PSP_CTRL_SQUARE);
@@ -209,9 +213,16 @@ struct PadMapper
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
             if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;
-            if (b & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
-            if (b & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
-            if (b & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
+            if (aimStick) {
+                if (b & PSP_CTRL_LEFT) bt[B_L2] = 0x80;
+                if (b & PSP_CTRL_RIGHT) bt[B_R2] = 0x80;
+                if (b & PSP_CTRL_DOWN) bt[B_L3] = 0x80;
+            } else {
+                unsigned own = b & ~aimHeld;
+                if (own & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
+                if (own & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
+                if (own & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
+            }
         }
         if (l1Frames > 0) {
             bt[B_L1] = 0x80;
