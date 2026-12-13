@@ -1065,17 +1065,65 @@ void SetupClipper(Clipper *clip, const RwPspInstance *inst, const ScePspFMatrix4
 const unsigned int MAX_CODED_VERTICES = 16384;
 uint16_t clipCodes[MAX_CODED_VERTICES];
 
-const uint16_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 &world)
+// the codes' last model: SA's buildings are drawn a mesh at a time (their custom pipelines), each mesh asking for the
+// whole model's codes; they're kept for the next ask with the same vertices, matrices and frame (the log had 30-77k
+// vertices tested a frame for 6-15k triangles: the cost of the clipping, 20-46 ms, when 10-70 triangles were cut)
+const uint8_t *codedVertices;
+unsigned int codedNum, codedFrame;
+ScePspFMatrix4 codedModelView;
+
+const uint16_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 &world, bool keep = true)
 {
     if (inst->numVertices > MAX_CODED_VERTICES)
         return NULL;
     unsigned int start = pspTimeUs();
     Clipper clip;
     SetupClipper(&clip, inst, world);
-    const uint8_t *v = inst->vertices;
-    for (unsigned int i = 0; i < inst->numVertices; i++, v += inst->stride)
-        clipCodes[i] = (uint16_t)clip.Code(v);
-    pspCount[PSPCOUNT_CLIP_VERTICES] += inst->numVertices;
+    if (keep && inst->vertices == codedVertices && inst->numVertices == codedNum && pspFramesDone == codedFrame &&
+        memcmp(&clip.modelView, &codedModelView, sizeof(codedModelView)) == 0) {
+        pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
+        return clipCodes;
+    }
+    codedVertices = keep ? inst->vertices : NULL;
+    codedNum = inst->numVertices;
+    codedFrame = pspFramesDone;
+    codedModelView = clip.modelView;
+    // Code's planes written out (the same sums as ToView and Distance, so the clipper agrees at the planes)
+    const ScePspFMatrix4 &m = clip.modelView;
+    const float nearZ = clip.nearZ, gx = GUARD_X * clip.vwX, gy = GUARD_Y * clip.vwY;
+    const float fx = FRUSTUM_MARGIN * clip.vwX, fy = FRUSTUM_MARGIN * clip.vwY;
+    const uint8_t *v = inst->vertices + inst->offPos;
+    const unsigned int stride = inst->stride, n = inst->numVertices;
+    const bool compact = inst->compactPos;
+    for (unsigned int i = 0; i < n; i++, v += stride) {
+        float p0, p1, p2;
+        if (compact) {
+            const int16_t *q = (const int16_t *)v;
+            p0 = q[0] * (1.0f / 32768.0f);
+            p1 = q[1] * (1.0f / 32768.0f);
+            p2 = q[2] * (1.0f / 32768.0f);
+        } else {
+            const float *f = (const float *)v;
+            p0 = f[0];
+            p1 = f[1];
+            p2 = f[2];
+        }
+        const float x = m.x.x * p0 + m.y.x * p1 + m.z.x * p2 + m.w.x;
+        const float y = m.x.y * p0 + m.y.y * p1 + m.z.y * p2 + m.w.y;
+        const float z = m.x.z * p0 + m.y.z * p1 + m.z.z * p2 + m.w.z;
+        const float gxz = gx * z, gyz = gy * z, fxz = fx * z, fyz = fy * z;
+        unsigned int code = z - nearZ < 0.0f ? 1u : 0u;
+        if (gxz - x < 0.0f) code |= 2u;
+        if (gxz + x < 0.0f) code |= 4u;
+        if (gyz - y < 0.0f) code |= 8u;
+        if (gyz + y < 0.0f) code |= 16u;
+        if (fxz - x < 0.0f) code |= 32u;
+        if (fxz + x < 0.0f) code |= 64u;
+        if (fyz - y < 0.0f) code |= 128u;
+        if (fyz + y < 0.0f) code |= 256u;
+        clipCodes[i] = (uint16_t)code;
+    }
+    pspCount[PSPCOUNT_CLIP_VERTICES] += n;
     pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
     return clipCodes;
 }
@@ -1480,7 +1528,7 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
                 memset(&world, 0, sizeof(world));
                 world.x.x = world.y.y = world.z.z = world.w.w = 1.0f;
             }
-            DrawClipped(&flat, mesh, world, ComputeClipCodes(&flat, world));
+            DrawClipped(&flat, mesh, world, ComputeClipCodes(&flat, world, false));
         } else {
             sceGuDrawArray(prim, vtype, count, NULL, out);
             rwPspDrawCalls++;
