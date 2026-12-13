@@ -4,6 +4,8 @@
 // converted while the game runs, and the display list is written through the cache.
 #pragma once
 
+#include <malloc.h>
+
 #include <rwcore.h>
 #include <rpworld.h>
 
@@ -142,7 +144,8 @@ void rwPspRasterSize(RwRaster *raster, int *width, int *height);
 // converter makes the textures the game should have)
 extern int rwPspMaxRuntimeTexture;
 // 16-byte aligned memory for the GE
-void *rwPspMalloc16(unsigned int size);
+// (inline: a refusal's log names the caller, not this)
+inline void *rwPspMalloc16(unsigned int size) { return memalign(16, size); }
 void rwPspFree16(void *p);
 // memory the GE may still read (a model's vertices, a texture's levels): freed once the frame that may have drawn
 // with it is done (the next frame's start, after the GE's sync), never while a display list could reach it

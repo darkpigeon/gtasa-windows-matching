@@ -10,12 +10,14 @@
 # gta_sa_crash.txt the crash catcher's report on a real PSP: epc, ra and the
 #                code addresses found on the stack are looked up
 # address...     or addresses as hex, e.g. the PC in PPSSPP's crash message
+# memory         or the word "memory": the log's refused allocations, where
+#                they were asked for (the caller and the stack's callers)
 #
 # Needs psp-addr2line, psp-nm and psp-readelf (pspdev), or ADDR2LINE / NM /
 # READELF set to a binutils that reads MIPS ELF files.
 set -e
 if [ $# -lt 3 ]; then
-	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 	exit 1
 fi
 LOG=$1; ELF=$2; shift 2
@@ -58,7 +60,17 @@ lookup() {	# $1: label, $2: hex address (no 0x)
 	$ADDR2LINE -f -C -i -e "$ELF" "$off" | sed 's/^/    /'
 }
 
-if [ -f "$1" ]; then
+if [ "$1" = memory ]; then
+	grep -a 'memory: .* refused\|memory: stack:' "$LOG" | while read -r l; do
+		echo "$l"
+		case "$l" in
+		*"called from"*)
+			lookup "called from" "$(echo "$l" | sed 's/.*called from \([0-9a-f]\{8\}\).*/\1/')" ;;
+		*"stack:"*)
+			for w in $(echo "$l" | sed 's/.*stack://'); do lookup stack "$w"; done ;;
+		esac
+	done
+elif [ -f "$1" ]; then
 	crash=$1
 	epc=$(sed -n 's/.*epc \([0-9a-f]\{8\}\).*/\1/p' "$crash" | head -1)
 	ra=$(sed -n 's/.* ra \([0-9a-f]\{8\}\).*/\1/p' "$crash" | head -1)

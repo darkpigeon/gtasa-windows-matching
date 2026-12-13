@@ -473,12 +473,61 @@ static volatile int guardDepth;
 volatile int pspAllocDepth;     // inside the allocator now (the freeze report's)
 volatile int pspMemFailures;    // allocations refused so far
 
-static bool MemFailed(size_t size, int attempt)
+// A refusal in the log, with what's needed to tell why: the call and its arguments, the thread, the code that asked
+// (an address port/psp/tools/crash2line.sh looks up), and the heap's state. "largest block" small with much "free in
+// it": the heap is cut into pieces; both large: malloc's lists were written over (a write past a block's end), or
+// calloc's count times size overflowed
+extern "C" char _ftext[], _fdata[];
+
+// the return addresses on the stack above here (a word in the code just after a jal/jalr and its delay slot): the
+// callers of the allocation, newest first; a stale one may be among them
+static int StackCallers(unsigned int *out, int max)
 {
-    if (attempt == 0) {
-        pspMemFailures++;
-        pspLog("memory: %u bytes refused, free %d KB\n", (unsigned)size, pspFreeHeapKB());
+    unsigned int marker;
+    const unsigned int *sp = &marker;
+    const uintptr_t lo = (uintptr_t)_ftext + 8, hi = (uintptr_t)_fdata;
+    int n = 0;
+    for (int i = 0; i < 1024 && n < max; i++) {
+        uintptr_t w = sp[i];
+        if (w < lo || w >= hi || (w & 3))
+            continue;
+        unsigned int call = *(const unsigned int *)(w - 8);
+        if ((call >> 26) == 3 || ((call >> 26) == 0 && (call & 0x3f) == 9))
+            out[n++] = (unsigned int)w;
     }
+    return n;
+}
+
+static void LogRefusal(const char *call, size_t a, size_t b, void *caller)
+{
+    unsigned int callers[10];
+    int numCallers = StackCallers(callers, 10);
+    char stack[10 * 9 + 1];
+    stack[0] = 0;
+    for (int i = 0; i < numCallers; i++)
+        snprintf(stack + i * 9, sizeof(stack) - i * 9, " %08x", callers[i]);
+    pspMemFailures++;
+    SceKernelThreadInfo thread;
+    memset(&thread, 0, sizeof(thread));
+    thread.size = sizeof(thread);
+    if (sceKernelReferThreadStatus(sceKernelGetThreadId(), &thread) < 0)
+        strcpy(thread.name, "?");
+    struct mallinfo info = mallinfo();
+    char args[48];
+    if (b != (size_t)-1)
+        snprintf(args, sizeof(args), "%u, %u", (unsigned)a, (unsigned)b);
+    else
+        snprintf(args, sizeof(args), "%u", (unsigned)a);
+    pspLog("memory: %s(%s) refused on thread %s, called from %08x; heap %d KB: %u KB taken from it so far, %u KB in "
+           "use, %d KB free, largest block %d KB\n",
+           call, args, thread.name, (unsigned)(uintptr_t)caller, heapTotalKB, (unsigned)(info.arena / 1024),
+           (unsigned)(info.uordblks / 1024), pspFreeHeapKB(), pspLargestFreeKB());
+    pspLog("memory: stack:%s\n", stack);
+    pspLogTryFlush();
+}
+
+static bool MemFailed(int attempt)
+{
     if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
         return false;
     guardDepth++;
@@ -488,6 +537,8 @@ static bool MemFailed(size_t size, int attempt)
     if (!freed)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x20);
     guardDepth--;
+    if (!freed && attempt == 0)
+        pspLog("memory: the guard had no model to let go of\n");
     return freed;
 }
 
@@ -495,8 +546,11 @@ extern "C" void *__wrap_malloc(size_t size)
 {
     pspAllocDepth++;
     void *p = __real_malloc(size);
-    for (int k = 0; p == NULL && size && k < 32 && MemFailed(size, k); k++)
-        p = __real_malloc(size);
+    if (p == NULL && size) {
+        LogRefusal("malloc", size, (size_t)-1, __builtin_return_address(0));
+        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+            p = __real_malloc(size);
+    }
     pspAllocDepth--;
     return p;
 }
@@ -505,8 +559,11 @@ extern "C" void *__wrap_calloc(size_t n, size_t size)
 {
     pspAllocDepth++;
     void *p = __real_calloc(n, size);
-    for (int k = 0; p == NULL && n * size && k < 32 && MemFailed(n * size, k); k++)
-        p = __real_calloc(n, size);
+    if (p == NULL && n && size) {
+        LogRefusal("calloc", n, size, __builtin_return_address(0));
+        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+            p = __real_calloc(n, size);
+    }
     pspAllocDepth--;
     return p;
 }
@@ -515,8 +572,11 @@ extern "C" void *__wrap_realloc(void *ptr, size_t size)
 {
     pspAllocDepth++;
     void *p = __real_realloc(ptr, size);
-    for (int k = 0; p == NULL && size && k < 32 && MemFailed(size, k); k++)
-        p = __real_realloc(ptr, size);
+    if (p == NULL && size) {
+        LogRefusal("realloc", size, (size_t)-1, __builtin_return_address(0));
+        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+            p = __real_realloc(ptr, size);
+    }
     pspAllocDepth--;
     return p;
 }
@@ -525,8 +585,11 @@ extern "C" void *__wrap_memalign(size_t align, size_t size)
 {
     pspAllocDepth++;
     void *p = __real_memalign(align, size);
-    for (int k = 0; p == NULL && size && k < 32 && MemFailed(size, k); k++)
-        p = __real_memalign(align, size);
+    if (p == NULL && size) {
+        LogRefusal("memalign", align, size, __builtin_return_address(0));
+        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+            p = __real_memalign(align, size);
+    }
     pspAllocDepth--;
     return p;
 }

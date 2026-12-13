@@ -36,7 +36,6 @@ int rwPspMaxRuntimeTexture = 128;
 
 // ---- memory ----
 
-void *rwPspMalloc16(unsigned int size) { return memalign(16, size); }
 void rwPspFree16(void *p) { free(p); }
 
 namespace {
