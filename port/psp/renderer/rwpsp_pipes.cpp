@@ -552,6 +552,18 @@ bool InstanceSkinned(RwPspInstance *inst, RpGeometry *geometry, RpSkin *skin)
                 if (slot >= 0)
                     dst[slot] = (uint8_t)(weights[k] / (sum > 0.0f ? sum : 1.0f) * 128.0f + 0.5f);
             }
+            // the weights made to add up to exactly 1 (128): rounded each on its own they can come to 127 or 129, and
+            // a vertex then lands that fraction nearer or further from the bones' origin
+            int total = 0, biggest = 0;
+            for (int s = 0; s < batches[i].numBones; s++) {
+                total += dst[s];
+                if (dst[s] > dst[biggest])
+                    biggest = s;
+            }
+            if (total > 0 && total != 128) {
+                int fixed = dst[biggest] + 128 - total;
+                dst[biggest] = (uint8_t)(fixed < 0 ? 0 : fixed > 255 ? 255 : fixed);
+            }
         }
     }
     sceKernelDcacheWritebackRange(vertices, total);
@@ -1101,13 +1113,16 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
 // share most of them): the skin's bone-from-skin matrix times the bone's matrix, straight into the GE's layout, one
 // product a bone (on the VFPU: pspvfpu.h). This was every bone's two products into RenderWare's matrix cache (the
 // second taking the model's matrix back out), then each batch converting its bones again for the GE. A hierarchy whose
-// matrices are in world space (SA's peds) gives world-space bones: the GE's model matrix is the identity for it.
+// matrices are in world space (SA's peds) gives bones relative to the model's position, whose translation is the GE's
+// model matrix: not in world space itself, where a vertex's weights coming to 127/128 put it 1/128 of the way to the
+// world's origin, 20 m off at Grove Street (the weights are made to add up to 128 too).
 struct SkinPose
 {
     const RwMatrix *skinToBone;
     const RwMatrix *bones;    // the hierarchy's matrices; NULL: the bones' frames' LTMs (NOMATRICES)
     RpHAnimHierarchy *hierarchy;
-    bool identityModel;       // the bones are in world space
+    bool identityModel;       // the bones are in world space: the model matrix only moves them by origin
+    RwV3d origin;             // the model's position, taken off the bones'
 };
 SkinPose skinPose;
 const int MAX_SKIN_BONES = 256;  // (a batch's bone indices are bytes)
@@ -1115,8 +1130,9 @@ ScePspFMatrix4 skinBones[MAX_SKIN_BONES] __attribute__((aligned(16)));
 unsigned short skinBoneDone[MAX_SKIN_BONES];
 unsigned short skinPoseSerial = 1;
 
-void SetSkinPose(RpSkin *skin, RpHAnimHierarchy *hierarchy)
+void SetSkinPose(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy)
 {
+    skinPose.origin = RwFrameGetLTM(RpAtomicGetFrame(atomic))->pos;
     skinPose.skinToBone = RpSkinGetSkinToBoneMatrices(skin);
     skinPose.hierarchy = hierarchy;
     if (hierarchy->flags & rpHANIMHIERARCHYNOMATRICES) {
@@ -1140,6 +1156,11 @@ const ScePspFMatrix4 *SkinBone(int bone)
         const RwMatrix *b = skinPose.bones ? &skinPose.bones[bone]
                                            : RwFrameGetLTM(skinPose.hierarchy->pNodeInfo[bone].pFrame);
         pspMulRwMatrix(&out->x.x, &skinPose.skinToBone[bone], b);
+        if (skinPose.identityModel) {
+            out->w.x -= skinPose.origin.x;
+            out->w.y -= skinPose.origin.y;
+            out->w.z -= skinPose.origin.z;
+        }
         pspCount[PSPCOUNT_SKIN_BONES]++;
     }
     return out;
@@ -1168,9 +1189,11 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
         world.z.x *= scale; world.z.y *= scale; world.z.z *= scale;
     }
     rwPspFlushState();
-    if (inst->skinned && skinPose.identityModel)
-        rwPspSetIdentityWorld();
-    else
+    if (inst->skinned && skinPose.identityModel) {
+        ScePspFMatrix4 move = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0},
+                               {skinPose.origin.x, skinPose.origin.y, skinPose.origin.z, 1}};
+        sceGuSetMatrix(GU_MODEL, &move);
+    } else
         sceGuSetMatrix(GU_MODEL, &world);
     if (inst->compactUV)
         rwPspSetUVTransform(inst->uvRange[0] * (32768.0f / 32767.0f), inst->uvRange[1] * (32768.0f / 32767.0f),
@@ -1290,7 +1313,7 @@ RwBool SkinNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
     RwPspInstance *inst = rwPspInstanceGeometry(atomic, geometry, true);
     if (!inst)
         return TRUE;
-    SetSkinPose(skin, hierarchy);
+    SetSkinPose(atomic, skin, hierarchy);
     bool lit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
     rwPspDrawInstance(atomic, geometry, inst, geometry->flags, lit);
     // (the log's: the skin's matrices, lights and batches; and the batches drawn)

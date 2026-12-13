@@ -153,7 +153,7 @@ void pspLogText(const char *text, int n)
 
 void pspLog(const char *format, ...)
 {
-    char line[512];
+    char line[1536];  // (the settings' line is over 1000)
     va_list args;
     va_start(args, format);
     int n = vsnprintf(line, sizeof(line), format, args);

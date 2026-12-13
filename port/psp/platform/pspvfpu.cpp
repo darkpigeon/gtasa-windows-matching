@@ -155,7 +155,7 @@ void pspVfpuInit(void)
 {
     pspVfpuMatrices = pspVfpuSines = false;
     if (!pspTune.vfpu) {
-        pspLog("vfpu: off (vfpu 0 in psp_settings.txt)");
+        pspLog("vfpu: off (vfpu 0 in psp_settings.txt)\n");
         return;
     }
 
@@ -198,7 +198,7 @@ void pspVfpuInit(void)
     }
     unsigned int t2 = pspTimeUs();
     pspVfpuMatrices = !bad && t2 - t1 < t1 - t0;
-    pspLog("vfpu: matrix product %s: largest error %.2g in %d tests%s; %u ns a product, C %u ns", pspVfpuMatrices ? "on" : "off",
+    pspLog("vfpu: matrix product %s: largest error %.2g in %d tests%s; %u ns a product, C %u ns\n", pspVfpuMatrices ? "on" : "off",
            worst, TESTS, bad ? " (too large: left off)" : "", (t2 - t1) * 1000 / LOOPS, (t1 - t0) * 1000 / LOOPS);
     if (pspVfpuMatrices)
         _rwMatrixSetMultFn(RwMultVfpu);
@@ -232,8 +232,8 @@ void pspVfpuInit(void)
     }
     t2 = pspTimeUs();
     pspVfpuSines = !bad && t2 - t1 < t1 - t0;
-    pspLog("vfpu: interpolation sines %s: largest error %.2g; %u ns a pair, C %u ns", pspVfpuSines ? "on" : "off", worstSin,
+    pspLog("vfpu: interpolation sines %s: largest error %.2g; %u ns a pair, C %u ns\n", pspVfpuSines ? "on" : "off", worstSin,
            (t2 - t1) * 1000 / LOOPS, (t1 - t0) * 1000 / LOOPS);
     if (bad)
-        pspLog("vfpu: the sines' error is too large: left off");
+        pspLog("vfpu: the sines' error is too large: left off\n");
 }
