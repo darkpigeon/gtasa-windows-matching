@@ -195,6 +195,43 @@ std::vector<uint8_t> OggToMp3(const uint8_t *ogg, size_t n, int bitrate, std::st
     return enc.out;
 }
 
+// an Ogg stream's real length: its pages up to the one that ends it. The PC's TRAKLKUP.DAT gives some tracks more
+// bytes than they have (each pack's last track counts its 8068-byte header twice and runs past the file's end; a few
+// before it run into the next track's header): what follows the Ogg isn't the track's
+size_t OggLength(const uint8_t *data, size_t n)
+{
+    size_t pos = 0;
+    while (pos + 27 <= n && memcmp(data + pos, "OggS", 4) == 0) {
+        uint8_t flags = data[pos + 5];
+        int segments = data[pos + 26];
+        if (pos + 27 + segments > n)
+            break;
+        size_t body = 0;
+        for (int i = 0; i < segments; i++)
+            body += data[pos + 27 + i];
+        size_t page = 27 + segments + body;
+        if (pos + page > n)
+            break;
+        pos += page;
+        if (flags & 4)  // (the last page)
+            break;
+    }
+    return pos ? pos : n;
+}
+
+int64_t FileSize(FILE *f)
+{
+#ifdef _WIN32
+    if (_fseeki64(f, 0, SEEK_END) != 0)
+        return -1;
+    return _ftelli64(f);
+#else
+    if (fseeko(f, 0, SEEK_END) != 0)
+        return -1;
+    return (int64_t)ftello(f);
+#endif
+}
+
 std::vector<uint8_t> SilentMp3(int bitrate)
 {
     Encoder enc;
@@ -412,18 +449,21 @@ bool convertStreams(const std::string &srcAudio, const std::string &dstAudio, co
             return false;
         }
     }
-    int keptOgg = 0;
+    int keptOgg = 0, clipped = 0;
     for (size_t p = 0; p < packs.size(); p++) {
-        std::string src = fs::resolveNoCase(srcAudio, "streams/" + packs[p]);
         std::vector<Track> members;
         for (const Track &t : tracks)
             if (t.pack == p)
                 members.push_back(t);
-        if (src.empty()) {
+        if (packs[p].empty() || members.empty())
+            continue;  // (the PC's STRMPAKS.DAT has an unnamed entry with no tracks)
+        std::string src = fs::resolveNoCase(srcAudio, "streams/" + packs[p]);
+        if (src.empty() || fs::isDir(src)) {
             report.line("streams: no " + packs[p] + " (left out)");
             continue;
         }
         FILE *in = fs::open(src, "rb");
+        int64_t packSize = in ? FileSize(in) : -1;
         std::string dst = fs::join(dstStreams, packs[p]);
         FILE *out = fs::open(dst, "wb");
         if (!in || !out) {
@@ -447,6 +487,7 @@ bool convertStreams(const std::string &srcAudio, const std::string &dstAudio, co
         size_t nextRead = 0;
         std::atomic<bool> stop(false);
         bool readFailed = false;
+        std::string readError;
         auto worker = [&]() {
             for (;;) {
                 size_t i;
@@ -457,10 +498,19 @@ bool convertStreams(const std::string &srcAudio, const std::string &dstAudio, co
                         return;
                     i = nextRead++;
                     const Track &t = members[i];
-                    ogg.resize(t.size);
+                    // (a track's bytes past the pack's end aren't there: TRAKLKUP.DAT's last track of each pack)
+                    int64_t start = (int64_t)t.offset + TRACK_HEADER;
+                    int64_t size = t.size;
+                    if (packSize >= 0 && start + size > packSize) {
+                        size = packSize > start ? packSize - start : 0;
+                        clipped++;
+                    }
+                    ogg.resize((size_t)size);
                     if (!ReadAt(in, t.offset, header.data(), TRACK_HEADER) ||
-                        (t.size && !ReadAt(in, (int64_t)t.offset + TRACK_HEADER, ogg.data(), t.size))) {
+                        (size && !ReadAt(in, start, ogg.data(), (size_t)size))) {
                         readFailed = true;
+                        readError = "track " + std::to_string(t.index) + " at " + std::to_string(t.offset) + ", " +
+                                    std::to_string(t.size) + " bytes, pack " + std::to_string(packSize) + " bytes";
                         stop = true;
                         changed.notify_all();
                         return;
@@ -474,6 +524,7 @@ bool convertStreams(const std::string &srcAudio, const std::string &dstAudio, co
                     r.audio = silence;
                 else {
                     Transform(ogg.data(), ogg.size(), (int64_t)t.offset + TRACK_HEADER);
+                    ogg.resize(OggLength(ogg.data(), ogg.size()));
                     r.audio = OggToMp3(ogg.data(), ogg.size(), settings.bitrate, r.why);
                     if (r.audio.empty()) {
                         r.audio.swap(ogg);  // (kept: the game plays an Ogg with the CPU, slowly)
@@ -536,7 +587,7 @@ bool convertStreams(const std::string &srcAudio, const std::string &dstAudio, co
         fclose(in);
         bool closed = fclose(out) == 0;
         if (readFailed) {
-            error = "can't read " + src + " (cut short?)";
+            error = "can't read " + src + " (" + readError + ")";
             return false;
         }
         if (writeFailed || !closed) {
@@ -553,6 +604,9 @@ bool convertStreams(const std::string &srcAudio, const std::string &dstAudio, co
         error = "can't write " + dstConfig;
         return false;
     }
+    if (clipped)
+        report.line("streams: " + std::to_string(clipped) +
+                    " tracks were listed longer than their pack (as the PC's TRAKLKUP.DAT has them): read to the end");
     if (keptOgg)
         report.line("streams: " + std::to_string(keptOgg) + " tracks kept as Ogg Vorbis (they play, using more CPU)");
     return true;
