@@ -7,6 +7,9 @@
 // (#1328); with these ahead of it GetAIHeliToAttackPlayer keeps its bytes. Android's include list is sorted by path, so
 // its order isn't evidence
 #include <math.h>
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Core/Debug.h"
 #include "../Maths/Vector2D.h"
 #include "../Maths/matrix.h"
@@ -652,6 +655,11 @@ void CCarCtrl::GenerateOneRandomCar()
         Int32 TotalCarsOnMap =
             NumRandomCars + NumLawEnforcerCars + NumMissionCars + NumAmbulancesOnDuty + NumFireTrucksOnDuty;
         float LocalCarDensityMultiplier = CarDensityMultiplier;
+#ifdef PLATFORM_PSP
+        // psp_settings.txt's car_density scales the game's own, which the scripts set (and the mission cleanup puts
+        // back to 1)
+        LocalCarDensityMultiplier *= pspTune.carDensity;
+#endif
         if (CCullZones::FewerCars())
             LocalCarDensityMultiplier *= CAR_GEN_FEWER_CARS_MULT;
         if (TotalCarsOnMap >=

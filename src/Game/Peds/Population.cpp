@@ -603,9 +603,17 @@ Int32 CPopulation::FindNumberOfPedsWeCanPlaceOnBenches()
 
 float CPopulation::FindPedDensityMultiplierCullZone()
 {
+#ifdef PLATFORM_PSP
+    // psp_settings.txt's ped_density scales the game's own: PedDensityMultiplier is the scripts' (each mission sets
+    // it, the mission cleanup puts it back to 1), which the setting set once at the start was lost to
+    if (CCullZones::FewerPeds())
+        return 0.6f * pspTune.pedDensity;
+    return pspTune.pedDensity;
+#else
     if (CCullZones::FewerPeds())
         return 0.6f;
     return 1.0f;
+#endif
 }
 
 void CPopulation::RemovePedsIfThePoolGetsFull()

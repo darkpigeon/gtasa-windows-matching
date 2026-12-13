@@ -676,11 +676,11 @@ void pspAutoQualityFrame(unsigned int frameUs)
     memset(pspCount, 0, sizeof(pspCount));
 }
 
-// the densities, from the game's start of play (osw_psp.cpp's GS_INIT_PLAYING_GAME, and when the menu's change them)
+// the tune's game settings, from the game's start of play (osw_psp.cpp's GS_INIT_PLAYING_GAME)
 void pspApplyTune(void)
 {
-    CPopulation::PedDensityMultiplier = pspTune.pedDensity;
-    CCarCtrl::CarDensityMultiplier = pspTune.carDensity;
+    // (ped_density and car_density scale the game's own multipliers where they're used, Population.cpp and
+    // carctrl.cpp: the scripts set those, and the mission cleanup puts them back to 1)
     CRenderer::SetLodDistanceScale(pspDynLodScale);
     // the particles: PC's Visual FX Quality, low or medium (high and very high double the particles and add passes)
     g_fx.SetFxQuality(pspTune.particles ? FX_QUALITY_MEDIUM : FX_QUALITY_LOW);
