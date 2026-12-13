@@ -46,6 +46,7 @@ static void usage(const char *me)
            "  --ui 128|256|512       the fonts', HUD's, menus' and loading screens' (default 256)\n"
            "  --colours 16|256       the models' textures' palette (default 256; lite 16)\n"
            "  --no-mips              no smaller texture levels (less memory, more shimmer)\n"
+           "  --no-model-packing     the models' geometry as PC has it (bigger, the same game)\n"
            "  --audio all|sfx        all the sound (default), or the sound effects with silent\n"
            "                         streams: no radio, about 1.5 GB smaller\n"
            "  --bitrate 64|80|96|128 the streams' MP3s, kbit/s (default 96; lite 64; 80 saves\n"
@@ -90,6 +91,8 @@ int main(int argc, char *argv[])
             opt.uiSize = atoi(argv[++i]);
         } else if (a == "--colours" && more) {
             opt.lowColours = atoi(argv[++i]) <= 16;
+        } else if (a == "--no-model-packing") {
+            opt.packModels = false;
         } else if (a == "--no-mips") {
             opt.mips = false;
         } else if (a == "--audio" && more) {

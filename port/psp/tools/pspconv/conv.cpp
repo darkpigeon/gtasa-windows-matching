@@ -1,4 +1,5 @@
 #include "conv.h"
+#include "dffconv.h"
 #include "audioconv.h"
 #include "fsutil.h"
 #include "ifpconv.h"
@@ -197,9 +198,13 @@ struct Job {
         bool any = false;
         // anim/cuts.img: the cutscenes' animations, ANPK made ANP3 with the game's 16-bit keys (ifpconv.h)
         bool cuts = Lower(item.rel) == "anim/cuts.img";
+        // the models' geometry packed (dffconv.h): every archive's but player.img's (CJ's clothes, which
+        // CClothesBuilder takes apart triangle by triangle)
+        bool models = opt.packModels && Lower(item.rel) != "models/player.img";
         std::map<std::string, std::vector<std::string>> uncompressed;  // a cutscene's .cut's "uncompress" names
         for (auto &e : reader.entries) {
-            any |= fs::endsWithNoCase(e.name, ".txd") || (cuts && fs::endsWithNoCase(e.name, ".ifp"));
+            any |= fs::endsWithNoCase(e.name, ".txd") || (cuts && fs::endsWithNoCase(e.name, ".ifp")) ||
+                   (models && fs::endsWithNoCase(e.name, ".dff"));
             if (cuts && fs::endsWithNoCase(e.name, ".cut")) {
                 std::vector<uint8_t> cut;
                 if (!reader.read(e, cut))
@@ -217,8 +222,9 @@ struct Job {
         img::Writer writer;
         if (!writer.open(dst, reader.entries.size(), err))
             fail("%s", err.c_str());
-        say(cuts ? "%s: %d files, making the cutscenes' animations 16-bit..."
-                 : "%s: %d files, converting its texture dictionaries...",
+        say(cuts     ? "%s: %d files, making the cutscenes' animations 16-bit..."
+            : models ? "%s: %d files, converting its texture dictionaries and packing its models..."
+                     : "%s: %d files, converting its texture dictionaries...",
             item.rel.c_str(), (int)reader.entries.size());
         // a model's textures in the world's settings, the radar's (radarNN.txd) at least 128
         txdconv::Settings world = worldSettings(), radar = world;
@@ -232,6 +238,7 @@ struct Job {
             if (!opt.lowColours)
                 world.maxSize = std::max(world.maxSize, 128);
         }
+        dffconv::Stats imgModels;
         const size_t BATCH = 256;
         int64_t perEntry = reader.entries.empty() ? 0 : item.size / (int64_t)reader.entries.size();
         for (size_t first = 0; first < reader.entries.size(); first += BATCH) {
@@ -242,6 +249,7 @@ struct Job {
                     fail("can't read %s", item.from.c_str());
             std::vector<txdconv::Stats> stats(threads);
             std::vector<std::vector<std::string>> kept(threads), animKept(threads);
+            std::vector<dffconv::Stats> modelStats(threads);
             std::atomic<size_t> next(0);
             int count = 0;
             for (size_t i = 0; i < n; i++)
@@ -264,6 +272,13 @@ struct Job {
                             animKept[t].push_back(name + " (" + why + ")");
                         continue;
                     }
+                    if (models && fs::endsWithNoCase(name, ".dff") && !blobs[i].empty()) {
+                        std::vector<uint8_t> conv;
+                        std::string why;
+                        if (dffconv::convert(blobs[i].data(), blobs[i].size(), conv, modelStats[t], why))
+                            blobs[i].swap(conv);
+                        continue;
+                    }
                     if (!fs::endsWithNoCase(name, ".txd") || blobs[i].empty())
                         continue;
                     bool isRadar = StartsWith(Lower(name), "radar");
@@ -280,6 +295,12 @@ struct Job {
                 finishTxdReport(stats[t], kept[t], 0);
                 for (auto &k : animKept[t])
                     say("%s: %s kept as it is", item.rel.c_str(), k.c_str());
+                imgModels.files += modelStats[t].files;
+                imgModels.kept += modelStats[t].kept;
+                imgModels.geometries += modelStats[t].geometries;
+                imgModels.packed += modelStats[t].packed;
+                imgModels.bytesIn += modelStats[t].bytesIn;
+                imgModels.bytesOut += modelStats[t].bytesOut;
             }
             dictionaries += count;
             for (size_t i = 0; i < n; i++)
@@ -289,7 +310,11 @@ struct Job {
         }
         if (!writer.close(err))
             fail("%s: %s", dst.c_str(), err.c_str());
-        if (cuts)
+        if (imgModels.files)
+            say("%s: %d of %d models' geometry packed (%lld MB to %lld MB)", item.rel.c_str(),
+                imgModels.files - imgModels.kept, imgModels.files, (long long)(imgModels.bytesIn >> 20),
+                (long long)(imgModels.bytesOut >> 20));
+        if (cuts || imgModels.files)
             say("%s: %lld MB (was %lld MB)", item.rel.c_str(), (long long)(fs::size(dst) >> 20),
                 (long long)(item.size >> 20));
     }

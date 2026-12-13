@@ -420,7 +420,12 @@ RpGeometry *RpGeometryLock(RpGeometry *geometry, RwInt32 lockMode)
 {
     geometry->lockedSinceLastInst |= lockMode;
 
+#ifdef PLATFORM_PSP
+    /* a packed geometry (no triangles: its meshes are all it has) keeps them; RpGeometryUnlock would build none */
+    if ((lockMode & rpGEOMETRYLOCKPOLYGONS) && geometry->numTriangles)
+#else
     if (lockMode & rpGEOMETRYLOCKPOLYGONS)
+#endif
     {
         if (geometry->mesh)
         {
@@ -1056,6 +1061,111 @@ const RpGeometry *RpGeometryStreamWrite(const RpGeometry *geometry, RwStream *st
    failure's RpGeometryDestroy is expanded, and GeometryAnnihilate inside it at the first nine and called at the last
    three (the _rpMaterialListStreamRead, plugin and RpGeometryUnlock failures): VC6 looks at each copy's own calls with
    the budget left divided by the calls still to come, and what's left runs out there */
+#ifdef PLATFORM_PSP
+/* The PSP converter's packed geometry (port/psp/tools/pspconv/dffconv.h): the format's bit 0x40000000, no
+   triangles, then u32 saved, the prelight colours, each texture coordinate set and each morph target's positions and
+   normals in 16-bit fixed point (or floats, by a u32 mode before each). Read back into the floats RenderWare keeps:
+   the packed values are read into the top part of their array and spread out from its start (each value's slot is
+   written only after every packed value at or below it was read). The renderer packs them the same way again
+   (rwpsp_pipes.cpp's compact vertices), which gives the converter's values back. */
+#define rpPSPGEOMETRYPACKED 0x40000000
+
+/* what the packing took off the models read (their struct and meshes): the streaming counts a model's memory by its
+   file's size and adds this back (streaming.cpp, PspGeometrySaved) */
+RwUInt32 rwPspPackedSavedBytes;
+
+static RwBool PspReadPadding(RwStream *stream, RwUInt32 bytes)
+{
+    RwUInt8 pad[4];
+    bytes = (4 - (bytes & 3)) & 3;
+    return !bytes || RwStreamRead(stream, pad, bytes) == bytes;
+}
+
+static RwBool PspReadTexCoords(RwStream *stream, RwTexCoords *tc, RwInt32 numVerts)
+{
+    RwUInt32 mode;
+    RwReal range[4]; /* u offset, v offset, u range, v range */
+    RwUInt8 *packed;
+    RwInt32 i;
+
+    if (RwStreamRead(stream, &mode, 4) != 4)
+        return FALSE;
+    if (!mode)
+        return RwStreamReadReal(stream, (RwReal *)tc, sizeof(RwTexCoords) * numVerts) != NULL;
+    if (!RwStreamReadReal(stream, range, sizeof(range)))
+        return FALSE;
+    packed = (RwUInt8 *)tc + 4 * numVerts;
+    if (RwStreamRead(stream, packed, 4 * numVerts) != (RwUInt32)(4 * numVerts))
+        return FALSE;
+    for (i = 0; i < numVerts; i++)
+    {
+        RwUInt16 q[2];
+        memcpy(q, packed + 4 * i, 4);
+        tc[i].u = range[0] + (RwReal)q[0] * (range[2] / 32767.0f);
+        tc[i].v = range[1] + (RwReal)q[1] * (range[3] / 32767.0f);
+    }
+    return TRUE;
+}
+
+static RwBool PspReadPositions(RwStream *stream, RwV3d *v, RwInt32 numVerts)
+{
+    RwUInt32 mode;
+    RwReal box[4]; /* centre x, y, z, step */
+    RwUInt8 *packed;
+    RwInt32 i;
+
+    if (RwStreamRead(stream, &mode, 4) != 4)
+        return FALSE;
+    if (!mode)
+        return RwStreamReadReal(stream, (RwReal *)v, sizeof(RwV3d) * numVerts) != NULL;
+    if (!RwStreamReadReal(stream, box, sizeof(box)))
+        return FALSE;
+    packed = (RwUInt8 *)v + 6 * numVerts;
+    if (RwStreamRead(stream, packed, 6 * numVerts) != (RwUInt32)(6 * numVerts) ||
+        !PspReadPadding(stream, 6 * numVerts))
+        return FALSE;
+    for (i = 0; i < numVerts; i++)
+    {
+        RwInt16 q[3];
+        memcpy(q, packed + 6 * i, 6);
+        v[i].x = box[0] + (RwReal)q[0] * box[3];
+        v[i].y = box[1] + (RwReal)q[1] * box[3];
+        v[i].z = box[2] + (RwReal)q[2] * box[3];
+    }
+    return TRUE;
+}
+
+/* a normal's byte back half a step out from zero, so the renderer's (int)(n * 127) gives it again */
+static RwReal PspNormal(RwInt8 q)
+{
+    return ((RwReal)q + (q > 0 ? 0.5f : q < 0 ? -0.5f : 0.0f)) * (1.0f / 127.0f);
+}
+
+static RwBool PspReadNormals(RwStream *stream, RwV3d *n, RwInt32 numVerts)
+{
+    RwUInt32 mode;
+    RwInt8 *packed;
+    RwInt32 i;
+
+    if (RwStreamRead(stream, &mode, 4) != 4)
+        return FALSE;
+    if (!mode)
+        return RwStreamReadReal(stream, (RwReal *)n, sizeof(RwV3d) * numVerts) != NULL;
+    packed = (RwInt8 *)n + 9 * numVerts;
+    if (RwStreamRead(stream, packed, 3 * numVerts) != (RwUInt32)(3 * numVerts) ||
+        !PspReadPadding(stream, 3 * numVerts))
+        return FALSE;
+    for (i = 0; i < numVerts; i++)
+    {
+        RwInt8 q0 = packed[3 * i], q1 = packed[3 * i + 1], q2 = packed[3 * i + 2];
+        n[i].x = PspNormal(q0);
+        n[i].y = PspNormal(q1);
+        n[i].z = PspNormal(q2);
+    }
+    return TRUE;
+}
+#endif
+
 RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
 {
     RwStream *stream = streamArg;
@@ -1096,6 +1206,67 @@ RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
             return NULL;
         }
     }
+
+#ifdef PLATFORM_PSP
+    if (geom.format & rpPSPGEOMETRYPACKED)
+    {
+        RwUInt32 saved;
+
+        geometry = RpGeometryCreate(geom.numVertices, 0, geom.format & ~rpPSPGEOMETRYPACKED);
+        if (!geometry)
+        {
+            return NULL;
+        }
+        if (geom.numMorphTargets > 1 && RpGeometryAddMorphTargets(geometry, geom.numMorphTargets - 1) < 0)
+        {
+            RpGeometryDestroy(geometry);
+            return NULL;
+        }
+        if (RwStreamRead(stream, &saved, 4) != 4)
+        {
+            RpGeometryDestroy(geometry);
+            return NULL;
+        }
+        rwPspPackedSavedBytes += saved;
+        if (geometry->numVertices && (geom.format & rpGEOMETRYPRELIT))
+        {
+            RwUInt32 sizeLum = sizeof(RwRGBA) * geometry->numVertices;
+
+            if (RwStreamRead(stream, geometry->preLitLum, sizeLum) != sizeLum)
+            {
+                RpGeometryDestroy(geometry);
+                return NULL;
+            }
+        }
+        for (i = 0; i < geometry->numTexCoordSets; i++)
+        {
+            if (!PspReadTexCoords(stream, geometry->texCoords[i], geometry->numVertices))
+            {
+                RpGeometryDestroy(geometry);
+                return NULL;
+            }
+        }
+        for (i = 0; i < geometry->numMorphTargets; i++)
+        {
+            _rpMorphTarget kf;
+            RpMorphTarget *morphTarget = &geometry->morphTarget[i];
+
+            if (RwStreamRead(stream, &kf, sizeof(kf)) != sizeof(kf))
+            {
+                RpGeometryDestroy(geometry);
+                return NULL;
+            }
+            RpMorphTargetSetBoundingSphere(morphTarget, &kf.boundingSphere);
+            if ((kf.pointsPresent && !PspReadPositions(stream, morphTarget->verts, geometry->numVertices)) ||
+                (kf.normalsPresent && !PspReadNormals(stream, morphTarget->normals, geometry->numVertices)))
+            {
+                RpGeometryDestroy(geometry);
+                return NULL;
+            }
+        }
+        goto materials;
+    }
+#endif
 
     geometry = RpGeometryCreate(geom.numVertices, geom.numTriangles, geom.format);
     if (!geometry)
@@ -1217,6 +1388,9 @@ RpGeometry *RpGeometryStreamRead(RwStream *streamArg)
         }
     }
 
+#ifdef PLATFORM_PSP
+materials:
+#endif
     if (!RwStreamFindChunk(stream, rwID_MATLIST, NULL, &version))
     {
         return NULL;

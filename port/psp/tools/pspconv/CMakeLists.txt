@@ -30,7 +30,7 @@ if(NOT MSVC)
   target_compile_options(stbvorbis PRIVATE -w)
 endif()
 
-add_library(sapspconv STATIC conv.cpp ifpconv.cpp txdconv.cpp imgarchive.cpp audioconv.cpp fsutil.cpp deflate.cpp isowrite.cpp)
+add_library(sapspconv STATIC conv.cpp dffconv.cpp ifpconv.cpp txdconv.cpp imgarchive.cpp audioconv.cpp fsutil.cpp deflate.cpp isowrite.cpp)
 target_link_libraries(sapspconv PUBLIC shine stbvorbis Threads::Threads)
 set_target_properties(sapspconv PROPERTIES CXX_STANDARD 11)
 if(MSVC)

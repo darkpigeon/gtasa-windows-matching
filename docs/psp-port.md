@@ -81,7 +81,7 @@ pspconv "C:\Games\GTA San Andreas" D:\sanandreas.cso lite   # a CSO for a PSP-10
 
 Options: `lite` (the PSP-1000: its EBOOT, 64-pixel textures with 16 colours, 64 kbit/s radio), `--textures 64|128|256`
 (the models' textures' largest side), `--ui 128|256|512` (the fonts', HUD's, menus' and loading screens'),
-`--colours 16|256`, `--no-mips`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
+`--colours 16|256`, `--no-mips`, `--no-model-packing`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
 1.5 GB smaller), `--bitrate 64|80|96|128` (the radio's MP3s; 80 is about 95 MB smaller than the default 96, 64 about 190 MB; the window offers the same four), `--threads N`, `--eboot <file>`, `--assets <folder>|none`, `--iso`, `--cso`.
 
 What it does:
@@ -103,6 +103,18 @@ What it does:
   as PC's 32-bit ones stay 32-bit (the GE's 8888, no palette): `player.img`'s (CJ's clothes, blended and laid over
   each other; at least 128 pixels, 64 with `lite`), the cars' dirt `vehiclegrunge256` (64 pixels) and the letters of
   the number plates and road signs (`platecharset`, `roadsignfont`, at PC's size);
+- **models**: every `.dff` in `models\gta3.img`, `gta_int.img` and `cutscene.img` (not `player.img`: CJ's clothes,
+  which the game takes apart triangle by triangle) gets its geometry in the forms the renderer reduces it to anyway
+  (`tools/pspconv/dffconv.h`): positions as 16-bit steps of the model's box (at most 2 mm, for a box up to 128 m
+  across; bigger ones keep floats), texture coordinates as 16-bit steps of their range (up to 16, else floats),
+  normals as bytes, the meshes' indices as 16-bit, and no triangle list (the game draws the meshes; RenderWare only
+  builds meshes from triangles for a geometry that has none). The PSP's RenderWare reads them back into the floats
+  the game uses (`world/bageomet.c`, `bamesh.c`). About 45% off the models (gta_int.img: 82 MB to 56 MB), half the
+  bytes to read when one streams in, and the triangles' 8 bytes each no longer in memory. The renderer packs what it
+  reads the same way again: the texture coordinates and normals come out the same; positions within a step, one in
+  3,000 a step off. The streaming counts a model's memory by its file's size, so what the packing took off is counted
+  with it (`streaming.cpp`, `rwPspPackedSavedBytes`): the budget means what it did. `--no-model-packing` leaves them
+  as PC has them;
 - **cutscene animations**: `anim\cuts.img`'s `.ifp` files (252 of its 257 MB, PC's ANPK with every key in 32-bit
   floats) become ANP3 files with the 16-bit keys the game already turned them into as it loaded them (the quaternion
   inverted, 1/4096; the translation 1/1024; the time 1/60 s): 257 MB down to about 133 MB, and half the bytes to read

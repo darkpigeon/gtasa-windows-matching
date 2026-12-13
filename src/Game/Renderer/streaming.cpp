@@ -185,6 +185,37 @@ struct PspWaitScope
             gPspStreamWaitLongestUs = us;
     }
 };
+// The converter's packed models (pspconv's dffconv.h) are about half their old files' size, but the same in memory:
+// the streaming counts a model's memory by its file's size, so what the packing took off (RenderWare's reader adds
+// it up in rwPspPackedSavedBytes as it reads them) is counted with it, in KB, from its load to its removal
+extern "C" RwUInt32 rwPspPackedSavedBytes;
+static uint16 sPspSavedKB[RESOURCE_ID_TXD];
+static RwUInt32 sPspSavedMark;
+static void PspSavedStart(int32 index, bool first)
+{
+    sPspSavedMark = rwPspPackedSavedBytes;
+    if (first && index < RESOURCE_ID_TXD)
+        sPspSavedKB[index] = 0;
+}
+// what this stage of a model's load read, added to the model's; its total in bytes
+static int32 PspSavedTake(int32 index)
+{
+    RwUInt32 bytes = rwPspPackedSavedBytes - sPspSavedMark;
+    sPspSavedMark = rwPspPackedSavedBytes;
+    if (index >= RESOURCE_ID_TXD)
+        return 0;
+    uint32 kb = sPspSavedKB[index] + (bytes + 1023) / 1024;
+    sPspSavedKB[index] = (uint16)(kb > 0xffff ? 0xffff : kb);
+    return sPspSavedKB[index] * 1024;
+}
+static int32 PspSavedRelease(int32 index)
+{
+    if (index >= RESOURCE_ID_TXD)
+        return 0;
+    int32 bytes = sPspSavedKB[index] * 1024;
+    sPspSavedKB[index] = 0;
+    return bytes;
+}
 static void PspStreamLoaded(int32 index)
 {
     gPspStreamLoads++;
@@ -931,6 +962,9 @@ void CStreaming::RemoveModel(int32 index)
             CTheScripts::StreamedScripts.RemoveStreamedScriptFromMemory(index - RESOURCE_ID_SCM);
 
         ms_memoryUsed -= ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
+#ifdef PLATFORM_PSP
+        ms_memoryUsed -= PspSavedRelease(index);
+#endif
     }
 
     if (ms_aInfoForModel[index].InList())
@@ -1020,6 +1054,9 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     size = pHasLoaded->GetCdSize();
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = size * CDSTREAM_SECTOR_SIZE;
+#ifdef PLATFORM_PSP
+    PspSavedStart(index, true);
+#endif
 
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
 
@@ -1213,9 +1250,14 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
         ms_memoryUsed += ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
 #ifdef PLATFORM_PSP
+        ms_memoryUsed += PspSavedTake(index);
         PspStreamLoaded(index);
 #endif
     }
+#ifdef PLATFORM_PSP
+    else
+        PspSavedTake(index);  // (a large file's first part: its geometry, counted with the rest when it's finished)
+#endif
 
     return true;
 }
@@ -1235,6 +1277,9 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
 
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
+#ifdef PLATFORM_PSP
+    PspSavedStart(index, false);
+#endif
 
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
 
@@ -1261,6 +1306,9 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
 
     ms_aInfoForModel[index].SetStatus(STRINFO_LOADED);
     ms_memoryUsed += ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
+#ifdef PLATFORM_PSP
+    ms_memoryUsed += PspSavedTake(index);
+#endif
 
     if (!rt)
     {

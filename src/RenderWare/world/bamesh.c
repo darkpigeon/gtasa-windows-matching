@@ -281,6 +281,11 @@ RwStream *_rpMeshWrite(const RpMeshHeader *meshHeader, const void *object, RwStr
 
 /* source is set at its declaration: assigned after the read, VC6 keeps the mesh in ebp and copies through eax (0x41c
  * frame) where the original copies through esi and keeps the mesh in a stack slot (0x420) */
+#ifdef PLATFORM_PSP
+/* the PSP converter's bin mesh flag: its indices are 16-bit (port/psp/tools/pspconv/dffconv.h) */
+#define rpPSPMESHINDEX16 0x40000000
+#endif
+
 RpMeshHeader *_rpMeshRead(RwStream *stream, const void *object, const RpMaterialList *matList)
 {
     binMeshHeader bmh;
@@ -306,7 +311,11 @@ RpMeshHeader *_rpMeshRead(RwStream *stream, const void *object, const RpMaterial
         mesh = (RpMesh *)(meshHeader + 1);
         meshIndices = (RxVertexIndex *)(mesh + bmh.numMeshes);
 
+#ifdef PLATFORM_PSP
+        meshHeader->flags = bmh.flags & ~rpPSPMESHINDEX16;
+#else
         meshHeader->flags = bmh.flags;
+#endif
         meshHeader->numMeshes = (RwUInt16)bmh.numMeshes;
         meshHeader->serialNum = RPMESHGLOBAL(nextSerialNum);
         meshHeader->totalIndicesInMesh = bmh.totalIndicesInMesh;
@@ -331,6 +340,19 @@ RpMeshHeader *_rpMeshRead(RwStream *stream, const void *object, const RpMaterial
             {
                 RwUInt32 remainingIndices = mesh->numIndices;
 
+#ifdef PLATFORM_PSP
+                /* the PSP converter's 16-bit indices, each mesh's padded to 4 bytes (pspconv's dffconv.h) */
+                if (bmh.flags & rpPSPMESHINDEX16)
+                {
+                    RwUInt8 pad[2];
+
+                    if (RwStreamRead(stream, meshIndices, remainingIndices * 2) != remainingIndices * 2 ||
+                        ((remainingIndices & 1) && RwStreamRead(stream, pad, 2) != 2))
+                        return NULL;
+                    meshIndices += remainingIndices;
+                    remainingIndices = 0;
+                }
+#endif
                 while (remainingIndices > 0)
                 {
                     RpIndexBuffer IndexBuffer;
