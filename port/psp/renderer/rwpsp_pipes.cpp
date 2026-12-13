@@ -12,6 +12,7 @@
 //   - the material's colour and the light's maths are the GE's (reVC-psp's setMaterialLighting).
 #include "rwpsp.h"
 #include "../platform/psptune.h"
+#include "../platform/pspvfpu.h"
 
 #include <rwcore.h>
 #include <rpworld.h>
@@ -1094,6 +1095,56 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
     }
 }
 
+// ---- a skinned model's bone matrices ----
+//
+// The bones' matrices for the GE, worked out as a batch first needs each (a batch has up to eight; a model's batches
+// share most of them): the skin's bone-from-skin matrix times the bone's matrix, straight into the GE's layout, one
+// product a bone (on the VFPU: pspvfpu.h). This was every bone's two products into RenderWare's matrix cache (the
+// second taking the model's matrix back out), then each batch converting its bones again for the GE. A hierarchy whose
+// matrices are in world space (SA's peds) gives world-space bones: the GE's model matrix is the identity for it.
+struct SkinPose
+{
+    const RwMatrix *skinToBone;
+    const RwMatrix *bones;    // the hierarchy's matrices; NULL: the bones' frames' LTMs (NOMATRICES)
+    RpHAnimHierarchy *hierarchy;
+    bool identityModel;       // the bones are in world space
+};
+SkinPose skinPose;
+const int MAX_SKIN_BONES = 256;  // (a batch's bone indices are bytes)
+ScePspFMatrix4 skinBones[MAX_SKIN_BONES] __attribute__((aligned(16)));
+unsigned short skinBoneDone[MAX_SKIN_BONES];
+unsigned short skinPoseSerial = 1;
+
+void SetSkinPose(RpSkin *skin, RpHAnimHierarchy *hierarchy)
+{
+    skinPose.skinToBone = RpSkinGetSkinToBoneMatrices(skin);
+    skinPose.hierarchy = hierarchy;
+    if (hierarchy->flags & rpHANIMHIERARCHYNOMATRICES) {
+        skinPose.bones = NULL;
+        skinPose.identityModel = true;
+    } else {
+        skinPose.bones = hierarchy->pMatrixArray;
+        skinPose.identityModel = !(hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES);
+    }
+    if (++skinPoseSerial == 0) {
+        memset(skinBoneDone, 0, sizeof(skinBoneDone));
+        skinPoseSerial = 1;
+    }
+}
+
+const ScePspFMatrix4 *SkinBone(int bone)
+{
+    ScePspFMatrix4 *out = &skinBones[bone];
+    if (skinBoneDone[bone] != skinPoseSerial) {
+        skinBoneDone[bone] = skinPoseSerial;
+        const RwMatrix *b = skinPose.bones ? &skinPose.bones[bone]
+                                           : RwFrameGetLTM(skinPose.hierarchy->pNodeInfo[bone].pFrame);
+        pspMulRwMatrix(&out->x.x, &skinPose.skinToBone[bone], b);
+        pspCount[PSPCOUNT_SKIN_BONES]++;
+    }
+    return out;
+}
+
 }  // namespace
 
 // ---- drawing an instance ----
@@ -1117,7 +1168,10 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
         world.z.x *= scale; world.z.y *= scale; world.z.z *= scale;
     }
     rwPspFlushState();
-    sceGuSetMatrix(GU_MODEL, &world);
+    if (inst->skinned && skinPose.identityModel)
+        rwPspSetIdentityWorld();
+    else
+        sceGuSetMatrix(GU_MODEL, &world);
     if (inst->compactUV)
         rwPspSetUVTransform(inst->uvRange[0] * (32768.0f / 32767.0f), inst->uvRange[1] * (32768.0f / 32767.0f),
                             inst->uvOffset[0], inst->uvOffset[1]);
@@ -1147,12 +1201,8 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
                 const RwPspBatch &batch = inst->batches[b];
                 if (!batch.numIndices)
                     continue;
-                const RwMatrix *bones = _rpSkinGlobals.matrixCache.aligned;
-                for (int k = 0; k < batch.numBones; k++) {
-                    ScePspFMatrix4 bone;
-                    rwPspMatrix(&bone, &bones[batch.bones[k]]);
-                    sceGuBoneMatrix(k, &bone);
-                }
+                for (int k = 0; k < batch.numBones; k++)
+                    sceGuBoneMatrix(k, SkinBone(batch.bones[k]));
                 sceGuDrawArray(GU_TRIANGLES, batch.vtype, batch.numIndices, inst->indices + batch.firstIndex,
                                inst->vertices + batch.vertexOffset);
                 rwPspDrawCalls++;
@@ -1226,33 +1276,6 @@ RwBool AtomicNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *param
     return TRUE;
 }
 
-RwMatrix *PrepareSkinMatrices(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy)
-{
-    RwMatrix *matrixArray = _rpSkinGlobals.matrixCache.aligned;
-    if (!hierarchy)
-        return matrixArray;
-    const RwMatrix *skinToBone = RpSkinGetSkinToBoneMatrices(skin);
-    if (hierarchy->flags & rpHANIMHIERARCHYNOMATRICES) {
-        RwMatrix inverseAtomicLTM, tmp;
-        RwMatrixInvert(&inverseAtomicLTM, RwFrameGetLTM(RpAtomicGetFrame(atomic)));
-        for (int i = 0; i < hierarchy->numNodes; i++) {
-            RwMatrixMultiply(&tmp, &skinToBone[i], RwFrameGetLTM(hierarchy->pNodeInfo[i].pFrame));
-            RwMatrixMultiply(&matrixArray[i], &tmp, &inverseAtomicLTM);
-        }
-    } else if (hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES) {
-        for (int i = 0; i < hierarchy->numNodes; i++)
-            RwMatrixMultiply(&matrixArray[i], &skinToBone[i], &hierarchy->pMatrixArray[i]);
-    } else {
-        RwMatrix inverseAtomicLTM, tmp;
-        RwMatrixInvert(&inverseAtomicLTM, RwFrameGetLTM(RpAtomicGetFrame(atomic)));
-        for (int i = 0; i < hierarchy->numNodes; i++) {
-            RwMatrixMultiply(&tmp, &skinToBone[i], &hierarchy->pMatrixArray[i]);
-            RwMatrixMultiply(&matrixArray[i], &tmp, &inverseAtomicLTM);
-        }
-    }
-    return matrixArray;
-}
-
 RwBool SkinNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
 {
     RpAtomic *atomic = (RpAtomic *)RxPipelineNodeParamGetData(params);
@@ -1267,7 +1290,7 @@ RwBool SkinNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
     RwPspInstance *inst = rwPspInstanceGeometry(atomic, geometry, true);
     if (!inst)
         return TRUE;
-    PrepareSkinMatrices(atomic, skin, hierarchy);
+    SetSkinPose(skin, hierarchy);
     bool lit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
     rwPspDrawInstance(atomic, geometry, inst, geometry->flags, lit);
     // (the log's: the skin's matrices, lights and batches; and the batches drawn)

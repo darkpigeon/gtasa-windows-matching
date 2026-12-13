@@ -584,14 +584,25 @@ void CEntity::UpdateRwFrame()
 // keyframe positions advance (RpAnimBlendClumpUpdateAnimations's advance-only path) and the root's movement is
 // extracted as usual, so they walk at the same speed and their next pose is where it should be; the bone matrices of
 // the last pose are moved with the ped (PspCrowdRebase), so the game's bone positions (hands, head, feet) follow it.
-// Never the player, a ped looking at or aiming at something (its IK), a ped off-screen (posed only when seen again),
-// or one whose animations were last updated off-screen. crowd_mode 0 in psp_settings.txt turns it off.
+// Never the player, a ped off-screen (posed only when seen again), or one whose animations were last updated
+// off-screen. A ped looking or aiming at something (its IK) only past 20 m, and then at least every 2nd frame: its IK
+// turns the torso and head from the frame's keyframes, which a frame advanced only doesn't pose (the IK of those
+// frames goes into keyframes the next full update writes again). A ped is rebased once a frame however many times
+// it's asked to update its matrices that frame (the IK chains' update asks before CPed::PreRender does): a second
+// ask posed it in full from stale keyframes. crowd_mode 0 in psp_settings.txt turns it off.
+//
+// far_bones (gbPspFarSkeleton): a ped past 30 m has its small bones (fingers, toes, jaw, brows, belly, breasts: 12 of
+// SA's 32) only advanced in its full updates, not interpolated and blended, but on every 8th frame; they keep their
+// last local pose and move with their parents (each bone's matrix is still worked out), so nothing comes apart.
 bool gbPspAnimAdvanceOnly;
+bool gbPspFarSkeleton;
 
 namespace {
 const int PSP_CROWD_MAX = 256;
 RwMatrix pspCrowdLtm[PSP_CROWD_MAX];
-uint8 pspCrowdState[PSP_CROWD_MAX];  // 0 none, 1 posed (its LTM kept), 2 this frame advanced only
+uint8 pspCrowdState[PSP_CROWD_MAX];  // 0 none, 1 posed (its LTM kept)
+uint32 pspCrowdAdvanced[PSP_CROWD_MAX];  // the frame (CTimer's count + 1) its animations were advanced only
+uint32 pspCrowdRebased[PSP_CROWD_MAX];   // the frame its matrices were moved with it
 int32 pspCrowdHandle[PSP_CROWD_MAX];  // whose (the pool's handle: a slot used again has another)
 uint32 pspCrowdFrame = 0xffffffff;
 int32 pspCrowdPeds;
@@ -609,9 +620,10 @@ bool PspCrowdSkip(CEntity *pEntity)
     if (!pspTune.crowdMode || !pEntity->GetIsTypePed())
         return false;
     CPed *pPed = (CPed *)pEntity;
-    if (pPed->IsPlayer() || pPed->m_nPedFlags.bIsLooking || pPed->m_nPedFlags.bIsRestoringLook ||
-        pPed->m_nPedFlags.bIsAimingGun || pPed->m_nPedFlags.bIsRestoringGun)
+    if (pPed->IsPlayer())
         return false;
+    bool ik = pPed->m_nPedFlags.bIsLooking || pPed->m_nPedFlags.bIsRestoringLook || pPed->m_nPedFlags.bIsAimingGun ||
+              pPed->m_nPedFlags.bIsRestoringGun;
     int32 index = PspCrowdIndex(pEntity);
     if (index < 0 || pspCrowdState[index] == 0 ||
         pspCrowdHandle[index] != CPools::GetPedPool().GetIndex((CPed *)pEntity))
@@ -623,11 +635,15 @@ bool PspCrowdSkip(CEntity *pEntity)
     }
     CVector d = pEntity->GetPosition() - TheCamera.GetPosition();
     float dist2 = d.x * d.x + d.y * d.y + d.z * d.z;
+    if (ik && dist2 < 20.0f * 20.0f)
+        return false;
     uint32 every;
     if (pspCrowdPeds > 16)
         every = dist2 > 10.0f * 10.0f ? 4 : 2;
     else
         every = dist2 > 60.0f * 60.0f ? 4 : dist2 > 30.0f * 30.0f ? 2 : 1;
+    if (ik && every == 1)
+        every = 2;
     if (every == 1)
         return false;
     return ((CTimer::m_FrameCounter + pEntity->RandomSeed) & (every - 1)) != 0;
@@ -638,9 +654,12 @@ bool PspCrowdSkip(CEntity *pEntity)
 bool PspCrowdRebase(CEntity *pEntity)
 {
     int32 index = PspCrowdIndex(pEntity);
-    if (index < 0 || pspCrowdState[index] != 2)
+    uint32 frame = CTimer::m_FrameCounter + 1;
+    if (index < 0 || pspCrowdAdvanced[index] != frame)
         return false;
-    pspCrowdState[index] = 1;
+    if (pspCrowdRebased[index] == frame)
+        return true;  // moved already this frame
+    pspCrowdRebased[index] = frame;
     RwMatrix *pLtm = RwFrameGetLTM(RpClumpGetFrame((RpClump *)pEntity->m_pRwObject));
     RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)pEntity->m_pRwObject);
     // (a hierarchy whose matrices are the root's local space moves with the ped as they are: nothing to do)
@@ -660,6 +679,23 @@ bool PspCrowdRebase(CEntity *pEntity)
     }
     pspCrowdLtm[index] = *pLtm;
     return true;
+}
+
+// far_bones: a ped (not the player) past 30 m, posed before (its small bones have had a full update), and not on its
+// every 8th frame, when they're brought up to date (a ped that stays far still moves its fingers now and then)
+bool PspFarSkeleton(CEntity *pEntity)
+{
+    if (!pspTune.farBones || !pEntity->GetIsTypePed() || ((CPed *)pEntity)->IsPlayer() ||
+        !IsClumpSkinned((RpClump *)pEntity->m_pRwObject))
+        return false;
+    int32 index = PspCrowdIndex(pEntity);
+    if (index < 0 || pspCrowdState[index] == 0 ||
+        pspCrowdHandle[index] != CPools::GetPedPool().GetIndex((CPed *)pEntity))
+        return false;
+    if (((CTimer::m_FrameCounter + pEntity->RandomSeed) & 7) == 0)
+        return false;
+    CVector d = pEntity->GetPosition() - TheCamera.GetPosition();
+    return d.x * d.x + d.y * d.y + d.z * d.z > 30.0f * 30.0f;
 }
 
 void PspCrowdPosed(CEntity *pEntity)
@@ -728,16 +764,22 @@ void CEntity::UpdateAnim()
                         // ped advanced only was posed in full from its old keyframes, which saved the blend but not
                         // the pose, and one updated in full was rebased instead of posed
                         if (gbPspAnimAdvanceOnly)
-                            pspCrowdState[PspCrowdIndex(this)] = 2;
+                            pspCrowdAdvanced[PspCrowdIndex(this)] = CTimer::m_FrameCounter + 1;
                         pspCount[gbPspAnimAdvanceOnly ? PSPCOUNT_ANIM_ADVANCED : PSPCOUNT_ANIM_FULL]++;
                         gbPspAnimAdvanceOnly = false;
                         return;
                     }
                     if (GetIsTypePed())
                         pspCount[PSPCOUNT_ANIM_FULL]++;
+                    gbPspFarSkeleton = PspFarSkeleton(this);
+                    if (gbPspFarSkeleton)
+                        pspCount[PSPCOUNT_ANIM_FAR]++;
 #endif
                     RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(),
                                                      !m_nFlags.bOffscreen);
+#ifdef PLATFORM_PSP
+                    gbPspFarSkeleton = false;
+#endif
                 }
             }
         }

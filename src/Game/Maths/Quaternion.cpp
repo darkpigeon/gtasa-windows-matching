@@ -3,6 +3,9 @@
 // them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
 #include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include "Quaternion.h"
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/pspvfpu.h"
+#endif
 
 void CQuaternion::Get(RwMatrix *pmat) const
 {
@@ -72,6 +75,16 @@ void CQuaternion::Slerp(const CQuaternion &quatStart, const CQuaternion &quatEnd
         Copy(quatEnd);
     else
     {
+#ifdef PLATFORM_PSP
+        // both sines at once on the vector unit (pspvfpu.h; the C library's when it's off): the angles are in [0, pi/2]
+        bool bFlip = fTheta > PI / 2.0f;
+        if (bFlip)
+            fTheta = PI - fTheta;
+        float fSinBeta, fSinAlpha;
+        pspSin2((1.0f - fInterpValue) * fTheta, fInterpValue * fTheta, &fSinBeta, &fSinAlpha);
+        fBeta = fSinBeta * fOOSinTheta;
+        fAlpha = bFlip ? -fSinAlpha * fOOSinTheta : fSinAlpha * fOOSinTheta;
+#else
         if (fTheta > PI / 2.0f)
         {
             fTheta = PI - fTheta;
@@ -83,6 +96,7 @@ void CQuaternion::Slerp(const CQuaternion &quatStart, const CQuaternion &quatEnd
             fBeta = CMaths::Sin((1.0f - fInterpValue) * fTheta) * fOOSinTheta;
             fAlpha = CMaths::Sin(fInterpValue * fTheta) * fOOSinTheta;
         }
+#endif
         x = fBeta * quatStart.x + fAlpha * quatEnd.x;
         y = fBeta * quatStart.y + fAlpha * quatEnd.y;
         z = fBeta * quatStart.z + fAlpha * quatEnd.z;

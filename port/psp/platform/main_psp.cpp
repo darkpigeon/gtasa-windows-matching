@@ -278,6 +278,8 @@ static void TuneDefaults(PspTune *t)
     t->vramTextures = 1;
     t->skinGrouping = 1;
     t->crowdMode = 1;
+    t->farBones = 1;
+    t->vfpu = 1;
     t->lodFirst = 1;
     t->aimButtons = 1;
     t->logMode = 1;
@@ -321,6 +323,8 @@ static const TuneKey tuneKeys[] = {
     {"vram_textures", NULL, &pspTune.vramTextures, "1 the fonts, HUD and particle textures moved into the free VRAM, 0 off"},
     {"skin_grouping", NULL, &pspTune.skinGrouping, "1 a character's triangles grouped by bones (fewer GE draws), 0 the file's order"},
     {"crowd_mode", NULL, &pspTune.crowdMode, "1 far or crowded pedestrians animate every 2nd or 4th frame, 0 every frame"},
+    {"far_bones", NULL, &pspTune.farBones, "1 pedestrians more than 30 m away don't animate their fingers, toes and faces, 0 off"},
+    {"vfpu", NULL, &pspTune.vfpu, "1 the characters' bone maths on the PSP's vector unit (checked at startup, the log says), 0 off"},
     {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
     {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds (every line while starting and loading), 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},

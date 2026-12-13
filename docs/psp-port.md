@@ -171,7 +171,8 @@ off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `
 `colour_filter`, `near_clip`, `audio`, `music`, `sfx_cache_kb`, `audio_rate` (44100 or 22050), `streaming_kb` (0: what's
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
-`texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `lod_first`, `log` (below), and `dead_body_limit` (12, the
+`texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
+`dead_body_limit` (12, the
 PSP-1000's 6; 0 no limit); and `aim_buttons` (1: aiming with R + the face buttons, above). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
 
@@ -278,7 +279,20 @@ small-memory machine) to the PSP. Those that fit SA's code:
   4th beyond; otherwise every 2nd past 30 m and every 4th past 60 m, spread by their random seed). On the frames
   between, their animations' clocks and keyframes advance and the root's movement is extracted as always; the last
   pose's bone matrices are moved with the ped, so bone positions (weapons in hands, heads) stay right. Never the
-  player or a ped that is looking or aiming.
+  player; a ped that is looking or aiming only past 20 m, and then posed at least every 2nd frame (its IK of the
+  frames between goes into keyframes the next full update writes again). A ped is moved once a frame, however many
+  times its matrices are asked for that frame (the IK chains ask before CPed::PreRender).
+- **Far bones** (`far_bones`; `Entity.cpp`, `AnimBlendUpdate.cpp`; the port's own): past 30 m a ped's 12 small bones
+  (fingers, toes, jaw, brows, belly, breasts) only advance their animations' clocks, and are interpolated on one frame
+  in eight; they keep their last local pose and move with their parents, whose matrices are worked out as always.
+- **Lean skinning** (`rwpsp_pipes.cpp`'s SkinBone; the port's own): a character's bone matrices are worked out for the
+  GE as its batches first use them, one product each (bone-from-skin times the bone), in the GE's layout; SA's peds'
+  bones are in world space, so the GE's model matrix is the identity for them. It was every bone's two products into
+  RenderWare's matrix cache (the second taking the model's matrix back out), then each batch converting its bones.
+- **The vector unit** (`vfpu`; `platform/pspvfpu.cpp`; the port's own): RenderWare's matrix product (each bone's matrix
+  in RpHAnimHierarchyUpdateMatrices, the frames' LTMs, the lean skinning's bones) and the two sines of the animations'
+  quaternion interpolation (CQuaternion::Slerp) on the VFPU, after pspsdk's gumMultMatrix. At startup each is checked
+  against the C routine on test values and timed; one that disagrees or isn't faster stays off (`vfpu:` in the log).
 - **A dead body limit** (`Population.cpp`; its 3b64a52, d955da4): past `dead_body_limit`, an off-screen body is
   removed, else the longest dead fades out.
 - **4-bit ADPCM sound effects** (`port/psp/common/sfxadpcm.h`, `AEPCBankLoader.cpp`, `AEStaticChannel_PC.cpp`; its

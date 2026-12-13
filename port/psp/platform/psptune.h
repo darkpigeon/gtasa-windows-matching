@@ -35,6 +35,8 @@ struct PspTune
     int vramTextures;       // the fonts', HUD's and particles' textures in the free VRAM
     int skinGrouping;       // a skinned model's triangles grouped by bones into the GE's 8-bone batches
     int crowdMode;          // far or crowded peds' animations posed every 2nd or 4th frame
+    int farBones;           // peds past 30 m: the fingers, toes, face and other small bones keep their last pose
+    int vfpu;               // the skeletons' matrices and the animations' sines on the vector unit (pspvfpu.h)
     int deadBodyLimit;      // the most dead peds kept (0: no limit)
     int lodFirst;           // the memory guard lets go of unused LOD models first
     // the controls
@@ -109,7 +111,7 @@ extern unsigned int pspProf[PSPPROF_SLOTS];
 // and draw calls, triangles, meshes clipped on the CPU and their triangles, models made the GE's format
 enum { PSPCOUNT_ANIM_FULL, PSPCOUNT_ANIM_ADVANCED, PSPCOUNT_POSED, PSPCOUNT_REBASED, PSPCOUNT_SKIN_BATCHES,
        PSPCOUNT_DRAWS, PSPCOUNT_TRIANGLES, PSPCOUNT_CLIP_MESHES, PSPCOUNT_CLIP_TRIANGLES, PSPCOUNT_INSTANCED,
-       PSPCOUNT_REINSTANCED, PSPCOUNT_SLOTS };
+       PSPCOUNT_REINSTANCED, PSPCOUNT_ANIM_FAR, PSPCOUNT_SKIN_BONES, PSPCOUNT_SLOTS };
 extern unsigned int pspCount[PSPCOUNT_SLOTS];
 // the last 10 seconds' sums (the log's "time:" line, osw_psp.cpp's heartbeat), whatever show_fps is
 extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;

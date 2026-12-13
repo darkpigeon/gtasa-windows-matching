@@ -156,6 +156,34 @@ static void FrameUpdateCallBackPspAdvanceOnly(AnimBlendFrameData *pFrameData, vo
         ++*ppAnimBlendNode;
     } while (*++ppAnimBlendNode);
 }
+
+// far_bones (Entity.cpp's gbPspFarSkeleton): a far ped's small bones (fingers, toes, jaw, brows, belly, breasts) only
+// advance their nodes, as a crowd mode frame does; their interpolated frames keep the last pose
+extern bool gbPspFarSkeleton;
+static bool PspFarSmallBone(AnimBlendFrameData *pFrameData, void *pData, bool compressed)
+{
+    if (!gbPspFarSkeleton)
+        return false;
+    switch (pFrameData->boneTag)
+    {
+    case BONETAG_L_BROW: case BONETAG_R_BROW: case BONETAG_JAW:
+    case BONETAG_R_FINGERS: case BONETAG_R_FINGER01: case BONETAG_L_FINGERS: case BONETAG_L_FINGER01:
+    case BONETAG_L_TOE: case BONETAG_R_TOE: case BONETAG_BELLY: case BONETAG_R_BREAST: case BONETAG_L_BREAST:
+        break;
+    default:
+        return false;
+    }
+    CAnimBlendNode **ppAnimBlendNode = ((AnimBlendUpdateData *)pData)->apAnimBlendNodeArrays;
+    if (*ppAnimBlendNode == NULL)
+        return true;
+    do
+    {
+        if ((*ppAnimBlendNode)->GetSequence())
+            (*ppAnimBlendNode)->PspAdvanceOnly(compressed);
+        ++*ppAnimBlendNode;
+    } while (*++ppAnimBlendNode);
+    return true;
+}
 #endif
 
 void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOnScreen)
@@ -302,6 +330,10 @@ static void RpAnimBlendNodeUpdateKeyframes(AnimBlendFrameData *pFrameData, AnimB
 
 static void FrameUpdateCallBackSkinned(AnimBlendFrameData *pFrameData, void *pData)
 {
+#ifdef PLATFORM_PSP
+    if (PspFarSmallBone(pFrameData, pData, false))
+        return;
+#endif
     if ((pFrameData->Flags & ANIMFRAME_VELOCITY_EXTRACTION) && gpAnimBlendClump->GetVelocityPtr())
     {
         if (pFrameData->Flags & ANIMFRAME_VELOCITY_EXTRACTION_3D)
@@ -576,6 +608,10 @@ static void FrameUpdateCallBackWith3dVelocityExtractionSkinned(AnimBlendFrameDat
 
 static void FrameUpdateCallBackCompressedSkinned(AnimBlendFrameData *pFrameData, void *pData)
 {
+#ifdef PLATFORM_PSP
+    if (PspFarSmallBone(pFrameData, pData, true))
+        return;
+#endif
     if ((pFrameData->Flags & ANIMFRAME_VELOCITY_EXTRACTION) && gpAnimBlendClump->GetVelocityPtr())
     {
         FrameUpdateCallBackWithVelocityExtractionCompressedSkinned(pFrameData, pData);
