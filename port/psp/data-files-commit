@@ -1,0 +1,4 @@
+# Almamu/sa_data_files' commit the PSP package's data files come from (port/psp/tools/stage-data-files.py): PC 1.0's
+# text data files with their fixes, and the game's texts with the new ones, which this code asks for (sa_modern's
+# releases ship them the same way)
+8dce1a2493ed52d9fa00c3a67173f25f198f32fd

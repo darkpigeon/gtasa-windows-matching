@@ -88,6 +88,12 @@ What it does:
 
 - copies what the game reads (`anim`, `audio`, `data`, `models`, `text`, `stream.ini`; not the exe, DLLs, movies or
   mods);
+- **the data files**: the package's `assets/` has, besides the port's own `models/padbtns.txd`, the game's text
+  data files with their fixes and the texts (`text/*.gxt`) built with the new ones this code asks for, from
+  [sa_data_files](https://github.com/Almamu/sa_data_files) at `port/psp/data-files-commit`'s commit, as sa_modern's
+  releases ship them (CI stages them with `port/psp/tools/stage-data-files.py`, which compiles the texts with
+  sa_modern's `tools/gxt.py`). They take the place of the PC folder's own: PC 1.0's `timecyc.dat` has no directional
+  light multiplier on any line, so without them nothing got the sun's light;
 - **textures**: every texture dictionary in `models\*.img` (and `anim\*.img`) and every loose one (fonts, HUD,
   menus, loading screens, `models\generic`): each PC texture (DXT, 8888, 565, 1555, 4444, palettes; D3D9 or D3D8) is
   decoded, shrunk to a power of two each side no bigger than the size chosen (the area average, weighted by alpha),

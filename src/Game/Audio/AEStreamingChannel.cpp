@@ -462,7 +462,21 @@ unsigned long CAEStreamingChannel::FillBuffer(void *pBuf, unsigned long dwSize)
             {
                 m_pCurrentStream->SetCursor(1);
                 // the ports' (#4835): the address in a pointer-sized integer (Windows' 64-bit unsigned long is 32 bits)
+#if defined(PLATFORM_PSP)
+                // a decoder that gives nothing from the start again (a stream it can't open) made this loop for
+                // good, holding the stream thread's lock the game's thread then waited on: the game froze (the
+                // intro's in-game cutscene). The rest is silence instead
+                unsigned long more = m_pCurrentStream->FillBuffer((void *)((uintptr_t)pBuf + read), dwSize - read);
+                if (more == 0)
+                {
+                    memset((void *)((uintptr_t)pBuf + read), 0, dwSize - read);
+                    read = dwSize;
+                    break;
+                }
+                read += more;
+#else
                 read += m_pCurrentStream->FillBuffer((void *)((uintptr_t)pBuf + read), dwSize - read);
+#endif
             }
         }
         else if (m_pNextStream)

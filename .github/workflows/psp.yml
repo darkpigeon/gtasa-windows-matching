@@ -162,6 +162,13 @@ jobs:
         with:
           path: artifacts
 
+      - name: The data files (Almamu/sa_data_files, port/psp/data-files-commit's commit)
+        run: |
+          COMMIT=$(grep -v '^#' port/psp/data-files-commit | head -1)
+          git init -q sa_data_files
+          git -C sa_data_files fetch -q --depth 1 https://github.com/Almamu/sa_data_files "$COMMIT"
+          git -C sa_data_files checkout -q FETCH_HEAD
+
       - name: Lay out
         run: |
           P=GTASA-PSP
@@ -171,8 +178,10 @@ jobs:
           cp artifacts/converter-linux/pspconv $P/linux/
           chmod +x $P/linux/pspconv
           cp -r port/psp/assets $P/assets
+          python3 port/psp/tools/stage-data-files.py sa_data_files $P/assets
           cp port/psp/tools/pspconv/package/README.txt $P/
           cp port/psp/tools/pspconv/thirdparty/shine/COPYING $P/licenses/shine-COPYING.txt
+          cp sa_data_files/README.md $P/licenses/sa_data_files-README.md
           echo "Built from ${GITHUB_SHA} (${GITHUB_REF_NAME})" > $P/BUILD.txt
           find $P -type f | sort | xargs ls -l
 

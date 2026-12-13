@@ -495,7 +495,21 @@ bool run(const Options &opt, Listener &listener)
             std::vector<Item> assets;
             if (fs::isDir(opt.assets))
                 Walk(opt.assets, "", assets);
-            for (const Item &a : assets) {
+            // (an asset takes the place of the game's own file: sa_data_files' fixed data/timecyc.dat and the rest,
+            // the built text/*.gxt; under the game's own name, whatever its case, and out of the image's list of
+            // files that go in as they are)
+            std::map<std::string, std::string> gameNames;
+            for (const Item &it : items)
+                gameNames[Lower(it.rel)] = it.rel;
+            for (Item a : assets) {
+                auto same = gameNames.find(Lower(a.rel));
+                if (same != gameNames.end())
+                    a.rel = same->second;
+                for (size_t d = 0; d < job.direct.size(); d++)
+                    if (Lower(job.direct[d].first) == Lower(a.rel)) {
+                        job.direct.erase(job.direct.begin() + d);
+                        break;
+                    }
                 if (fs::endsWithNoCase(a.rel, ".txd"))
                     job.convertLooseTxd(a);
                 else {

@@ -182,15 +182,43 @@ public:
         return m_startMs + (long)((unsigned long long)m_decodedBytes * 1000 / 4 / (m_sampleRate ? m_sampleRate : 44100));
     }
 
+    // the first MP3 frame header at or after a byte (the Media Engine starts a stream at a frame); -1 none in reach
+    long FindFrame(long from)
+    {
+        unsigned char buf[2048 + 4];
+        for (long at = from; at < m_streamSize && at < from + 16 * 1024; at += 2048) {
+            m_pStream->Seek(at, FILE_BEGIN);
+            long n = (long)m_pStream->FillBuffer(buf, sizeof(buf));
+            for (long i = 0; i + 3 < n; i++) {
+                // sync, MPEG-1 or 2 layer III, a bit rate and sample rate index that aren't the forbidden ones
+                if (buf[i] == 0xff && (buf[i + 1] & 0xe6) == 0xe2 && (buf[i + 2] & 0xf0) != 0xf0 &&
+                    (buf[i + 2] & 0xf0) != 0 && (buf[i + 2] & 0x0c) != 0x0c)
+                    return at + i;
+            }
+        }
+        return -1;
+    }
+
     virtual void SetCursor(unsigned long ms)
     {
         if (!m_bInitialised)
             return;
+        // the rate's bytes for the time, then the frame there: a stream started between frames didn't open, and a
+        // looping track's SetCursor(1), 12 bytes in, gave nothing to decode
         long byte = (long)((unsigned long long)ms * m_bitRate / 8);
         if (byte >= m_streamSize)
             byte = 0, ms = 0;
+        if (byte > 0) {
+            long frame = FindFrame(byte);
+            byte = frame >= 0 ? frame : 0;
+            if (frame < 0)
+                ms = 0;
+        }
         m_startMs = ms;
-        Open(byte);
+        if (!Open(byte) && byte != 0) {
+            m_startMs = 0;
+            Open(0);
+        }
     }
 
     virtual long GetSampleRate() { return m_sampleRate; }
