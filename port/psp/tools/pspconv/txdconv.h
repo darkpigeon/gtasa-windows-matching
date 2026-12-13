@@ -24,6 +24,7 @@ struct Settings {
     bool mips = true;    // smaller levels (up to 4 in all, down to 16 pixels)
     int iconSize = 128;  // a texture named ...icon (the HUD's weapon icons, in the weapons' dictionaries): at least
                          // this big whatever maxSize is
+    std::vector<std::string> keepOnly;  // when not empty, only the textures with these names (no case) are kept
 };
 
 struct Stats {

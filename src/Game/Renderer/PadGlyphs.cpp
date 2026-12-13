@@ -125,6 +125,12 @@ void CPadGlyphs::Initialise()
     loaded = true;
     for (Int32 family = PORT_PAD_FAMILY_GENERIC; family < PORT_PAD_FAMILIES; family++)
     {
+#ifdef PLATFORM_PSP
+        // the PSP's pad is always the PS3 family's (window_psp.cpp's PortPadFamily): the converter keeps only its
+        // texture in padbtns.txd, saving the other families' memory
+        if (family != PORT_PAD_FAMILY_PS3)
+            continue;
+#endif
         familySprites[family].SetTexture((char *)familyTextures[family]);
         if (familySprites[family].mpTexture == NULL)
         {

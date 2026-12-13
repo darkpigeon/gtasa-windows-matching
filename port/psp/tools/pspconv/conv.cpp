@@ -259,7 +259,11 @@ struct Job {
             fail("can't read %s", item.from.c_str());
         txdconv::Stats stats;
         std::vector<std::string> kept;
-        txd(item.rel, data, uiSettings(), stats, kept);
+        txdconv::Settings s = uiSettings();
+        // the PSP's button pictures: the PS3 family's only (the PSP's pad is that one, PadGlyphs.cpp)
+        if (Lower(item.rel) == "models/padbtns.txd")
+            s.keepOnly.push_back("ps3");
+        txd(item.rel, data, s, stats, kept);
         finishTxdReport(stats, kept, 1);
         write(target(item.rel), data);
         advance(item.size);

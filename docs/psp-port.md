@@ -97,7 +97,8 @@ What it does:
 - **streams** (the radio, the cutscenes' music, mission streams): every Ogg Vorbis track decoded (stb_vorbis) and
   encoded as an MP3 (shine; CBR, 44.1 kHz stereo, no Xing frame) for the Media Engine, the packs rewritten with PC's
   headers and XOR, `TRAKLKUP.DAT` made to match. This is the long part: every core of the computer is used;
-- adds the port's own files (`assets`: the PSP buttons' pictures) and the EBOOT;
+- adds the port's own files (`assets`: the button pictures, of which it keeps only the PS3 set, the one the PSP's
+  pad uses: about 34 KB instead of eight sets) and the EBOOT;
 - for an ISO or CSO, lays the disc out as a UMD game (`UMD_DATA.BIN`, `PSP_GAME/PARAM.SFO` with the EBOOT's title
   and memory setting, its icon and picture, `PSP_GAME/SYSDIR/EBOOT.BIN`, the game in `PSP_GAME/USRDIR` in upper
   case) and writes it, compressed block by block for a CSO.

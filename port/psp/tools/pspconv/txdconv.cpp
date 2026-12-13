@@ -613,16 +613,53 @@ void PutChunk(std::vector<uint8_t> &out, uint32_t kind, uint32_t version, const 
     out.insert(out.end(), payload.begin(), payload.end());
 }
 
-// a chunk's children, rebuilt; a TextureNative's struct converted
+// a native texture's name, lower case ("" when it can't tell)
+std::string NativeName(const uint8_t *p, size_t n)
+{
+    // its first child is the struct: platform, filter, then the name
+    if (n < 12 + 40 || U32(p) != RW_STRUCT)
+        return std::string();
+    std::string name((const char *)p + 12 + 8, strnlen((const char *)p + 12 + 8, 32));
+    for (auto &c : name)
+        c = (char)tolower((unsigned char)c);
+    return name;
+}
+
+bool Kept(const Settings &set, const std::string &name)
+{
+    if (set.keepOnly.empty())
+        return true;
+    for (const std::string &k : set.keepOnly) {
+        std::string l = k;
+        for (auto &c : l)
+            c = (char)tolower((unsigned char)c);
+        if (l == name)
+            return true;
+    }
+    return false;
+}
+
+// a chunk's children, rebuilt; a TextureNative's struct converted (and, with keepOnly, the dictionary's other
+// textures left out and its count made to match)
 std::vector<uint8_t> Children(const uint8_t *p, size_t n, uint32_t parent, const Settings &set, Stats &stats)
 {
     std::vector<uint8_t> out;
-    size_t pos = 0;
+    size_t pos = 0, countAt = (size_t)-1;
+    int kept = 0;
     while (pos + 12 <= n) {
         uint32_t kind = U32(p + pos), size = U32(p + pos + 4), version = U32(p + pos + 8);
         if (pos + 12 + size > n)
             throw Bad{"chunk past its parent's end"};
         const uint8_t *body = p + pos + 12;
+        if (parent == RW_TEXDICTIONARY && kind == RW_TEXTURENATIVE) {
+            if (!Kept(set, NativeName(body, size))) {
+                pos += 12 + size;
+                continue;
+            }
+            kept++;
+        }
+        if (parent == RW_TEXDICTIONARY && kind == RW_STRUCT && size >= 2)
+            countAt = out.size() + 12;
         std::vector<uint8_t> payload;
         if (kind == RW_TEXTURENATIVE)
             payload = Children(body, size, kind, set, stats);
@@ -637,6 +674,10 @@ std::vector<uint8_t> Children(const uint8_t *p, size_t n, uint32_t parent, const
     }
     if (pos != n)
         out.insert(out.end(), p + pos, p + n);  // (trailing bytes kept)
+    if (!set.keepOnly.empty() && countAt != (size_t)-1) {
+        out[countAt] = (uint8_t)kept;
+        out[countAt + 1] = (uint8_t)(kept >> 8);
+    }
     return out;
 }
 
