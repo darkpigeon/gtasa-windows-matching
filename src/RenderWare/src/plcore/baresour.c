@@ -12,6 +12,24 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/
 
 RwModuleInfo resourcesModule;
 
+#ifdef PLATFORM_PSP
+/* the PSP's log: the most the entries held, and the ones still in use freed for room (each made again when next
+   drawn) */
+RwUInt32 gPspArenaPeakBytes, gPspArenaEvictions;
+
+/* the arena now: the entries' bytes, the heap's used and free bytes (with the blocks' headers) and its largest free
+   block */
+void pspRwArenaStats(RwUInt32 *entries, RwUInt32 *used, RwUInt32 *freeBytes, RwUInt32 *largestFree)
+{
+    RwUInt32 largestUsed, smallestUsed, smallestFree;
+    *entries = RWRESOURCESGLOBAL(res.currentSize);
+    *used = *freeBytes = *largestFree = 0;
+    if (RWRESOURCESGLOBAL(res.memHeap))
+        _rwResHeapGetStats(RWRESOURCESGLOBAL(res.memHeap), used, freeBytes, &largestUsed, largestFree, &smallestUsed,
+                           &smallestFree);
+}
+#endif
+
 /* PC's makes the arena's heap here, at the size it's given, where Android's only sets the lists up */
 static rwResources *ResourcesInit(rwResources *res, RwUInt32 size)
 {
@@ -173,6 +191,10 @@ RwResEntry *RwResourcesAllocateResEntry(void *owner, RwResEntry **ownerRef, RwIn
             entry->ownerRef = ownerRef;
             entry->destroyNotify = destroyNotify;
             RWRESOURCESGLOBAL(res.currentSize) += size;
+#ifdef PLATFORM_PSP
+            if (RWRESOURCESGLOBAL(res.currentSize) > gPspArenaPeakBytes)
+                gPspArenaPeakBytes = RWRESOURCESGLOBAL(res.currentSize);
+#endif
 
             if (ownerRef)
             {
@@ -197,6 +219,9 @@ RwResEntry *RwResourcesAllocateResEntry(void *owner, RwResEntry **ownerRef, RwIn
             {
                 entry = rwLLLinkGetData(cur, RwResEntry, link);
                 RWRESOURCESGLOBAL(res.reusageSize) += entry->size;
+#ifdef PLATFORM_PSP
+                gPspArenaEvictions++;
+#endif
                 RwResourcesFreeResEntry(entry);
             }
             else

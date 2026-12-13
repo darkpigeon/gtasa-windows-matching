@@ -1004,6 +1004,10 @@ struct PspPools {
     void Read() { n = CPools::PspPoolUsage(names, used, sizes, 24, slotBytes); }
 };
 
+// RenderWare's resource arena's use (baresour.c)
+extern "C" void pspRwArenaStats(RwUInt32 *entries, RwUInt32 *used, RwUInt32 *freeBytes, RwUInt32 *largestFree);
+extern "C" RwUInt32 gPspArenaPeakBytes, gPspArenaEvictions;
+
 // each pool's most used since play started, read every second (the memory breakdown's: how small each could be)
 static int pspPoolPeak[24];
 static void PspSamplePoolPeaks()
@@ -1079,6 +1083,19 @@ static void PspLogHeartbeat()
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
            rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+    // RenderWare's resource arena (rw_arena_kb): the instances' headers in it, the most they've been, its blocks and
+    // the largest free one, and the instances freed for room since the last line (each made again when next drawn)
+    {
+        RwUInt32 entries, used, freeBytes, largestFree;
+        pspRwArenaStats(&entries, &used, &freeBytes, &largestFree);
+        pspLog("RenderWare arena: %u KB of instances (the most %u KB), %u KB used of %u KB, largest free %u KB; %u "
+               "instances freed for room\n",
+               (unsigned)entries / 1024, (unsigned)gPspArenaPeakBytes / 1024, (unsigned)used / 1024,
+               (unsigned)(used + freeBytes) / 1024, (unsigned)largestFree / 1024, (unsigned)gPspArenaEvictions);
+        if (used + freeBytes && used > (used + freeBytes) / 10 * 9)
+            pspLog("RenderWare arena: over 90%% used (rw_arena_kb in psp_settings.txt)\n");
+        gPspArenaEvictions = 0;
+    }
     // the streaming's churn in these 10 seconds (streaming.cpp's counters): loads, removals (to make room: the budget
     // full), what came back within 20 s of going, the entities' models let go for room, and the waits for loading
     {

@@ -311,6 +311,12 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **No replays** (`Control/replay.cpp`): PC's replay (F1-F3: the last 30 seconds recorded and played back, saved to
   `replay.rep`) is gone on the PSP. CReplay::Update, the triggers and the recording of deleted cars and peds return
   at once, and the eight 100,000-byte buffers are four bytes each: 781 KB of fixed memory back.
+- **A smaller RenderWare arena** (`rw_arena_kb`, 1024; `skeleton/skeleton.cpp`, `plcore/baresour.c`): PC's
+  RwEngineInit reserves a 4 MB resource arena for its D3D instance data. The PSP's renderer keeps only each
+  instance's header there (its vertices, indices and meshes are in the heap), so 1 MB, and the 3 MB go to the
+  streaming budget (worked out from the heap left). The log's `RenderWare arena` line, every 10 seconds, has the
+  instances' bytes and their most, the arena's blocks and largest free one, and the instances freed for room (each
+  made again when next drawn); a warning past 90%.
 - **The memory breakdown in the log** (the first step of splitting the map into areas, below): the program's own
   memory (code, data, fixed arrays); `memory step` lines through the game's initialisation, each with what the heap
   grew by (the pools, the model infos, the paths, DEFAULT.DAT, GTA.DAT, Init2, the start script, Init3...); each map

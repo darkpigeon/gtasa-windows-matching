@@ -571,8 +571,16 @@ RwBool RsRwInitialize(void *displayID)
 {
     RwEngineOpenParams openParams;
 
+#ifdef PLATFORM_PSP
+    // the PSP's renderer keeps only its instances' headers in the arena (their vertices are in the heap): a fraction
+    // of PC's 4 MB, the size rw_arena_kb in psp_settings.txt (the log's "RenderWare arena" lines give its use)
+    extern unsigned int pspRwArenaBytes(void);
+    if (!RwEngineInit(psGetMemoryFunctions(), 0, pspRwArenaBytes()))
+        return FALSE;
+#else
     if (!RwEngineInit(psGetMemoryFunctions(), 0, RS_RESOURCE_ARENA_SIZE))
         return FALSE;
+#endif
 
     RsEventHandler(rsINITDEBUG, NULL);
 

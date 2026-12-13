@@ -280,6 +280,7 @@ static void TuneDefaults(PspTune *t)
     t->crowdMode = 1;
     t->farBones = 1;
     t->vfpu = 1;
+    t->rwArenaKB = 1024;
     t->lodFirst = 1;
     t->aimButtons = 1;
     t->logMode = 1;
@@ -325,6 +326,7 @@ static const TuneKey tuneKeys[] = {
     {"crowd_mode", NULL, &pspTune.crowdMode, "1 far or crowded pedestrians animate every 2nd or 4th frame, 0 every frame"},
     {"far_bones", NULL, &pspTune.farBones, "1 pedestrians more than 30 m away don't animate their fingers, toes and faces, 0 off"},
     {"vfpu", NULL, &pspTune.vfpu, "1 the characters' bone maths on the PSP's vector unit (checked at startup, the log says), 0 off"},
+    {"rw_arena_kb", NULL, &pspTune.rwArenaKB, "KB for RenderWare's model instance headers (PC 4096); the log's RenderWare arena lines show the use"},
     {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
     {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds (every line while starting and loading), 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
@@ -440,6 +442,13 @@ void pspMemMark(const char *what)
     struct mallinfo info = mallinfo();
     pspLog("memory, %s: heap %d KB, in use %d KB, free %d KB, streaming budget %u KB\n", what, heapTotalKB,
            (int)(info.uordblks / 1024), pspFreeHeapKB(), (unsigned)CStreaming::ms_memoryAvailable / 1024);
+}
+
+// RenderWare's resource arena, which RwEngineInit makes (skeleton.cpp): at least 256 KB
+unsigned int pspRwArenaBytes(void)
+{
+    int kb = pspTune.rwArenaKB < 256 ? 256 : pspTune.rwArenaKB;
+    return (unsigned int)kb * 1024;
 }
 
 unsigned int pspHeapInUse(void)
