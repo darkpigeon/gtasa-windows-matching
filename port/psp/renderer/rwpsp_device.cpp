@@ -155,7 +155,7 @@ void SetDefaultGeState()
     sceGuScissor(0, 0, RWPSP_SCREEN_WIDTH, RWPSP_SCREEN_HEIGHT);
     sceGuEnable(GU_SCISSOR_TEST);
     sceGuDepthFunc(GU_GEQUAL);
-    sceGuFrontFace(GU_CW);
+    sceGuFrontFace(GU_CCW);
     sceGuShadeModel(GU_SMOOTH);
     sceGuEnable(GU_CLIP_PLANES);
     sceGuEnable(GU_DITHER);
@@ -498,8 +498,10 @@ void rwPspFlushState()
 
     Toggle(GU_CULL_FACE, ge.cull, s.cull != rwCULLMODECULLNONE);
     if (s.cull != rwCULLMODECULLNONE) {
-        // RenderWare's front faces are clockwise on screen (D3D9's cull CCW for CULLBACK)
-        int face = s.cull == rwCULLMODECULLBACK ? GU_CW : GU_CCW;
+        // The GE's front face for RenderWare's: GU_CCW keeps the front faces with this viewport (its y scale negative,
+        // the depth range 65535 to 0), as reVC-psp's librw found. GU_CW, D3D9's cull CCW read across, showed every
+        // culled model's inside (CJ, the peds, the cars; double-sided ones looked right)
+        int face = s.cull == rwCULLMODECULLBACK ? GU_CCW : GU_CW;
         if (ge.cullFace != face) {
             sceGuFrontFace(face);
             ge.cullFace = face;
