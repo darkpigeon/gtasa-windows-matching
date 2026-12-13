@@ -37,6 +37,7 @@ struct PspTune
     int crowdMode;          // far or crowded peds' animations posed every 2nd or 4th frame
     int farBones;           // peds past 30 m: the fingers, toes, face and other small bones keep their last pose
     int vfpu;               // the skeletons' matrices and the animations' sines on the vector unit (pspvfpu.h)
+    int settingsVersion;    // psp_settings.txt's version (settings_version): older files' old defaults are brought up to date
     int rwArenaKB;          // RenderWare's resource arena (the renderer's instance headers); PC's is 4096
     int deadBodyLimit;      // the most dead peds kept (0: no limit)
     int lodFirst;           // the memory guard lets go of unused LOD models first

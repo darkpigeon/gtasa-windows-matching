@@ -232,6 +232,10 @@ int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
 
 // ---- the performance settings ----
 
+// psp_settings.txt's version: 2 has rw_arena_kb's default of 512 (version 1, and files without a version, were written
+// with 1024, the default before 7aed13f; their 1024 becomes 512)
+#define PSP_SETTINGS_VERSION 2
+
 static void TuneDefaults(PspTune *t)
 {
 #ifdef GTASA_PSP_LITE
@@ -283,6 +287,7 @@ static void TuneDefaults(PspTune *t)
     t->farBones = 1;
     t->vfpu = 1;
     t->rwArenaKB = 512;
+    t->settingsVersion = PSP_SETTINGS_VERSION;
     t->lodFirst = 1;
     t->aimButtons = 1;
     t->logMode = 1;
@@ -332,6 +337,7 @@ static const TuneKey tuneKeys[] = {
     {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
     {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds (every line while starting and loading), 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
+    {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/cross/square/circle aim (the right stick up/down/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; L tapped twice is L1 (the camera behind, held: the stats); 0 the buttons stay themselves with R and L, and one tap of L is L1"},
 };
 static const int numTuneKeys = sizeof(tuneKeys) / sizeof(tuneKeys[0]);
@@ -367,6 +373,7 @@ void pspLoadTune(void)
     }
     char line[200];
     int found = 0;
+    pspTune.settingsVersion = 1;  // (a file without the key: written before it)
     while (fgets(line, sizeof(line), f)) {
         char name[64];
         float value;
@@ -383,8 +390,16 @@ void pspLoadTune(void)
         }
     }
     fclose(f);
+    // an older file's old defaults brought up to date
+    bool migrated = false;
+    if (pspTune.settingsVersion < 2) {
+        if (pspTune.rwArenaKB == 1024)
+            pspTune.rwArenaKB = 512;
+        pspTune.settingsVersion = PSP_SETTINGS_VERSION;
+        migrated = true;
+    }
     // a file from an older version: written again with the new keys (and the values it had)
-    if (found < numTuneKeys)
+    if (found < numTuneKeys || migrated)
         WriteTune(path);
     // what can't work is brought back in range
     if (pspTune.drawDistance < 80.0f) pspTune.drawDistance = 80.0f;
