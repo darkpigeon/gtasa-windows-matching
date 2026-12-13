@@ -82,7 +82,7 @@ pspconv "C:\Games\GTA San Andreas" D:\sanandreas.cso lite   # a CSO for a PSP-10
 Options: `lite` (the PSP-1000: its EBOOT, 64-pixel textures with 16 colours, 64 kbit/s radio), `--textures 64|128|256`
 (the models' textures' largest side), `--ui 128|256|512` (the fonts', HUD's, menus' and loading screens'),
 `--colours 16|256`, `--no-mips`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
-1.5 GB smaller), `--bitrate 64|96|128`, `--threads N`, `--eboot <file>`, `--assets <folder>|none`, `--iso`, `--cso`.
+1.5 GB smaller), `--bitrate 64|80|96|128` (the radio's MP3s; 80 is about 95 MB smaller than the default 96, 64 about 190 MB; the window offers the same four), `--threads N`, `--eboot <file>`, `--assets <folder>|none`, `--iso`, `--cso`.
 
 What it does:
 
@@ -103,6 +103,12 @@ What it does:
   as PC's 32-bit ones stay 32-bit (the GE's 8888, no palette): `player.img`'s (CJ's clothes, blended and laid over
   each other; at least 128 pixels, 64 with `lite`), the cars' dirt `vehiclegrunge256` (64 pixels) and the letters of
   the number plates and road signs (`platecharset`, `roadsignfont`, at PC's size);
+- **cutscene animations**: `anim\cuts.img`'s `.ifp` files (252 of its 257 MB, PC's ANPK with every key in 32-bit
+  floats) become ANP3 files with the 16-bit keys the game already turned them into as it loaded them (the quaternion
+  inverted, 1/4096; the translation 1/1024; the time 1/60 s): 257 MB down to about 133 MB, and half the bytes to read
+  when a cutscene loads. The animations a cutscene's `.cut` file names in its `uncompress` section (23, in 8
+  cutscenes) keep their floats, as the game keeps them. What the game has in memory is the same, key for key
+  (`tools/pspconv/ifpconv.h`); a file that couldn't be written the same would be kept as it is (none is);
 - **sound effects**: the packs in `audio\SFX` (16-bit PCM, speech included) become 4-bit ADPCM, a quarter of the
   size, and `BANKLKUP.DAT` and `BANKSLOT.DAT` are made to match: the game's sound memory is a quarter of PC's
   (`audio\CONFIG\SFXADPCM.DAT` tells the game);

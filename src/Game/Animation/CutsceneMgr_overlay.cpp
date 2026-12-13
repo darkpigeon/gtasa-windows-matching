@@ -757,7 +757,13 @@ void CCutsceneMgr::LoadCutsceneData_postload()
     // PC reads the animations straight from the image, where Android copies them to memory first
     if (ms_pCutsceneDir->FindItem(gString, posn, size))
     {
+#ifdef PLATFORM_PSP
+        // the converter's cuts.img holds ANP3 files with the 16-bit keys the game keeps in memory (pspconv's
+        // ifpconv.h), as big as what they load into; PC's ANPK floats are twice that, hence its half of the file
+        CStreaming::MakeSpaceFor(size * CDSTREAM_SECTOR_SIZE);
+#else
         CStreaming::MakeSpaceFor(size << 10);
+#endif
 
         CStreaming::ImGonnaUseStreamingMemory();
 

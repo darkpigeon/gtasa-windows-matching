@@ -1,6 +1,7 @@
 #include "conv.h"
 #include "audioconv.h"
 #include "fsutil.h"
+#include "ifpconv.h"
 #include "imgarchive.h"
 #include "isowrite.h"
 #include "txdconv.h"
@@ -194,8 +195,19 @@ struct Job {
         if (!reader.open(item.from, err))
             fail("%s", err.c_str());
         bool any = false;
-        for (auto &e : reader.entries)
-            any |= fs::endsWithNoCase(e.name, ".txd");
+        // anim/cuts.img: the cutscenes' animations, ANPK made ANP3 with the game's 16-bit keys (ifpconv.h)
+        bool cuts = Lower(item.rel) == "anim/cuts.img";
+        std::map<std::string, std::vector<std::string>> uncompressed;  // a cutscene's .cut's "uncompress" names
+        for (auto &e : reader.entries) {
+            any |= fs::endsWithNoCase(e.name, ".txd") || (cuts && fs::endsWithNoCase(e.name, ".ifp"));
+            if (cuts && fs::endsWithNoCase(e.name, ".cut")) {
+                std::vector<uint8_t> cut;
+                if (!reader.read(e, cut))
+                    fail("can't read %s", item.from.c_str());
+                uncompressed[Lower(e.name.substr(0, e.name.size() - 4))] =
+                    ifpconv::UncompressedNames(cut.data(), cut.size());
+            }
+        }
         if (!any) {
             copy(item);
             return;
@@ -205,7 +217,9 @@ struct Job {
         img::Writer writer;
         if (!writer.open(dst, reader.entries.size(), err))
             fail("%s", err.c_str());
-        say("%s: %d files, converting its texture dictionaries...", item.rel.c_str(), (int)reader.entries.size());
+        say(cuts ? "%s: %d files, making the cutscenes' animations 16-bit..."
+                 : "%s: %d files, converting its texture dictionaries...",
+            item.rel.c_str(), (int)reader.entries.size());
         // a model's textures in the world's settings, the radar's (radarNN.txd) at least 128
         txdconv::Settings world = worldSettings(), radar = world;
         radar.maxSize = std::max(world.maxSize, 128);
@@ -227,7 +241,7 @@ struct Job {
                 if (!reader.read(reader.entries[first + i], blobs[i]))
                     fail("can't read %s", item.from.c_str());
             std::vector<txdconv::Stats> stats(threads);
-            std::vector<std::vector<std::string>> kept(threads);
+            std::vector<std::vector<std::string>> kept(threads), animKept(threads);
             std::atomic<size_t> next(0);
             int count = 0;
             for (size_t i = 0; i < n; i++)
@@ -238,6 +252,18 @@ struct Job {
                     if (i >= n)
                         return;
                     const std::string &name = reader.entries[first + i].name;
+                    if (cuts && fs::endsWithNoCase(name, ".ifp") && !blobs[i].empty()) {
+                        std::string base = Lower(name.substr(0, name.size() - 4)), why;
+                        auto u = uncompressed.find(base);
+                        std::vector<uint8_t> conv;
+                        if (ifpconv::convert(blobs[i].data(), blobs[i].size(),
+                                             u != uncompressed.end() ? u->second : std::vector<std::string>(), conv,
+                                             why))
+                            blobs[i].swap(conv);
+                        else
+                            animKept[t].push_back(name + " (" + why + ")");
+                        continue;
+                    }
                     if (!fs::endsWithNoCase(name, ".txd") || blobs[i].empty())
                         continue;
                     bool isRadar = StartsWith(Lower(name), "radar");
@@ -250,8 +276,11 @@ struct Job {
             worker(0);
             for (auto &t : pool)
                 t.join();
-            for (int t = 0; t < threads; t++)
+            for (int t = 0; t < threads; t++) {
                 finishTxdReport(stats[t], kept[t], 0);
+                for (auto &k : animKept[t])
+                    say("%s: %s kept as it is", item.rel.c_str(), k.c_str());
+            }
             dictionaries += count;
             for (size_t i = 0; i < n; i++)
                 if (!writer.add(reader.entries[first + i].name, blobs[i]))
@@ -260,6 +289,9 @@ struct Job {
         }
         if (!writer.close(err))
             fail("%s: %s", dst.c_str(), err.c_str());
+        if (cuts)
+            say("%s: %lld MB (was %lld MB)", item.rel.c_str(), (long long)(fs::size(dst) >> 20),
+                (long long)(item.size >> 20));
     }
 
     void convertLooseTxd(const Item &item)

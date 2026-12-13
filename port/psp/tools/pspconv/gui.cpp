@@ -217,7 +217,7 @@ modelChanged(void)
 	conv::defaultsFor(checked(ID_PSP1000) ? conv::PSP_1000 : conv::PSP_2000, d);
 	SendDlgItemMessageW(gWnd, ID_TEXTURES, CB_SETCURSEL, d.worldSize == 64 ? 0 : d.worldSize == 256 ? 2 : 1, 0);
 	SendDlgItemMessageW(gWnd, ID_LOWCOLOURS, BM_SETCHECK, d.lowColours ? BST_CHECKED : BST_UNCHECKED, 0);
-	SendDlgItemMessageW(gWnd, ID_BITRATE, CB_SETCURSEL, d.bitrate <= 64 ? 0 : d.bitrate >= 128 ? 2 : 1, 0);
+	SendDlgItemMessageW(gWnd, ID_BITRATE, CB_SETCURSEL, d.bitrate <= 64 ? 0 : d.bitrate <= 80 ? 1 : d.bitrate >= 128 ? 3 : 2, 0);
 	ebootForModel();
 }
 
@@ -234,7 +234,7 @@ startConversion(void)
 	o.mips = checked(ID_MIPS);
 	o.audio = selection(ID_AUDIO) == 1 ? conv::AUDIO_SFX_ONLY : conv::AUDIO_ALL;
 	int b = selection(ID_BITRATE);
-	o.bitrate = b == 0 ? 64 : b == 2 ? 128 : 96;
+	o.bitrate = b == 0 ? 64 : b == 1 ? 80 : b == 3 ? 128 : 96;
 	o.output = outputKind();
 	o.eboot = utf8(text(ID_EBOOT));
 	o.assets = utf8(exeFolder() + L"\\assets");
@@ -362,7 +362,8 @@ createControls(void)
 	add(L"STATIC", L"Radio and music quality (MP3):", 0, M, y + 4, 220, 18, -1);
 	HWND br = add(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, M + 230, y, W - 230, 200, ID_BITRATE);
 	const wchar_t *brItems[] = {
-		L"64 kbit/s (smallest)",
+		L"64 kbit/s (smallest: the radio about 190 MB smaller than 96)",
+		L"80 kbit/s (about 95 MB smaller than 96)",
 		L"96 kbit/s",
 		L"128 kbit/s (best, biggest)",
 	};
