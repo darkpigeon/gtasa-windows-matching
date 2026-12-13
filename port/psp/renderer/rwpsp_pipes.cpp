@@ -898,7 +898,10 @@ struct Clipper
         }
     }
     // a triangle clipped against the planes into a fan, written to out as triangles: the vertices written
-    int ClipTriangle(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, uint8_t *out) const
+    // planes: the ones any corner is outside of (a bit each, Code's); the others can't cut it, nor the pieces the
+    // others leave (points between corners inside a plane are inside it too). Most triangles here cross one plane
+    // (the near plane, by a wall beside the camera), and each plane costs every vertex's copy
+    int ClipTriangle(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, uint8_t *out, unsigned int planes = 0x1f) const
     {
         ClipVertex polyA[12], polyB[12];
         ClipVertex *in = polyA, *res = polyB;
@@ -909,6 +912,8 @@ struct Clipper
             ToView(src[i], in[i].view);
         }
         for (int plane = 0; plane < 5 && n >= 3; plane++) {
+            if (!(planes & (1u << plane)))
+                continue;
             int m = 0;
             for (int i = 0; i < n; i++) {
                 const ClipVertex &a = in[i], &b = in[(i + 1) % n];
@@ -1076,10 +1081,12 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
         const uint8_t *v0 = inst->vertices + i0 * inst->stride, *v1 = inst->vertices + i1 * inst->stride,
                       *v2 = inst->vertices + i2 * inst->stride;
         bool visible, needs;
+        unsigned int planes = 0x1f;
         if (codes) {
             unsigned int c0 = codes[i0], c1 = codes[i1], c2 = codes[i2];
             visible = (c0 & c1 & c2) == 0;  // all outside one plane: nothing to draw
-            needs = visible && (c0 | c1 | c2) != 0;
+            planes = c0 | c1 | c2;
+            needs = visible && planes != 0;
         } else
             needs = clip.Needs(v0, v1, v2, &visible);
         if (!needs) {
@@ -1095,7 +1102,7 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
             clipped = (uint8_t *)rwPspFrameMemory(MAX_CLIPPED * inst->stride, RWPSP_LIST_CLIP);
         }
         if (clipped && numClipped + 30 <= MAX_CLIPPED)
-            numClipped += clip.ClipTriangle(v0, v1, v2, clipped + numClipped * inst->stride);
+            numClipped += clip.ClipTriangle(v0, v1, v2, clipped + numClipped * inst->stride, planes);
     }
     if (numKeep) {
         sceGuDrawArray(GU_TRIANGLES, inst->vtype, numKeep, keep, inst->vertices);
