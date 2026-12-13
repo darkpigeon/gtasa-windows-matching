@@ -19,6 +19,7 @@
 #include "Peds/population.h"
 #include "Control/carctrl.h"
 #include "Effects/fx.h"
+#include "win/GameState.h"
 
 PSP_MODULE_INFO("GTASA", PSP_MODULE_USER, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -53,6 +54,7 @@ unsigned int pspTimeUs(void) { return sceKernelGetSystemTimeLow(); }
 // Stick write a line would cost frames), 2 every line written at once, the file closed after it: what led to a crash
 // or a freeze is all there (slower). Until psp_settings.txt is read, lines wait in the buffer.
 
+extern unsigned int gGameState;  // (osw_psp.cpp's, win/osw.h's uint32)
 static char logBuffer[16 * 1024];
 static int logLength;
 static SceUID logLock = -1;
@@ -140,7 +142,9 @@ void pspLogText(const char *text, int n)
             wholeLine = true;
         }
     }
-    if (logMode == 2 && wholeLine)
+    // log 2: every line at once; log 1 too while the game starts and loads, where a crash came with nothing written
+    // (PPSSPP has no crash catcher, and the first 2 seconds were lost)
+    if (wholeLine && (logMode == 2 || (gGameState != GS_PLAYING_GAME && gGameState != GS_FRONTEND)))
         LogWriteOut();
     LogLeave();
 }
@@ -316,7 +320,7 @@ static const TuneKey tuneKeys[] = {
     {"skin_grouping", NULL, &pspTune.skinGrouping, "1 a character's triangles grouped by bones (fewer GE draws), 0 the file's order"},
     {"crowd_mode", NULL, &pspTune.crowdMode, "1 far or crowded pedestrians animate every 2nd or 4th frame, 0 every frame"},
     {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
-    {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds, 2 every line at once (to find what led to a crash; slower)"},
+    {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds (every line while starting and loading), 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/square/circle aim (the right stick up/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; 0 the buttons stay themselves with R and L"},
 };
@@ -405,13 +409,17 @@ int pspFreeHeapKB(void)
     return heapTotalKB - (int)(info.uordblks / 1024);
 }
 
+extern "C" void *__real_malloc(size_t size);
+
 int pspLargestFreeKB(void)
 {
-    // a binary search for the largest block malloc can give now
+    // a binary search for the largest block malloc can give now. Through __real_malloc: GCC drops a malloc whose
+    // block is only tested and freed (the search found every size, 64 MB, "free"), and a refusal mustn't reach the
+    // memory guard (before the game has started, it has nothing to let go of)
     int low = 0, high = pspFreeHeapKB();
     while (low < high) {
         int mid = (low + high + 1) / 2;
-        void *p = malloc((size_t)mid * 1024);
+        void *p = __real_malloc((size_t)mid * 1024);
         if (p) {
             free(p);
             low = mid;

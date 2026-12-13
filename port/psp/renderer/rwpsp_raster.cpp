@@ -649,9 +649,11 @@ void EmitTexScale()
 
 // ---- the raster plugin ----
 
-static void *RasterCtor(void *object, RwInt32 offset, RwInt32)
+// RwRasterCreate calls the device's create (rwPspRasterCreate, which sets the extension up) before the plugins'
+// constructors, as D3D9's RenderWare does: this one mustn't touch what the create made (it had wiped it: every raster
+// lost its pixels, and the first lock, CPostEffects::Initialise's, gave NULL)
+static void *RasterCtor(void *object, RwInt32, RwInt32)
 {
-    memset((uint8_t *)object + offset, 0, sizeof(RwPspRaster));
     return object;
 }
 
@@ -671,6 +673,7 @@ RwBool rwPspRasterCreate(void *, void *rasterIn, RwInt32 flags)
 {
     RwRaster *raster = (RwRaster *)rasterIn;
     RwPspRaster *ext = RWPSPRASTER(raster);
+    memset(ext, 0, sizeof(RwPspRaster));  // (the free list's memory: the last raster's)
     raster->cType = (RwUInt8)(flags & rwRASTERTYPEMASK);
     raster->cFormat = (RwUInt8)((flags & rwRASTERFORMATMASK) >> 8);
     raster->cFlags = (RwUInt8)(flags & ~(rwRASTERTYPEMASK | rwRASTERFORMATMASK));

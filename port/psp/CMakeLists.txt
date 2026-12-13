@@ -160,6 +160,12 @@ execute_process(COMMAND git rev-parse --short=10 HEAD WORKING_DIRECTORY ${ROOT} 
 if(NOT GTASA_GIT_SHA)
   set(GTASA_GIT_SHA unknown)
 endif()
+# (configured again after a commit, so a local build's log names its own commit)
+foreach(gitfile .git/HEAD .git/logs/HEAD)
+  if(EXISTS ${ROOT}/${gitfile})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ROOT}/${gitfile})
+  endif()
+endforeach()
 set_property(SOURCE ${PORT}/platform/pspcrash.cpp APPEND PROPERTY COMPILE_DEFINITIONS GTASA_GIT_SHA="${GTASA_GIT_SHA}")
 
 add_executable(gta_sa $<TARGET_OBJECTS:gtasa_game> $<TARGET_OBJECTS:gtasa_renderware>
