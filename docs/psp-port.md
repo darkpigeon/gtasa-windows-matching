@@ -137,7 +137,8 @@ Stories:
 
 "With a gun" is a weapon aimed in third person: pistols, shotguns, SMGs, assault and country rifles, the minigun. Not
 the sniper rifle, rocket launchers or camera (first person when aimed), melee weapons, thrown ones, the flamethrower or
-spray cans. Without R, or without such a gun, the face buttons are themselves (Cross fires, Circle gets in and out of
+spray cans. `aim_buttons 0` in `psp_settings.txt` turns this off (R + the face buttons are then the face buttons, and
+R + L does nothing special). Without R, or without such a gun, the face buttons are themselves (Cross fires, Circle gets in and out of
 vehicles, Square sprints, Triangle jumps, in PC's joypad layout). A face button still held when R is let go stays
 quiet until it's let go, so letting go of the aim doesn't jump or get into a car.
 
@@ -156,7 +157,7 @@ off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `lod_first`, and `dead_body_limit` (12, the
-PSP-1000's 6; 0 no limit).
+PSP-1000's 6; 0 no limit); and `aim_buttons` (1: aiming with R + the face buttons, above).
 
 ## How it works
 

@@ -37,6 +37,8 @@ struct PspTune
     int crowdMode;          // far or crowded peds' animations posed every 2nd or 4th frame
     int deadBodyLimit;      // the most dead peds kept (0: no limit)
     int lodFirst;           // the memory guard lets go of unused LOD models first
+    // the controls
+    int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires
 };
 
 extern PspTune pspTune;

@@ -107,8 +107,9 @@ struct PadMapper
         unsigned char *bt = state->buttons;
         // on foot with a gun, R held: R is R1 (the aim) and the face buttons are the right stick, triangle up, cross
         // down, square left, circle right; else they are themselves. Cross is the fire button (PC's joypad layout),
-        // so while aiming L is: held, it holds fire (an automatic weapon keeps firing), and it is no modifier then
-        bool aimStick = context == 3 && (b & PSP_CTRL_RTRIGGER);
+        // so while aiming L is: held, it holds fire (an automatic weapon keeps firing), and it is no modifier then.
+        // aim_buttons 0 in psp_settings.txt turns all this off
+        bool aimStick = context == 3 && pspTune.aimButtons && (b & PSP_CTRL_RTRIGGER);
         if (!l)
             lFired = false;
         if (aimStick && l) {
