@@ -335,6 +335,9 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   within 20 seconds, the entities' models let go for room, the waits for loading), and the least free memory in
   those 10 seconds and since play started (read every 2nd frame, the reading's cost logged) with the largest free
   block: how big the streaming budget can be with the cutscenes' and missions' room left.
+  Measured over Ryder and Tagging up Turf (cutscenes included), the least free in play was 11.8 MB with the
+  streaming churning at its budget, so the full build's budget is the free heap less 10 MB (was 12 MB) and the rest
+  as before: about 2 MB more for streaming. The collision pool has 10650 slots (PC's 10150 were 9983 full).
 
 The area split this measures for: SA keeps every map file's buildings (the low detail ones of the whole state, and
 the few only the text map files have) loaded all the time; the detailed buildings, collision and paths are already

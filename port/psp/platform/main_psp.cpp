@@ -484,7 +484,9 @@ int pspStreamingBudget(void)
     if (budget < 4 * 1024)
         budget = 4 * 1024;
 #else
-    int budget = free - 12 * 1024 - 2048;
+    // (the fixed data and reserve were 12 MB: a Ryder and Tagging up Turf run, cutscenes included, never had less than
+    // 11.8 MB free in play while the streaming churned at its budget, so 2 MB of them went to the streaming)
+    int budget = free - 10 * 1024 - 2048;
     if (pspTune.audio)
         budget -= (pspSfxAdpcm() ? pspTune.sfxCacheKB * 2 / 7 : pspTune.sfxCacheKB) + 1536;
     if (budget < 10 * 1024)

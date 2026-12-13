@@ -38,7 +38,12 @@ class CVehicle;
 #define NUM_BUILDINGS 13000  // real name unknown
 #define NUM_OBJECTS 350  // real name unknown
 #define NUM_DUMMIES 2500  // real name unknown
+#ifdef PLATFORM_PSP
+// 500 more (24 KB): the map's own nearly fill PC's 10150 (9958 at the start of play, 9983 after two missions)
+#define NUM_COLMODELS 10650
+#else
 #define NUM_COLMODELS 10150  // real name unknown
+#endif
 #define NUM_TASKS 500  // real name unknown
 #define NUM_EVENTS 200  // real name unknown
 #define NUM_POINTROUTES 64  // real name unknown
