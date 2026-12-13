@@ -999,10 +999,42 @@ extern "C" int WINAPI ShowCursor(BOOL show) { return show ? 0 : -1; }
 // the pools, how full
 struct PspPools {
     const char *names[24];
-    int used[24], sizes[24];
+    int used[24], sizes[24], slotBytes[24];
     int n;
-    void Read() { n = CPools::PspPoolUsage(names, used, sizes, 24); }
+    void Read() { n = CPools::PspPoolUsage(names, used, sizes, 24, slotBytes); }
 };
+
+// each pool's most used since play started, read every second (the memory breakdown's: how small each could be)
+static int pspPoolPeak[24];
+static void PspSamplePoolPeaks()
+{
+    static unsigned frames;
+    if (frames++ % 30)
+        return;
+    PspPools pools;
+    pools.Read();
+    for (int i = 0; i < pools.n; i++)
+        if (pools.used[i] > pspPoolPeak[i])
+            pspPoolPeak[i] = pools.used[i];
+}
+
+// the pools' memory, the slots they keep whether used or not: at the start of play, after the memory breakdown's
+// steps, with what they hold then
+static void PspLogPoolMemory()
+{
+    PspPools pools;
+    pools.Read();
+    char line[1200];
+    int total = 0;
+    int n = snprintf(line, sizeof(line), "memory, the pools:");
+    for (int i = 0; i < pools.n && n < (int)sizeof(line) - 60; i++) {
+        int kb = pools.sizes[i] * pools.slotBytes[i] / 1024;
+        total += kb;
+        n += snprintf(line + n, sizeof(line) - n, "%s %s %d KB (%d x %d bytes, %d used)", i ? "," : "", pools.names[i],
+                      kb, pools.sizes[i], pools.slotBytes[i], pools.used[i]);
+    }
+    pspLog("%s; %d KB in all\n", line, total);
+}
 
 // a line in the log every 10 seconds of play: where the player is and how the game runs, so that a log that ends in
 // a crash or a freeze says where it happened
@@ -1036,6 +1068,10 @@ static void PspLogHeartbeat()
     for (int i = 0; i < pools.n && n < (int)sizeof(line) - 40; i++)
         n += snprintf(line + n, sizeof(line) - n, "%s %s %d/%d", i ? "," : "", pools.names[i], pools.used[i],
                       pools.sizes[i]);
+    pspLog("%s\n", line);
+    n = snprintf(line, sizeof(line), "pools' peaks since play started:");
+    for (int i = 0; i < pools.n && n < (int)sizeof(line) - 40; i++)
+        n += snprintf(line + n, sizeof(line) - n, "%s %s %d", i ? "," : "", pools.names[i], pspPoolPeak[i]);
     pspLog("%s\n", line);
     extern unsigned int rwPspListMaxBytes, rwPspListBytes, rwPspVramMinFree;
     pspLog("streaming: %d models and textures loaded, %d KB of %u KB, %d requested; GE list at most %u of %u KB; "
@@ -1319,6 +1355,7 @@ int PortMain(int argc, char **argv)
                 pspLogFlush();
             }
             if (gGameState == GS_PLAYING_GAME) {
+                PspSamplePoolPeaks();
                 PspLogHeartbeat();
                 PspLogWatch();
             }
@@ -1414,6 +1451,8 @@ int PortMain(int argc, char **argv)
                 AudioEngine.InitialisePostLoading();
                 pspApplyTune();
                 pspMemMark("in play");
+                pspMemStep("the rest, to the start of play");
+                PspLogPoolMemory();
                 break;
             case GS_PLAYING_GAME: {
                 if (bRWInitialised)

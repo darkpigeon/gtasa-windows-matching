@@ -28,6 +28,13 @@
 #include "../Control/stuntjump.h"
 #include "../Effects/fxManager.h"
 #include "../FrontEnd/loadingscreen.h"
+#ifdef PLATFORM_PSP
+#include "Dummy.h"
+#include "../Buildings/Building.h"
+#include "Pools.h"
+#include "../../../port/psp/platform/psptune.h"
+#include <stdio.h>
+#endif
 // The model info headers in the order of the original's copies: CAtomicModelInfo's setters (5b32f0-5b3410), CTimeInfo's
 // (5b3430/5b3440), CClumpModelInfo's (5b3450/5b3470), CVehicleModelInfo's (5b3490-5b3570), then CPedModelInfo's
 // (5b3580-5b3640)
@@ -2901,6 +2908,17 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
     }
 
     fd = CFileMgr::OpenFile(pDatFilename, "r");
+#ifdef PLATFORM_PSP
+    // the memory breakdown (pspMemStep; step 1 of splitting the map into areas): each kind of line's heap, and each
+    // map file's buildings and dummies
+    enum { PSPK_TXD, PSPK_IMG, PSPK_COL, PSPK_MODEL, PSPK_IDE, PSPK_IPL, PSPK_SETUP, PSPK_N };
+    static const char *const pspKindNames[PSPK_N] = {"textures", "image lists", "collision files", "models",
+                                                     "model types (IDE)", "map instances (IPL)",
+                                                     "before the first IPL (object data, vehicle data, the streaming's "
+                                                     "tables, the collision's boxes)"};
+    int pspKindKB[PSPK_N] = {0}, pspKindFiles[PSPK_N] = {0};
+    int pspBuildings = 0, pspDummies = 0;
+#endif
 
     while ((pLine = LoadLine(fd)) != NULL)
     {
@@ -2910,8 +2928,17 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
         if (!strncmp("EXIT", pLine, 4))
             break;
 
+#ifdef PLATFORM_PSP
+        unsigned int pspBefore = pspHeapInUse(), pspSetupBytes = 0;
+        int pspKind = -1;
+        int pspBuildingsBefore = CPools::GetBuildingPool().GetNoOfUsedSpaces();
+        int pspDummiesBefore = CPools::GetDummyPool().GetNoOfUsedSpaces();
+#endif
         if (!strncmp("TEXDICTION", pLine, 10))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_TXD;
+#endif
             strcpy(filename, pLine + 11);
             LoadingScreenLoadingFile(filename);
             pTxd = LoadTexDictionary(filename);
@@ -2920,36 +2947,54 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
         }
         else if (!strncmp("IMG", pLine, 3))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_IMG;
+#endif
             pFilename = pLine + 4;
             if (strcmp(pFilename, "MODELS\\GTA_INT.IMG"))
                 CStreaming::AddImageToList(pFilename, true);
         }
         else if (!strncmp("COLFILE", pLine, 7))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_COL;
+#endif
             pFilename = pLine + 10;
             LoadingScreenLoadingFile(pFilename);
             LoadCollisionFile(pFilename, LEVEL_GENERIC);
         }
         else if (!strncmp("MODELFILE", pLine, 9))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_MODEL;
+#endif
             pFilename = pLine + 10;
             LoadingScreenLoadingFile(pFilename);
             LoadAtomicFile(pFilename);
         }
         else if (!strncmp("HIERFILE", pLine, 8))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_MODEL;
+#endif
             pFilename = pLine + 9;
             LoadingScreenLoadingFile(pFilename);
             LoadClumpFile(pFilename);
         }
         else if (!strncmp("IDE", pLine, 3))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_IDE;
+#endif
             pFilename = pLine + 4;
             LoadingScreenLoadingFile(pFilename);
             LoadObjectTypes(pFilename);
         }
         else if (!strncmp("IPL", pLine, 3))
         {
+#ifdef PLATFORM_PSP
+            pspKind = PSPK_IPL;
+#endif
             if (!startedLoadingIPLs)
                 MatchAllModelStrings();
 
@@ -2957,6 +3002,9 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
 
             if (!startedLoadingIPLs)
             {
+#ifdef PLATFORM_PSP
+                unsigned int pspSetupStart = pspHeapInUse();
+#endif
                 LoadingScreenLoadingFile("Object Data");
                 CObjectData::Initialise("DATA\\OBJECT.DAT", false);
                 LoadingScreenLoadingFile("Setup vehicle info data");
@@ -2975,6 +3023,11 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
                 }
 
                 startedLoadingIPLs = true;
+#ifdef PLATFORM_PSP
+                pspSetupBytes = pspHeapInUse() - pspSetupStart;
+                pspKindKB[PSPK_SETUP] += (int)pspSetupBytes / 1024;
+                pspKindFiles[PSPK_SETUP]++;
+#endif
             }
 
             LoadingScreenLoadingFile(filename);
@@ -2984,9 +3037,36 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
         {
             // the PC version shows no splash screen here
         }
+#ifdef PLATFORM_PSP
+        if (pspKind >= 0)
+        {
+            int bytes = (int)(pspHeapInUse() - pspBefore) - (int)pspSetupBytes;
+            pspKindKB[pspKind] += bytes / 1024;
+            pspKindFiles[pspKind]++;
+            if (pspKind == PSPK_IPL)
+            {
+                int b = CPools::GetBuildingPool().GetNoOfUsedSpaces() - pspBuildingsBefore;
+                int d = CPools::GetDummyPool().GetNoOfUsedSpaces() - pspDummiesBefore;
+                pspBuildings += b;
+                pspDummies += d;
+                pspLog("map file %s: %d buildings, %d dummies, %+d KB\n", filename, b, d, bytes / 1024);
+            }
+        }
+#endif
     }
 
     CFileMgr::CloseFile(fd);
+#ifdef PLATFORM_PSP
+    {
+        char line[1024];
+        int n = snprintf(line, sizeof(line), "memory, %s:", pDatFilename);
+        for (int k = 0; k < PSPK_N && n < (int)sizeof(line) - 160; k++)
+            if (pspKindFiles[k])
+                n += snprintf(line + n, sizeof(line) - n, " %s %d KB (%d lines);", pspKindNames[k], pspKindKB[k],
+                              pspKindFiles[k]);
+        pspLog("%s the map files' buildings %d, dummies %d\n", line, pspBuildings, pspDummies);
+    }
+#endif
 
     RwTexDictionarySetCurrent(pCurrentTxd);
 

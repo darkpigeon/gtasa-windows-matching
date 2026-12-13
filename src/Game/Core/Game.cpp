@@ -225,11 +225,23 @@ bool CGame::Initialise(const char *pDatFile)
     CColAccel::startCache();
 
     CFileLoader::LoadLevel("DATA\\DEFAULT.DAT");
+#if defined(PLATFORM_PSP)
+    pspMemStep("DEFAULT.DAT");
+#endif
     CFileLoader::LoadLevel(pDatFile);
+#if defined(PLATFORM_PSP)
+    pspMemStep("GTA.DAT (the map)");
+#endif
 
     CColAccel::endCache();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the collision cache's end");
+#endif
 
     Init2(pDatFile);
+#if defined(PLATFORM_PSP)
+    pspMemStep("Init2 (the particles, the ped and car data, the sound's zones, the stunts...)");
+#endif
 
     InitUnknownRenderingSubsystem();
 
@@ -239,8 +251,14 @@ bool CGame::Initialise(const char *pDatFile)
     CTheScripts::Process();
 
     TheCamera.Process();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the start script");
+#endif
 
     Init3(pDatFile);
+#if defined(PLATFORM_PSP)
+    pspMemStep("Init3");
+#endif
 
     return true;
 }

@@ -331,10 +331,19 @@ bool CGame::Init1(const char *pDatFile)
     CMaths::InitMathsTables();
 
     strcpy(aDatFile, pDatFile);
+#if defined(PLATFORM_PSP)
+    pspMemStep("before the game's init (RenderWare, the front end, the sound)");
+#endif
 
     CPools::Initialise();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the pools");
+#endif
 
     CPlaceable::InitMatrixArray();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the matrix array");
+#endif
 
     CIniFile::LoadIniFile();
     D3DPoolsSetEnabled(0);
@@ -352,6 +361,9 @@ bool CGame::Init1(const char *pDatFile)
     CTxdStore::AddRef(txdSlot);
 
     CTxdStore::SetCurrentTxd(gameTxdSlot);
+#if defined(PLATFORM_PSP)
+    pspMemStep("the particle textures");
+#endif
 
     CGameLogic::InitAtStartOfGame();
     CGangWars::InitAtStartOfGame();
@@ -388,16 +400,28 @@ bool CGame::Init1(const char *pDatFile)
     CVehicleRecording::Init();
 
     CRestart::Initialise();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the plants, roadsigns, cover, cull zones, occlusion, zones and the like");
+#endif
 
     CWorld::Initialise();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the world");
+#endif
 
     CAnimManager::Initialise();
     CCutsceneMgr::Initialise();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the animations and cutscenes");
+#endif
 
     CCarCtrl::Init();
 
     InitModelIndices();
     CModelInfo::Initialise();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the model infos");
+#endif
 
     CPickups::Init();
 
@@ -410,11 +434,17 @@ bool CGame::Init1(const char *pDatFile)
 
     ThePaths.Init();
     ThePaths.AllocatePathFindInfoMem();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the pickups, car generators, garages, image list and the paths");
+#endif
 
     CTaskSimpleFight::LoadMeleeData();
     CCheat::ResetCheats();
 
     g_fx.Init();
+#if defined(PLATFORM_PSP)
+    pspMemStep("the melee data and the effects");
+#endif
 
     return true;
 }

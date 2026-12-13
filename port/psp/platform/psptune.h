@@ -54,6 +54,10 @@ void pspLoadTune(void);
 void pspApplyTune(void);  // the densities and detail, at the start of play
 int pspStreamingBudget(void);  // bytes for CStreaming's models and textures
 void pspMemMark(const char *what);  // logs the heap's use
+// the memory breakdown (step 1 of splitting the map into areas): the heap's use now, in bytes, and a line with what
+// it grew by since the last step
+unsigned int pspHeapInUse(void);
+void pspMemStep(const char *what);
 int pspFreeHeapKB(void);
 int pspLargestFreeKB(void);
 void pspLog(const char *format, ...) __attribute__((format(printf, 1, 2)));

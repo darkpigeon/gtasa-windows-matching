@@ -306,6 +306,28 @@ Not taken: its pre-instanced models and pre-compressed animations and collision 
 collision are compressed already, and SA's models are instanced at the first draw), the source geometry freed after
 instancing (SA's day/night prelighting and breakable objects read it), main.scm's crowd patches (VC's missions).
 
+## Memory
+
+- **No replays** (`Control/replay.cpp`): PC's replay (F1-F3: the last 30 seconds recorded and played back, saved to
+  `replay.rep`) is gone on the PSP. CReplay::Update, the triggers and the recording of deleted cars and peds return
+  at once, and the eight 100,000-byte buffers are four bytes each: 781 KB of fixed memory back.
+- **The memory breakdown in the log** (the first step of splitting the map into areas, below): the program's own
+  memory (code, data, fixed arrays); `memory step` lines through the game's initialisation, each with what the heap
+  grew by (the pools, the model infos, the paths, DEFAULT.DAT, GTA.DAT, Init2, the start script, Init3...); each map
+  file's buildings and dummies; each .dat's heap by kind of line (textures, image lists, collision files, models,
+  model types, map instances); the pools' memory at the start of play (slots, their size, how many used); and, every
+  10 seconds, each pool's most used since play started and the streaming's churn (loads, removals, what came back
+  within 20 seconds, the entities' models let go for room, the waits for loading).
+
+The area split this measures for: SA keeps every map file's buildings (the low detail ones of the whole state, and
+the few only the text map files have) loaded all the time; the detailed buildings, collision and paths are already
+loaded by area. With the PSP's draw distance at 300 m, the far ones are never seen. The plan: the converter sorts the
+text map files' instances into areas (Los Santos, Red County, San Fierro, Flint County, Whetstone, Las Venturas,
+Tierra Robada, Bone County, the lakes and the bridges, by `info.zon` and `map.zon`'s boxes), rewrites the stream map
+files' links to their low detail buildings, and the game streams each area's file by its boxes plus the draw
+distance, as CIplStore streams the detailed ones; the scripts' building swaps and hidden buildings are put back when
+an area comes in, the saves find them by area and place, and the pools are cut to the measured most.
+
 ## What's left
 
 Nothing has run yet; the first runs on a PSP (or PPSSPP) will tell. What's known:

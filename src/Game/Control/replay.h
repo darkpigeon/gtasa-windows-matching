@@ -474,7 +474,13 @@ public:
     // (floats and 32-bit members, 4-byte alignment), at offsets that are multiples of 4, but a uint8 array asks for no
     // alignment: the i386 port's linker put it at an odd address, so every packet access was misaligned (undefined
     // behaviour; UBSan's alignment check reported 416 sites in replay.cpp). The packets' bytes are unchanged
+#ifdef PLATFORM_PSP
+    // the PSP has no replays (Update, the triggers and the recording of deletions return at once; 781 KB): the buffers
+    // keep their end packets only, the one byte each Init and EmptyReplayBuffer write
+    static __declspec(align(4)) uint8 Buffers[REPLAY_NUM_BUFFERS][4];
+#else
     static __declspec(align(4)) uint8 Buffers[REPLAY_NUM_BUFFERS][REPLAY_BUFFER_SIZE];
+#endif
     static CPlayerInfo PlayerInfo;
     static int32 m_PedPoolConversion[NUM_PEDS];
     static int32 m_VehiclePoolConversion[NUM_VEHICLES];

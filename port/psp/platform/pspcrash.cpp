@@ -30,6 +30,8 @@
 extern volatile unsigned int rwPspGeWaitSince;
 extern unsigned int gGameState;  // (osw_psp.cpp's, win/osw.h's uint32)
 
+extern "C" char _ftext[], _fdata[], _edata[], __bss_start[], _end[];  // the linker's
+
 namespace {
 
 SceUID mainThread = -1;
@@ -54,6 +56,11 @@ void __attribute__((noinline)) LogCodeBase(void)
     else
         pspLog("code base: unknown, logCodeBase at %08x (build %s)\n", (unsigned)(uintptr_t)&LogCodeBase,
                GTASA_GIT_SHA);
+    // the program's own memory, outside the heap: its code and constants, data, and zeroed data (the game's fixed
+    // arrays: the model infos' stores, the streaming's table, the GE's display list...)
+    pspLog("memory, the program: code and constants %u KB, data %u KB, fixed arrays %u KB\n",
+           (unsigned)(_fdata - _ftext) / 1024, (unsigned)(_edata - _fdata) / 1024,
+           (unsigned)(_end - __bss_start) / 1024);
 }
 
 void StartCrashCatcher(void)

@@ -442,6 +442,21 @@ void pspMemMark(const char *what)
            (int)(info.uordblks / 1024), pspFreeHeapKB(), (unsigned)CStreaming::ms_memoryAvailable / 1024);
 }
 
+unsigned int pspHeapInUse(void)
+{
+    struct mallinfo info = mallinfo();
+    return (unsigned int)info.uordblks;
+}
+
+void pspMemStep(const char *what)
+{
+    static unsigned int last;
+    unsigned int now = pspHeapInUse();
+    int delta = last ? (int)(now - last) : 0;
+    last = now;
+    pspLog("memory step, %s: %+d KB (heap in use %u KB)\n", what, delta / 1024, now / 1024);
+}
+
 // Streamed models and textures get what's left once the game's fixed data is in, less what the sound, the GE's
 // display lists and the CD stream need, and a reserve the memory guard keeps free for the game's own allocations
 int pspStreamingBudget(void)

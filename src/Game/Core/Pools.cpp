@@ -219,7 +219,10 @@ static_assert(sizeof(CPlane) <= sizeof(CVehiclePool::StorageType), "CVehiclePool
 static_assert(sizeof(CHeli) <= sizeof(CVehiclePool::StorageType), "CVehiclePool's slot is too small");
 
 #ifdef PLATFORM_PSP
-int CPools::PspPoolUsage(const char **names, int *used, int *sizes, int max)
+// a pool's slot: its largest class and its flag byte
+template <class T, class U> static int PspSlotBytes(CPool<T, U> *) { return (int)sizeof(U) + 1; }
+
+int CPools::PspPoolUsage(const char **names, int *used, int *sizes, int max, int *slotBytes)
 {
     int n = 0;
 #define PSP_POOL(name, pool)                                                                                          \
@@ -228,6 +231,8 @@ int CPools::PspPoolUsage(const char **names, int *used, int *sizes, int max)
         names[n] = name;                                                                                               \
         used[n] = pool->GetNoOfUsedSpaces();                                                                           \
         sizes[n] = pool->GetSize();                                                                                    \
+        if (slotBytes)                                                                                                 \
+            slotBytes[n] = PspSlotBytes(pool);                                                                         \
         n++;                                                                                                           \
     }
     PSP_POOL("peds", ms_pPedPool)

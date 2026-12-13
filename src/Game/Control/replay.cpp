@@ -87,7 +87,11 @@ enum
 uint32 aUnusedA4308C[3] = {0};
 uint8 CReplay::Mode;
 bool CReplay::bReplayEnabled = true;
+#ifdef PLATFORM_PSP
+uint8 CReplay::Buffers[REPLAY_NUM_BUFFERS][4];  // (replay.h: no replays on the PSP)
+#else
 uint8 CReplay::Buffers[REPLAY_NUM_BUFFERS][REPLAY_BUFFER_SIZE];
+#endif
 // real name unknown: named from its use: each buffer's state (was unk_97fb7c)
 uint8 aBufferStates[REPLAY_NUM_BUFFERS];  // each buffer's state: 0 unused, 1 full, 2 being recorded
 CAddressInReplayBuffer CReplay::Record;
@@ -628,6 +632,9 @@ void CReplay::Display()
 
 void CReplay::SaveReplayToHD()
 {
+#ifdef PLATFORM_PSP
+    return;
+#endif
     // (fix) nothing written when the user's folder isn't there: PC wrote replay.rep into the current folder, the game's
     // (CFileMgr::SetDirMyDocuments)
     if (!CFileMgr::SetDirMyDocuments())
@@ -1777,6 +1784,9 @@ void CReplay::RecordThisFrame()
 // cracked exe has elsewhere: rewritten bytes.
 void CReplay::RecordVehicleDeleted(CVehicle *pVehicle)
 {
+#ifdef PLATFORM_PSP
+    return;  // (no replays on the PSP)
+#endif
     if (Mode == REPLAY_MODE_RECORD)
     {
         if (Record.field_0 + REPLAY_PACKET_DELETED_VEHICLE_SIZE > REPLAY_BUFFER_SIZE - REPLAY_BUFFER_SPARE)
@@ -1792,6 +1802,9 @@ void CReplay::RecordVehicleDeleted(CVehicle *pVehicle)
 // Equivalent: as RecordVehicleDeleted, base and index swapped at 45ec49 and 45ec53, rewritten bytes. Compiled so that cl emits the ped pool's GetJustIndex (45c920), which nothing else here uses.
 void CReplay::RecordPedDeleted(CPed *pPed)
 {
+#ifdef PLATFORM_PSP
+    return;
+#endif
     if (Mode == REPLAY_MODE_RECORD)
     {
         if (Record.field_0 + REPLAY_PACKET_DELETED_PED_SIZE > REPLAY_BUFFER_SIZE - REPLAY_BUFFER_SPARE)
@@ -1871,6 +1884,9 @@ static bool HasPlayerFrame()
 // 1.0 doesn't have; the rest is VC10's instruction for instruction (docs/symptoms/2026-11-12-1223).
 void CReplay::TriggerPlayback(uint8 CamMode, float CamX, float CamY, float CamZ, bool bDontLoadScene)
 {
+#ifdef PLATFORM_PSP
+    return;
+#endif
     if (Mode != REPLAY_MODE_RECORD)
         return;
     // A fix of PC's own (#4427). PC started a playback whatever the buffers held, and CreatePlayerPed, finding no frame
@@ -2182,6 +2198,9 @@ static bool IsReplayBufferWhole(uint8 *pBuffer)
 
 void PlayReplayFromHD()
 {
+#ifdef PLATFORM_PSP
+    return;
+#endif
     CFileMgr::SetDirMyDocuments();
     s_native fid = CFileMgr::OpenFile("replay.rep", "rb");
     if (fid)
@@ -2253,6 +2272,9 @@ void CReplay::PlayBackThisFrame()
 
 void CReplay::Update()
 {
+#ifdef PLATFORM_PSP
+    return;  // nothing recorded, nothing played back (the PC's F1-F3)
+#endif
     if (CCutsceneMgr::IsCutsceneProcessing() || CPad::GetPad(0)->DisablePlayerControls ||
         FrontEndMenuManager.m_field5c || CEntryExitManager::GetEnterState())
     {
