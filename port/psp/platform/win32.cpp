@@ -320,6 +320,18 @@ std::string ResolvePath(const char *path)
                 out += '/';
             start = end + 1;
         }
+        // a relative path made absolute with the current folder (newlib's, which the game's chdir sets): the kernel's
+        // is each thread's own, and a thread other than the one that changed it (the CD stream's, opening a sound
+        // pack again) had none (PPSSPP: SCE_KERNEL_ERROR_NOCWD)
+        if (out.find(':') == std::string::npos) {
+            char cwd[256];
+            if (getcwd(cwd, sizeof(cwd))) {
+                std::string base(cwd);
+                if (!base.empty() && base[base.size() - 1] != '/')
+                    base += '/';
+                out = base + (out[0] == '/' ? out.substr(1) : out);
+            }
+        }
         return out;
     }
 #endif

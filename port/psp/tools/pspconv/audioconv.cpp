@@ -372,6 +372,18 @@ bool convertSfx(const std::string &srcAudio, const std::string &dstAudio, Report
             if (report.advance)
                 report.advance(BANK_HEADER + b.bytes);
         }
+        // the end to a 2048-byte sector and two more: the game's bank loader reads two sectors past a bank's end
+        {
+            static const uint8_t zero[2048] = {0};
+            size_t pad = (size_t)((2048 - position % 2048) % 2048) + 2 * 2048;
+            while (pad > 0 && !failed) {
+                size_t n = pad < sizeof(zero) ? pad : sizeof(zero);
+                if (fwrite(zero, 1, n, out) != n)
+                    failed = true;
+                pad -= n;
+                position += (uint32_t)n;
+            }
+        }
         fclose(in);
         if (fclose(out) != 0 || failed) {
             error = "can't write " + fs::join(dstSfx, packs[p]) + " (disk full?)";

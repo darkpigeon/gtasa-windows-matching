@@ -158,6 +158,11 @@ void CAudioEngine::Reset()
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
     }
     else if (IsAmbienceTrackActive())
@@ -173,6 +178,11 @@ void CAudioEngine::Reset()
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
     }
 
@@ -474,6 +484,11 @@ void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
     }
     else if (IsAmbienceTrackActive())
@@ -489,6 +504,11 @@ void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
     }
 
@@ -510,6 +530,11 @@ void CAudioEngine::StopCutsceneTrack(Bool8 bWaitForFinish)
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
 
         if (m_nActiveRadioStationBeforeCutscene >= 0)
@@ -556,6 +581,11 @@ void CAudioEngine::PreloadBeatTrack(Int16 BeatTrack)
         {
             AERadioTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
     }
     else if (IsAmbienceTrackActive())
@@ -571,6 +601,11 @@ void CAudioEngine::PreloadBeatTrack(Int16 BeatTrack)
         {
             AECutsceneTrackManager.Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
         }
     }
 

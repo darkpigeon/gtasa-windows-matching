@@ -195,6 +195,11 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
         {
             Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+            // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+            // sound's threads (the stream thread loading this track) no time, and the game froze here
+            Sleep(1);
+#endif
             // A fix of PC's own bug (#4427): if the stream thread couldn't open this track (its pack missing), it
             // reports no track, with this track as the one it was asked for, and the track never becomes ready, so
             // the wait (LOAD_CUTSCENE's) spun for good and the game froze. The wait ends there instead, and the track

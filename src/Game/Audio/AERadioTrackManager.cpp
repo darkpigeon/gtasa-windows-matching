@@ -335,6 +335,11 @@ void CAERadioTrackManager::Service(int TrackPlayTime)
             {
                 Service(AEAudioHardware.GetTrackPlayTime());
                 AEAudioHardware.Service();
+#if defined(PLATFORM_PSP)
+                // the PSP runs the highest-priority ready thread until it waits: a loop that never waits left the
+                // sound's threads (the stream thread loading this track) no time, and the game froze here
+                Sleep(1);
+#endif
             }
             StartRadio(m_ActiveSettings.StationID, m_ActiveSettings.BassSetting, m_ActiveSettings.BassFactor, true);
         }

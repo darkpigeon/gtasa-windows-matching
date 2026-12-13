@@ -55,14 +55,22 @@ bool ReadAt(int image, void *buffer, unsigned int bytes, unsigned int offset)
         SceUID file = imageFiles[image];
         if (file >= 0 && sceIoLseek32(file, offset, PSP_SEEK_SET) == (int)offset) {
             unsigned int total = 0;
+            int got = 1;
             while (total < bytes) {
-                int got = sceIoRead(file, (char *)buffer + total, bytes - total);
+                got = sceIoRead(file, (char *)buffer + total, bytes - total);
                 if (got <= 0)
                     break;
                 total += got;
             }
             if (total == bytes)
                 return true;
+            if (got == 0) {
+                // the file's end: a read that runs past it gets what's there and zeros, as PC's ReadFile gives a short
+                // read and no error (the sound banks' loader asks for two sectors more than a bank, the pack's last
+                // bank's included)
+                memset((char *)buffer + total, 0, bytes - total);
+                return true;
+            }
         }
         // the suspend closed it (or the read failed): open it again, once
         if (file >= 0)
