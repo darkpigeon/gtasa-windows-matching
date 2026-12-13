@@ -38,6 +38,8 @@ PspTune pspTune;
 float pspDynDrawDistance = 300.0f;
 float pspDynLodScale = 1.0f;
 unsigned int pspProf[PSPPROF_SLOTS];
+unsigned int pspCount[PSPCOUNT_SLOTS];
+unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;
 
 static SceUID mainThread;
 static int heapTotalKB;
@@ -663,8 +665,15 @@ void pspAutoQualityFrame(unsigned int frameUs)
         if (pspDynLodScale > pspTune.lodScale) pspDynLodScale = pspTune.lodScale;
         CRenderer::SetLodDistanceScale(pspDynLodScale);
     }
+    for (int i = 0; i < PSPPROF_SLOTS; i++)
+        pspProfSum[i] += pspProf[i];
+    for (int i = 0; i < PSPCOUNT_SLOTS; i++)
+        pspCountSum[i] += pspCount[i];
+    pspProfSumFrames += frames;
+    pspProfSumUs += sumUs;
     frames = slowFrames = fastFrames = sumUs = 0;
     memset(pspProf, 0, sizeof(pspProf));
+    memset(pspCount, 0, sizeof(pspCount));
 }
 
 // the densities, from the game's start of play (osw_psp.cpp's GS_INIT_PLAYING_GAME, and when the menu's change them)

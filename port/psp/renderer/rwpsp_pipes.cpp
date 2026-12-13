@@ -1197,12 +1197,16 @@ RwBool SkinNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
     RpHAnimHierarchy *hierarchy = RpSkinAtomicGetHAnimHierarchy(atomic);
     if (!skin || !hierarchy)
         return AtomicNodeBody(NULL, params);
+    unsigned int start = pspTimeUs();
     RwPspInstance *inst = rwPspInstanceGeometry(atomic, geometry, true);
     if (!inst)
         return TRUE;
     PrepareSkinMatrices(atomic, skin, hierarchy);
     bool lit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
     rwPspDrawInstance(atomic, geometry, inst, geometry->flags, lit);
+    // (the log's: the skin's matrices, lights and batches; and the batches drawn)
+    pspProf[PSPPROF_SKIN] += pspTimeUs() - start;
+    pspCount[PSPCOUNT_SKIN_BATCHES] += inst->numBatches;
     return TRUE;
 }
 

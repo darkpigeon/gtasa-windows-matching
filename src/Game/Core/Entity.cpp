@@ -642,10 +642,16 @@ bool PspCrowdRebase(CEntity *pEntity)
         return false;
     pspCrowdState[index] = 1;
     RwMatrix *pLtm = RwFrameGetLTM(RpClumpGetFrame((RpClump *)pEntity->m_pRwObject));
+    RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)pEntity->m_pRwObject);
+    // (a hierarchy whose matrices are the root's local space moves with the ped as they are: nothing to do)
+    if (pHierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES)
+    {
+        pspCrowdLtm[index] = *pLtm;
+        return true;
+    }
     RwMatrix inverse, delta, moved;
     RwMatrixInvert(&inverse, &pspCrowdLtm[index]);
     RwMatrixMultiply(&delta, &inverse, pLtm);
-    RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)pEntity->m_pRwObject);
     RwMatrix *pMatrices = RpHAnimHierarchyGetMatrixArray(pHierarchy);
     for (int32 i = 0; i < pHierarchy->numNodes; i++)
     {
@@ -673,16 +679,25 @@ void CEntity::UpdateRpHAnim()
     if (IsClumpSkinned((RpClump *)m_pRwObject))
     {
 #ifdef PLATFORM_PSP
+        unsigned int pspT = pspTimeUs();
         if (PspCrowdRebase(this))
+        {
+            pspCount[PSPCOUNT_REBASED]++;
+            pspProf[PSPPROF_POSE] += pspTimeUs() - pspT;
             return;
+        }
 #endif
         if (!m_nFlags.bDontUpdateHierarchy)
         {
             RpHAnimHierarchyUpdateMatrices(GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)m_pRwObject));
 #ifdef PLATFORM_PSP
             PspCrowdPosed(this);
+            pspCount[PSPCOUNT_POSED]++;
 #endif
         }
+#ifdef PLATFORM_PSP
+        pspProf[PSPPROF_POSE] += pspTimeUs() - pspT;
+#endif
     }
 }
 
@@ -708,12 +723,18 @@ void CEntity::UpdateAnim()
                     {
                         gbPspAnimAdvanceOnly = true;
                         RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(), true);
-                        // (false when it ran the full update after all: its keyframes were stale)
-                        if (!gbPspAnimAdvanceOnly)
+                        // (false when it ran the full update after all: its keyframes were stale). Advanced only, its
+                        // skeleton is rebased, not posed, this frame (UpdateRpHAnim). This was the wrong way round: a
+                        // ped advanced only was posed in full from its old keyframes, which saved the blend but not
+                        // the pose, and one updated in full was rebased instead of posed
+                        if (gbPspAnimAdvanceOnly)
                             pspCrowdState[PspCrowdIndex(this)] = 2;
+                        pspCount[gbPspAnimAdvanceOnly ? PSPCOUNT_ANIM_ADVANCED : PSPCOUNT_ANIM_FULL]++;
                         gbPspAnimAdvanceOnly = false;
                         return;
                     }
+                    if (GetIsTypePed())
+                        pspCount[PSPCOUNT_ANIM_FULL]++;
 #endif
                     RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(),
                                                      !m_nFlags.bOffscreen);

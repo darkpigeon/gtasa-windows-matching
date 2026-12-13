@@ -1,4 +1,7 @@
 #include "World.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 // copped.h right after World.h: the original's World.obj starts with ~CPtrListDoubleLink (5630f0), then
 // CEntity::GetWasPostponed and CTaskComplexDestroyCar::GetTargetVehicle (563100/563110)
 #include "../Peds/copped.h"
@@ -1747,7 +1750,15 @@ void CWorld::Process()
         pNode = pNode->GetNextPtr();
 
         if (!pEntity->m_nFlags.bRemoveFromWorld)
+        {
+#if defined(PLATFORM_PSP)
+            unsigned int pspT = pspTimeUs();
             pEntity->UpdateAnim();
+            pspProf[PSPPROF_ANIM] += pspTimeUs() - pspT;
+#else
+            pEntity->UpdateAnim();
+#endif
+        }
     }
 
     pNode = ms_listMovingEntityPtrs.GetHeadPtr();
@@ -1762,7 +1773,17 @@ void CWorld::Process()
         }
         else
         {
+#if defined(PLATFORM_PSP)
+            unsigned int pspT = pspTimeUs();
             pEntity->ProcessControl();
+            unsigned int pspSpent = pspTimeUs() - pspT;
+            if (pEntity->GetIsTypePed())
+                pspProf[PSPPROF_PEDS] += pspSpent;
+            else if (pEntity->GetIsTypeVehicle())
+                pspProf[PSPPROF_CARS] += pspSpent;
+#else
+            pEntity->ProcessControl();
+#endif
 
             if (pEntity->GetIsStatic())
                 ((CPhysical *)pEntity)->RemoveFromMovingList();
@@ -1806,6 +1827,9 @@ void CWorld::Process()
     }
 
     g_LoadMonitor.StartTimer(eCollision);
+#if defined(PLATFORM_PSP)
+    unsigned int pspCollisionStart = pspTimeUs();
+#endif
 
     if (CReplay::Mode != REPLAY_MODE_PLAYBACK)
     {
@@ -1932,6 +1956,9 @@ void CWorld::Process()
     }
 
     g_LoadMonitor.EndTimer(eCollision);
+#if defined(PLATFORM_PSP)
+    pspProf[PSPPROF_COLLISION] += pspTimeUs() - pspCollisionStart;
+#endif
 
     CVehicleRecording::SaveOrRetrieveDataForThisFrame();
 

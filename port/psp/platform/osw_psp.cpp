@@ -1042,6 +1042,26 @@ static void PspLogHeartbeat()
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
            rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+    // where the frames' time went in these 10 seconds (microseconds a frame): the frame, the game's processing and
+    // what in it (the animations, the peds' and the cars' control, the collision; the skeletons' posing, some of
+    // which is in the render), the render and its skinned models, the effects, the 2D, the wait for the GE; and the
+    // peds' animations per frame: updated fully or advanced only (crowd mode), the skeletons posed or rebased
+    if (pspProfSumFrames) {
+        unsigned f = pspProfSumFrames;
+        const unsigned *p = pspProfSum, *c = pspCountSum;
+        pspLog("time: frame %u us (%.1f fps); process %u (animations %u, peds %u, cars %u, collision %u), skeletons "
+               "%u, render %u (skinned %u), effects %u, 2d %u, GE wait %u; a frame: %.1f animations full, %.1f "
+               "advanced, %.1f skeletons posed, %.1f rebased, %.1f skinned batches\n",
+               pspProfSumUs / f, f * 1e6f / (pspProfSumUs ? pspProfSumUs : 1), p[PSPPROF_PROCESS] / f,
+               p[PSPPROF_ANIM] / f, p[PSPPROF_PEDS] / f, p[PSPPROF_CARS] / f, p[PSPPROF_COLLISION] / f,
+               p[PSPPROF_POSE] / f, p[PSPPROF_RENDER] / f, p[PSPPROF_SKIN] / f, p[PSPPROF_EFFECTS] / f,
+               p[PSPPROF_2D] / f, p[PSPPROF_GEWAIT] / f, (float)c[PSPCOUNT_ANIM_FULL] / f,
+               (float)c[PSPCOUNT_ANIM_ADVANCED] / f, (float)c[PSPCOUNT_POSED] / f, (float)c[PSPCOUNT_REBASED] / f,
+               (float)c[PSPCOUNT_SKIN_BATCHES] / f);
+        memset(pspProfSum, 0, sizeof(pspProfSum));
+        memset(pspCountSum, 0, sizeof(pspCountSum));
+        pspProfSumFrames = pspProfSumUs = 0;
+    }
     // the GE's list running out in these 10 seconds: its frames, and what was left out (the models, the clipped
     // meshes, the 3D's immediate drawing, the 2D: the HUD)
     extern unsigned int rwPspListFullFrames, rwPspListDropped[4];

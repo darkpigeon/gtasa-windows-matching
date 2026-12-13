@@ -77,9 +77,25 @@ enum
     PSPPROF_GEWAIT,    // the GE: waiting for the last frame's list to finish
     PSPPROF_STREAM,    // the CD stream's reads (its thread's)
     PSPPROF_AUDIO,     // the mixer's (its thread's)
-    PSPPROF_SLOTS = 8
+    // inside PROCESS (CWorld::Process):
+    PSPPROF_ANIM,      // the animations' update (CEntity::UpdateAnim: keyframes found, blended)
+    PSPPROF_PEDS,      // the peds' ProcessControl (their tasks, AI, physics)
+    PSPPROF_CARS,      // the vehicles' ProcessControl
+    PSPPROF_COLLISION, // the moving entities' collision passes
+    // inside PROCESS or RENDER:
+    PSPPROF_POSE,      // the skeletons' bone matrices (CEntity::UpdateRpHAnim)
+    // inside RENDER:
+    PSPPROF_SKIN,      // the skinned models' draws (the peds'): their batches and bone matrices to the GE
+    PSPPROF_SLOTS = 16
 };
 extern unsigned int pspProf[PSPPROF_SLOTS];
+// per frame, summed like pspProf: peds' animations fully updated, advanced only (crowd mode), skeletons posed,
+// rebased (crowd mode), skinned batches drawn
+enum { PSPCOUNT_ANIM_FULL, PSPCOUNT_ANIM_ADVANCED, PSPCOUNT_POSED, PSPCOUNT_REBASED, PSPCOUNT_SKIN_BATCHES,
+       PSPCOUNT_SLOTS };
+extern unsigned int pspCount[PSPCOUNT_SLOTS];
+// the last 10 seconds' sums (the log's "time:" line, osw_psp.cpp's heartbeat), whatever show_fps is
+extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;
 #define PSPPROF_DECL unsigned int pspT_ = pspTimeUs()
 #define PSPPROF_LAP(n)                         \
     do {                                       \
