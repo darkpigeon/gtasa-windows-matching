@@ -3,7 +3,7 @@
 #   cmake -S port/psp/tools/pspconv -B build-pspconv -DCMAKE_BUILD_TYPE=Release && cmake --build build-pspconv
 # pspconv: the command line. SAPSPConverter: the window (Windows only).
 # Cross-compiling the Windows programs on Linux:
-#   cmake -S port/psp/tools/pspconv -B build-pspconv-win -DCMAKE_TOOLCHAIN_FILE=port/psp/tools/pspconv/mingw-w64.cmake
+#   cmake -S port/psp/tools/pspconv -B build-pspconv-win -DCMAKE_TOOLCHAIN_FILE=$PWD/port/psp/tools/pspconv/mingw-w64.cmake
 cmake_minimum_required(VERSION 3.10)
 project(sapspconv C CXX)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

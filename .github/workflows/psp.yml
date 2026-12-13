@@ -95,7 +95,7 @@ jobs:
             configure: ''
           - name: Windows
             artifact: converter-windows
-            configure: -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/port/psp/tools/pspconv/mingw-w64.cmake
+            configure: -DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/port/psp/tools/pspconv/mingw-w64.cmake
     steps:
       - uses: actions/checkout@v4
         with:

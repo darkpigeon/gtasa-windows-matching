@@ -101,8 +101,10 @@ target_compile_options(gtasa_renderware PRIVATE -w)
 # The game's third-party libraries, as the other builds compile them: thirdparty/prepared's libjpeg and libpng (with
 # the game's patches), zlib as it is; libpng's pngrwreal.h (MSVC inline asm) is the port's own
 set(THIRDPARTY_OUT ${CMAKE_CURRENT_BINARY_DIR}/thirdparty)
-file(COPY ${ROOT}/thirdparty/prepared/libpng-1.0.12 DESTINATION ${THIRDPARTY_OUT})
-file(COPY ${PORT}/thirdparty/pngrwreal.h DESTINATION ${THIRDPARTY_OUT}/libpng-1.0.12)
+# (pngrwreal.h left out of the copy and written on its own: file(COPY) skips a file whose copy has the same time, which
+# a fresh checkout's two pngrwreal.h can have, and the MSVC one stayed)
+file(COPY ${ROOT}/thirdparty/prepared/libpng-1.0.12 DESTINATION ${THIRDPARTY_OUT} PATTERN pngrwreal.h EXCLUDE)
+configure_file(${PORT}/thirdparty/pngrwreal.h ${THIRDPARTY_OUT}/libpng-1.0.12/pngrwreal.h COPYONLY)
 file(GLOB JPEG_SOURCES ${ROOT}/thirdparty/prepared/jpeg-6b/j*.c)
 list(FILTER JPEG_SOURCES EXCLUDE REGEX "/(jmemansi|jmemdos|jmemmac|jmemname|jpegtran)\\.c$")
 file(GLOB ZLIB_SOURCES ${ROOT}/thirdparty/zlib-1.1.3/*.c)
