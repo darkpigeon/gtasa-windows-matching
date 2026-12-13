@@ -18,7 +18,7 @@ struct PspTune
     float nearClip;         // the camera's near plane (PC 0.1 to 0.9 by camera), further = less depth fighting
     int audio;              // the sound on or off
     int music;              // the streams: radio, cutscene music, mission speech (MP3 on the Media Engine)
-    int sfxCacheKB;         // memory for the sound effect banks
+    int spareKB;            // memory kept free when the streaming budget is worked out (spare_kb)
     int audioRate;          // the mixer's output rate: 44100, 22050
     int streamingKB;        // memory for streamed models and textures (0: what's left, platform/main_psp.cpp)
     int autoQuality;        // lowers the draw distance and model detail when a frame is late

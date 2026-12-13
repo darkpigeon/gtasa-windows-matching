@@ -186,7 +186,7 @@ PSP-1000):
 
 `draw_distance`, `min_draw_distance` (auto quality's floor), `lod_scale`, `ped_density`, `car_density`, `shadows` (0
 off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `car_reflections`, `heat_haze`,
-`colour_filter`, `near_clip`, `audio`, `music`, `sfx_cache_kb`, `audio_rate` (44100 or 22050), `streaming_kb` (0: what's
+`colour_filter`, `near_clip`, `audio`, `music`, `spare_kb` (memory kept free when the streaming budget is worked out, on top of its reserve: 1170, 438 on the PSP-1000; more means more free memory and fewer models kept loaded. It was `sfx_cache_kb`, which only ever did this: the sound effects' memory is sized by the converted packs, 2.2 MB, and taken before the budget; an older file's value becomes the `spare_kb` it amounted to, 2/7 of it), `audio_rate` (44100 or 22050), `streaming_kb` (0: what's
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and

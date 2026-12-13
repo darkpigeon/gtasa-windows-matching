@@ -233,8 +233,11 @@ int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
 // ---- the performance settings ----
 
 // psp_settings.txt's version: 2 has rw_arena_kb's default of 512 (version 1, and files without a version, were written
-// with 1024, the default before 7aed13f; their 1024 becomes 512)
-#define PSP_SETTINGS_VERSION 2
+// with 1024, the default before 7aed13f; their 1024 becomes 512); 3 has spare_kb in place of sfx_cache_kb (whose
+// value, which only ever held memory back from the streaming budget, becomes the spare_kb it amounted to)
+#define PSP_SETTINGS_VERSION 3
+// what sfx_cache_kb held back with the converter's ADPCM sound packs (2/7 of it): the spare_kb of an older file
+#define PSP_SPARE_FROM_SFX_CACHE(kb) ((kb) * 2 / 7)
 
 static void TuneDefaults(PspTune *t)
 {
@@ -247,7 +250,7 @@ static void TuneDefaults(PspTune *t)
     t->shadows = 0;
     t->particles = 0;
     t->carReflections = 0;
-    t->sfxCacheKB = 1536;
+    t->spareKB = 438;  // (sfx_cache_kb 1536's, before)
     t->audioRate = 22050;
     t->streamingKB = 0;
     t->fpsTarget = 20;
@@ -261,7 +264,7 @@ static void TuneDefaults(PspTune *t)
     t->shadows = 1;
     t->particles = 0;
     t->carReflections = 0;
-    t->sfxCacheKB = 4096;
+    t->spareKB = 1170;  // (sfx_cache_kb 4096's, before)
     t->audioRate = 44100;
     t->streamingKB = 0;
     t->fpsTarget = 30;
@@ -315,7 +318,7 @@ static const TuneKey tuneKeys[] = {
     {"near_clip", &pspTune.nearClip, NULL, "the camera's near plane in metres (0.1 - 2.0)"},
     {"audio", NULL, &pspTune.audio, "1 sound on, 0 off"},
     {"music", NULL, &pspTune.music, "1 radio, cutscenes and mission speech (MP3 streams), 0 off"},
-    {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB, "memory kept back for the sound effects (1024 - 8192; ADPCM sound packs need a quarter)"},
+    {"spare_kb", NULL, &pspTune.spareKB, "memory kept free for the game when the streaming budget (streaming_kb 0) is worked out, on top of its fixed reserve: more = more free memory, fewer models and textures kept loaded; less = the opposite. The sound effects' memory is fixed by the converted sound packs and isn't this"},
     {"audio_rate", NULL, &pspTune.audioRate, "44100 or 22050 (less CPU for the mixer)"},
     {"streaming_kb", NULL, &pspTune.streamingKB, "memory for streamed models and textures, 0 = what's left (best)"},
     {"auto_quality", NULL, &pspTune.autoQuality, "1 lowers the draw distance and detail when a frame takes too long, 0 fixed"},
@@ -374,11 +377,14 @@ void pspLoadTune(void)
     char line[200];
     int found = 0;
     pspTune.settingsVersion = 1;  // (a file without the key: written before it)
+    int oldSfxCacheKB = -1;       // an older file's sfx_cache_kb
     while (fgets(line, sizeof(line), f)) {
         char name[64];
         float value;
         if (line[0] == '#' || sscanf(line, "%63s %f", name, &value) != 2)
             continue;
+        if (strcmp(name, "sfx_cache_kb") == 0)
+            oldSfxCacheKB = (int)value;
         for (int k = 0; k < numTuneKeys; k++) {
             if (strcmp(name, tuneKeys[k].name) != 0)
                 continue;
@@ -392,9 +398,11 @@ void pspLoadTune(void)
     fclose(f);
     // an older file's old defaults brought up to date
     bool migrated = false;
-    if (pspTune.settingsVersion < 2) {
-        if (pspTune.rwArenaKB == 1024)
-            pspTune.rwArenaKB = 512;
+    if (pspTune.settingsVersion < 2 && pspTune.rwArenaKB == 1024)
+        pspTune.rwArenaKB = 512;
+    if (pspTune.settingsVersion < 3 && oldSfxCacheKB >= 0)
+        pspTune.spareKB = PSP_SPARE_FROM_SFX_CACHE(oldSfxCacheKB < 512 ? 512 : oldSfxCacheKB);
+    if (pspTune.settingsVersion < PSP_SETTINGS_VERSION) {
         pspTune.settingsVersion = PSP_SETTINGS_VERSION;
         migrated = true;
     }
@@ -404,7 +412,7 @@ void pspLoadTune(void)
     // what can't work is brought back in range
     if (pspTune.drawDistance < 80.0f) pspTune.drawDistance = 80.0f;
     if (pspTune.minDrawDistance > pspTune.drawDistance) pspTune.minDrawDistance = pspTune.drawDistance;
-    if (pspTune.sfxCacheKB < 512) pspTune.sfxCacheKB = 512;
+    if (pspTune.spareKB < 0) pspTune.spareKB = 0;
     if (pspTune.audioRate != 22050) pspTune.audioRate = 44100;
     if (pspTune.fpsTarget != 20) pspTune.fpsTarget = 30;
     if (pspTune.cpuMhz != 222 && pspTune.cpuMhz != 266) pspTune.cpuMhz = 333;
@@ -483,27 +491,29 @@ void pspMemStep(const char *what)
     pspLog("memory step, %s: %+d KB (heap in use %u KB)\n", what, delta / 1024, now / 1024);
 }
 
-// Streamed models and textures get what's left once the game's fixed data is in, less what the sound, the GE's
-// display lists and the CD stream need, and a reserve the memory guard keeps free for the game's own allocations
+// Streamed models and textures get what's left once the game's fixed data is in, less what the GE's display lists, the
+// CD stream and the audio's streams need, a reserve the memory guard keeps free for the game's own allocations, and
+// spare_kb. (The sound effects' memory, sized by the converted sound packs' BANKSLOT.DAT, is taken at the sound's start,
+// before this: it's already out of the free heap)
 int pspStreamingBudget(void)
 {
     if (pspTune.streamingKB > 0)
         return pspTune.streamingKB * 1024;
     int free = pspFreeHeapKB();
     // the fixed data still to come after stream.ini is read (the IPLs' buildings, the paths, the collision's boxes),
-    // the sound's caches and a reserve
+    // the audio's and a reserve, then spare_kb
 #ifdef GTASA_PSP_LITE
-    int budget = free - 6 * 1024 - 1024;
+    int budget = free - 6 * 1024 - 1024 - pspTune.spareKB;
     if (pspTune.audio)
-        budget -= (pspSfxAdpcm() ? pspTune.sfxCacheKB * 2 / 7 : pspTune.sfxCacheKB) + 512;
+        budget -= 512;
     if (budget < 4 * 1024)
         budget = 4 * 1024;
 #else
     // (the fixed data and reserve were 12 MB: a Ryder and Tagging up Turf run, cutscenes included, never had less than
     // 11.8 MB free in play while the streaming churned at its budget, so 2 MB of them went to the streaming)
-    int budget = free - 10 * 1024 - 2048;
+    int budget = free - 10 * 1024 - 2048 - pspTune.spareKB;
     if (pspTune.audio)
-        budget -= (pspSfxAdpcm() ? pspTune.sfxCacheKB * 2 / 7 : pspTune.sfxCacheKB) + 1536;
+        budget -= 1536;
     if (budget < 10 * 1024)
         budget = 10 * 1024;
 #endif
