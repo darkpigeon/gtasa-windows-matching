@@ -987,7 +987,15 @@ void Idle(void *param)
 
     CGame::Process();
 
+#if defined(PLATFORM_PSP)
+    {
+        unsigned int pspT = pspTimeUs();
+        AudioEngine.Service();
+        pspProf[PSPPROF_AUDIOSVC] += pspTimeUs() - pspT;
+    }
+#else
     AudioEngine.Service();
+#endif
 
     SetLightsWithTimeOfDayColour(Scene.world);
 #if defined(PLATFORM_PSP)
@@ -1004,10 +1012,22 @@ void Idle(void *param)
         pos.y = RsGlobal.screenHeight * 0.5f;
         RsMouseSetPos(&pos);
 
+#if defined(PLATFORM_PSP)
+        {
+            unsigned int pspT = pspTimeUs();
+            CRenderer::ConstructRenderList();
+            unsigned int pspT2 = pspTimeUs();
+            pspProf[PSPPROF_RENDERLIST] += pspT2 - pspT;
+            CRenderer::PreRender();
+            CWorld::ProcessPedsAfterPreRender();
+            pspProf[PSPPROF_PRERENDER] += pspTimeUs() - pspT2;
+        }
+#else
         CRenderer::ConstructRenderList();
 
         CRenderer::PreRender();
         CWorld::ProcessPedsAfterPreRender();
+#endif
 
 #if defined(PLATFORM_PSP)
         // PC's real-time shadows (a render to texture of each ped and car near the camera) only with the tune's

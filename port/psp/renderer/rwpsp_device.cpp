@@ -242,6 +242,8 @@ void FinishFrame()
     unsigned int used = (unsigned int)sceGuCheckList();
     if (used > rwPspListMaxBytes)
         rwPspListMaxBytes = used;
+    pspCount[PSPCOUNT_DRAWS] += rwPspDrawCalls;
+    pspCount[PSPCOUNT_TRIANGLES] += rwPspTriangles;
     if (frameDropped) {
         rwPspListFullFrames++;
         for (int k = 0; k < RWPSP_LIST_KINDS; k++)

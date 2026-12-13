@@ -635,13 +635,18 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
             entry = NULL;
         } else {
             if (geometry->lockedSinceLastInst) {
+                // (the vertices again: its colours changed, the night's mixed in)
+                unsigned int start = pspTimeUs();
                 Reinstance(inst, geometry);
                 geometry->lockedSinceLastInst = 0;
+                pspProf[PSPPROF_INSTANCE] += pspTimeUs() - start;
+                pspCount[PSPCOUNT_REINSTANCED]++;
             }
             RwResourcesUseResEntry(entry);
             return inst;
         }
     }
+    unsigned int start = pspTimeUs();
     entry = RwResourcesAllocateResEntry(geometry, &geometry->repEntry, sizeof(RwPspInstance), DestroyInstance);
     if (!entry)
         return NULL;
@@ -661,6 +666,8 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
         return NULL;
     }
     geometry->lockedSinceLastInst = 0;
+    pspProf[PSPPROF_INSTANCE] += pspTimeUs() - start;
+    pspCount[PSPCOUNT_INSTANCED]++;
     return inst;
 }
 
@@ -967,7 +974,20 @@ void Multiply(ScePspFMatrix4 *out, const ScePspFMatrix4 &a, const ScePspFMatrix4
 }
 
 // a mesh's triangles: the ones the GE would drop clipped here, the others drawn as they are
+void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world);
+
 void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world)
+{
+    // (the log's: the CPU's clipping, its meshes and their triangles, each one tested)
+    unsigned int start = pspTimeUs();
+    DrawClippedBody(inst, mesh, world);
+    pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
+    pspCount[PSPCOUNT_CLIP_MESHES]++;
+    pspCount[PSPCOUNT_CLIP_TRIANGLES] +=
+        mesh.primitive == GU_TRIANGLE_STRIP ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
+}
+
+void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world)
 {
     Clipper clip;
     clip.inst = inst;

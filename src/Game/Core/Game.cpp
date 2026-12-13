@@ -1,6 +1,13 @@
 #include <string.h>
 #include <vector>
 #include "Game.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+// (the PSP's frame profiler: a call's time in a pspProf slot)
+#define PSP_TIMED(slot, call) do { unsigned int pspT_ = pspTimeUs(); call; pspProf[slot] += pspTimeUs() - pspT_; } while (0)
+#else
+#define PSP_TIMED(slot, call) call
+#endif
 #include "Camera.h"
 #include "Clock.h"
 #include "FileMgr.h"
@@ -548,7 +555,7 @@ void CGame::Process()
     g_LoadMonitor.BeginFrame();
 
     millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
-    CStreaming::Update();
+    PSP_TIMED(PSPPROF_STREAMING, CStreaming::Update());
     millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
 
     CCutsceneMgr::Update();
@@ -574,7 +581,7 @@ void CGame::Process()
 
         CWeather::Update();
 
-        CTheScripts::Process();
+        PSP_TIMED(PSPPROF_SCRIPTS, CTheScripts::Process());
 
         CCollision::Update();
 
@@ -598,18 +605,18 @@ void CGame::Process()
         if (millisecondTimer < GAME_STREAMING_BUSY_TIME)
         {
             millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
-            CPopulation::Update(true);
+            PSP_TIMED(PSPPROF_POPULATION, CPopulation::Update(true));
             millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
         }
         else
         {
-            CPopulation::Update(false);
+            PSP_TIMED(PSPPROF_POPULATION, CPopulation::Update(false));
         }
 
         CWeapon::UpdateWeapons();
 
         if (!CCutsceneMgr::IsCutsceneRunning())
-            CTheCarGenerators::Process();
+            PSP_TIMED(PSPPROF_POPULATION, CTheCarGenerators::Process());
 
         if (CReplay::Mode != REPLAY_MODE_PLAYBACK)
             CCranes::UpdateCranes();
@@ -621,9 +628,9 @@ void CGame::Process()
 
         CUserDisplay::Process();
 
-        CReplay::Update();
+        PSP_TIMED(PSPPROF_REPLAY, CReplay::Update());
 
-        CWorld::Process();
+        PSP_TIMED(PSPPROF_WORLD, CWorld::Process());
 
         // ME (#3296): libGTASA's eOldMode, eMode, TotalCarsOnMap, bCpraceActive and bHeist4Active are mobile's traffic
         // setting (MobileSettings MS_Traffic) and cprace/heist4 car density here (Android's text), which PC doesn't
@@ -653,7 +660,7 @@ void CGame::Process()
             g_InterestingEvents.ScanForNearbyEntities();
 
         if (replayNotInProgress())
-            TheCamera.Process();
+            PSP_TIMED(PSPPROF_CAMERA, TheCamera.Process());
         else
             TheCamera.ProcessFade();
 
@@ -675,7 +682,7 @@ void CGame::Process()
 
         CShadows::UpdatePermanentShadows();
 
-        CPlantMgr::Update(TheCamera.GetPosition());
+        PSP_TIMED(PSPPROF_PLANTS, CPlantMgr::Update(TheCamera.GetPosition()));
 
         CCustomBuildingRenderer::Update();
 
@@ -690,13 +697,16 @@ void CGame::Process()
         if (CReplay::Mode != REPLAY_MODE_PLAYBACK)
         {
             if (millisecondTimer < GAME_STREAMING_BUSY_TIME)
-                CCarCtrl::GenerateRandomCars();
+                PSP_TIMED(PSPPROF_POPULATION, CCarCtrl::GenerateRandomCars());
 
             CRoadBlocks::GenerateRoadBlocks();
             CCarCtrl::RemoveDistantCars();
             CCarCtrl::RemoveCarsIfThePoolGetsFull();
         }
 
+#if defined(PLATFORM_PSP)
+        unsigned int pspFxStart = pspTimeUs();
+#endif
         g_fx.Update(TheCamera.m_pRwCamera, CTimer::GetTimeStepInSeconds());
 
         g_breakMan.Update(CTimer::ms_fTimeStep);
@@ -706,6 +716,9 @@ void CGame::Process()
         g_procObjMan.Update();
 
         g_waterCreatureMan.Update(CTimer::GetTimeStepInSeconds());
+#if defined(PLATFORM_PSP)
+        pspProf[PSPPROF_FX] += pspTimeUs() - pspFxStart;
+#endif
     }
 
     CWaterLevel::PreRenderWater();

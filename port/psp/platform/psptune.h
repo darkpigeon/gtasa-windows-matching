@@ -86,13 +86,30 @@ enum
     PSPPROF_POSE,      // the skeletons' bone matrices (CEntity::UpdateRpHAnim)
     // inside RENDER:
     PSPPROF_SKIN,      // the skinned models' draws (the peds'): their batches and bone matrices to the GE
-    PSPPROF_SLOTS = 16
+    // inside PROCESS (CGame::Process):
+    PSPPROF_STREAMING, // CStreaming::Update: the models and textures read and made (their TXDs, collision)
+    PSPPROF_SCRIPTS,   // CTheScripts::Process
+    PSPPROF_POPULATION,// peds and cars made and removed (CPopulation, the car generators, random cars)
+    PSPPROF_REPLAY,    // CReplay::Update: the replay's recording
+    PSPPROF_WORLD,     // CWorld::Process: ANIM, PEDS, CARS and COLLISION and the rest of it
+    PSPPROF_CAMERA,    // TheCamera.Process
+    PSPPROF_PLANTS,    // CPlantMgr::Update: the grass and the plants near the camera
+    PSPPROF_FX,        // g_fx.Update and the other managers at the end (breakables, interiors, objects, fish)
+    PSPPROF_AUDIOSVC,  // AudioEngine.Service (on the game's thread)
+    // inside RENDER:
+    PSPPROF_RENDERLIST,// CRenderer::ConstructRenderList: what's visible
+    PSPPROF_PRERENDER, // CRenderer::PreRender and the peds' after it (their skeletons posed, their weapons)
+    PSPPROF_CLIP,      // the meshes clipped on the CPU (a corner behind the camera or out of the guard band)
+    PSPPROF_INSTANCE,  // models made the GE's format the first time they're drawn (vertices, skin batches)
+    PSPPROF_SLOTS = 32
 };
 extern unsigned int pspProf[PSPPROF_SLOTS];
 // per frame, summed like pspProf: peds' animations fully updated, advanced only (crowd mode), skeletons posed,
 // rebased (crowd mode), skinned batches drawn
+// and draw calls, triangles, meshes clipped on the CPU and their triangles, models made the GE's format
 enum { PSPCOUNT_ANIM_FULL, PSPCOUNT_ANIM_ADVANCED, PSPCOUNT_POSED, PSPCOUNT_REBASED, PSPCOUNT_SKIN_BATCHES,
-       PSPCOUNT_SLOTS };
+       PSPCOUNT_DRAWS, PSPCOUNT_TRIANGLES, PSPCOUNT_CLIP_MESHES, PSPCOUNT_CLIP_TRIANGLES, PSPCOUNT_INSTANCED,
+       PSPCOUNT_REINSTANCED, PSPCOUNT_SLOTS };
 extern unsigned int pspCount[PSPCOUNT_SLOTS];
 // the last 10 seconds' sums (the log's "time:" line, osw_psp.cpp's heartbeat), whatever show_fps is
 extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;

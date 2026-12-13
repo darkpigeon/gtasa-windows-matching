@@ -1049,13 +1049,30 @@ static void PspLogHeartbeat()
     if (pspProfSumFrames) {
         unsigned f = pspProfSumFrames;
         const unsigned *p = pspProfSum, *c = pspCountSum;
-        pspLog("time: frame %u us (%.1f fps); process %u (animations %u, peds %u, cars %u, collision %u), skeletons "
-               "%u, render %u (skinned %u), effects %u, 2d %u, GE wait %u; a frame: %.1f animations full, %.1f "
-               "advanced, %.1f skeletons posed, %.1f rebased, %.1f skinned batches\n",
+        unsigned world = p[PSPPROF_WORLD], inWorld = p[PSPPROF_ANIM] + p[PSPPROF_PEDS] + p[PSPPROF_CARS] +
+                                                     p[PSPPROF_COLLISION];
+        unsigned processKnown = p[PSPPROF_STREAMING] + p[PSPPROF_SCRIPTS] + p[PSPPROF_POPULATION] + p[PSPPROF_REPLAY] +
+                                world + p[PSPPROF_CAMERA] + p[PSPPROF_PLANTS] + p[PSPPROF_FX] + p[PSPPROF_AUDIOSVC];
+        unsigned renderKnown = p[PSPPROF_RENDERLIST] + p[PSPPROF_PRERENDER];
+        pspLog("time: frame %u us (%.1f fps): process %u, render %u, effects %u, 2d %u, GE wait %u\n",
                pspProfSumUs / f, f * 1e6f / (pspProfSumUs ? pspProfSumUs : 1), p[PSPPROF_PROCESS] / f,
-               p[PSPPROF_ANIM] / f, p[PSPPROF_PEDS] / f, p[PSPPROF_CARS] / f, p[PSPPROF_COLLISION] / f,
-               p[PSPPROF_POSE] / f, p[PSPPROF_RENDER] / f, p[PSPPROF_SKIN] / f, p[PSPPROF_EFFECTS] / f,
-               p[PSPPROF_2D] / f, p[PSPPROF_GEWAIT] / f, (float)c[PSPCOUNT_ANIM_FULL] / f,
+               p[PSPPROF_RENDER] / f, p[PSPPROF_EFFECTS] / f, p[PSPPROF_2D] / f, p[PSPPROF_GEWAIT] / f);
+        pspLog("time: process: streaming %u, scripts %u, population %u, replay %u, world %u (animations %u, peds %u, "
+               "cars %u, collision %u, rest %u), camera %u, plants %u, fx %u, audio %u, rest %u\n",
+               p[PSPPROF_STREAMING] / f, p[PSPPROF_SCRIPTS] / f, p[PSPPROF_POPULATION] / f, p[PSPPROF_REPLAY] / f,
+               world / f, p[PSPPROF_ANIM] / f, p[PSPPROF_PEDS] / f, p[PSPPROF_CARS] / f, p[PSPPROF_COLLISION] / f,
+               (world > inWorld ? world - inWorld : 0) / f, p[PSPPROF_CAMERA] / f, p[PSPPROF_PLANTS] / f,
+               p[PSPPROF_FX] / f, p[PSPPROF_AUDIOSVC] / f,
+               (p[PSPPROF_PROCESS] > processKnown ? p[PSPPROF_PROCESS] - processKnown : 0) / f);
+        pspLog("time: render: render list %u, pre-render %u (skeletons %u), scene %u (skinned %u, clipped %u, made "
+               "for the GE %u); a frame: %u draws, %u triangles, %.1f meshes clipped (%u triangles), %.1f models made "
+               "for the GE, %.1f made again; peds: %.1f animations full, %.1f advanced, %.1f skeletons posed, %.1f "
+               "rebased, %.1f skinned batches\n",
+               p[PSPPROF_RENDERLIST] / f, p[PSPPROF_PRERENDER] / f, p[PSPPROF_POSE] / f,
+               (p[PSPPROF_RENDER] > renderKnown ? p[PSPPROF_RENDER] - renderKnown : 0) / f, p[PSPPROF_SKIN] / f,
+               p[PSPPROF_CLIP] / f, p[PSPPROF_INSTANCE] / f, c[PSPCOUNT_DRAWS] / f, c[PSPCOUNT_TRIANGLES] / f,
+               (float)c[PSPCOUNT_CLIP_MESHES] / f, c[PSPCOUNT_CLIP_TRIANGLES] / f, (float)c[PSPCOUNT_INSTANCED] / f,
+               (float)c[PSPCOUNT_REINSTANCED] / f, (float)c[PSPCOUNT_ANIM_FULL] / f,
                (float)c[PSPCOUNT_ANIM_ADVANCED] / f, (float)c[PSPCOUNT_POSED] / f, (float)c[PSPCOUNT_REBASED] / f,
                (float)c[PSPCOUNT_SKIN_BATCHES] / f);
         memset(pspProfSum, 0, sizeof(pspProfSum));
