@@ -131,8 +131,14 @@ CMenuManager::CMenuManager()
     m_field1ae8 = false;
     OS_Language = LANG_ENGLISH;
     m_PrefsLastUserTrackID = 0;
+#if defined(PLATFORM_PSP)
+    // the PSP has a pad and no mouse: the joypad's controls and cameras (the right stick turns the on-foot and the cars' cameras, R1 locks on), not PC's mouse camera
+    m_ControlMethod = CONTROL_METHOD_JOYPAD;
+    CCamera::m_bUseMouse3rdPerson = false;
+#else
     m_ControlMethod = 0;
     CCamera::m_bUseMouse3rdPerson = true;
+#endif
     ListSelection = 0;
     m_MainMenu = true;
     MousePosX = WinMousePosX;
@@ -3348,6 +3354,10 @@ void CMenuManager::SetDefaultPreferences(int8 ScreenToDefault)
         CVehicle::m_bEnableMouseSteering = false;
         CCamera::m_fMouseAccelHorzntl = MOUSE_ACCEL_DEFAULT;
         CCamera::m_bUseMouse3rdPerson = true;
+#if defined(PLATFORM_PSP)
+        m_ControlMethod = CONTROL_METHOD_JOYPAD;  // (the PSP's pad)
+        CCamera::m_bUseMouse3rdPerson = false;
+#endif
         CVehicle::m_bEnableMouseFlying = true;
         m_PrefsJoyLeftXInvert = false;
         m_PrefsJoyLeftYInvert = false;

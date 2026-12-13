@@ -380,6 +380,9 @@ void CMenuManager::LoadSettings()
                 if (Check1 == SETTINGS_CHECK1 && Check2 == SETTINGS_CHECK2 && Check3 == SETTINGS_CHECK3 &&
                     bValuesSaved)
                 {
+#if defined(PLATFORM_PSP)
+                    m_ControlMethod = CONTROL_METHOD_JOYPAD;  // (the PSP's pad, whatever the file says)
+#endif
                     CCamera::m_bUseMouse3rdPerson = m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD;
                     CRenderer::SetLodDistanceScale(m_PrefsLOD);
                     g_fx.SetFxQuality((FxQuality_e)FxQuality);
@@ -760,6 +763,12 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         SaveSettings();
         break;
     case MENUOPT_CONTROLMETHOD:
+#if defined(PLATFORM_PSP)
+        // (the PSP's pad: the joypad's, always)
+        m_ControlMethod = CONTROL_METHOD_JOYPAD;
+        CCamera::m_bUseMouse3rdPerson = false;
+        break;
+#endif
         if (m_ControlMethod == CONTROL_METHOD_JOYPAD)
         {
             m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;

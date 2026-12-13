@@ -125,17 +125,16 @@ makes it the first time; "Settings and saves" in Saved Data).
 
 ## Controls
 
-The PSP has the PS2 pad's face buttons, L, R, Start, Select, the d-pad and one stick. The game is given a PlayStation 2
+The game runs with PC's joypad controls and cameras (its mouse camera off: the menu's control method is the joypad's on
+the PSP). The PSP has the PS2 pad's face buttons, L, R, Start, Select, the d-pad and one stick. The game is given a PlayStation 2
 pad (PC's own joypad layout); what the PSP lacks is reached with **L held**, as in Liberty City Stories and Vice City
 Stories:
 
 | On the PSP | In the game |
 |---|---|
 | Stick | left stick (walk, steer) |
-| L + stick, on foot | right stick: the camera (the player stands still) |
-| L + stick left / right / down, in a vehicle | look left / right / behind (PS2's L2, R2, both) |
-| L + stick up, in a vehicle | right stick up (hydraulics, a turret) |
-| L + d-pad left / right | L2 / R2: previous / next weapon on foot |
+| L + stick, on foot or in a vehicle | right stick: turns the camera round the player or the car (stick up: the camera up, as R + triangle; the player stands still) |
+| L + d-pad left / right | L2 / R2: previous / next weapon on foot; look left / right in a vehicle (both: behind) |
 | L + d-pad down / up | L3 / R3: crouch, horn / look behind, sub-mission |
 | L pressed and let go on its own, in a vehicle | L1 |
 | L tapped twice quickly, on foot | L1: the camera behind the player; held after the second tap, the player's stats stay up |

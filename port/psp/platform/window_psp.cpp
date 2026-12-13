@@ -226,21 +226,13 @@ struct PadMapper
             bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
             if (stick) {
                 lUsed = true;
-                if (context == 2) {
-                    // a vehicle: left, right, behind as L2, R2 and both; up is the right stick's
-                    if (sy > dead && sy > (sx < 0 ? -sx : sx))
-                        bt[B_L2] = bt[B_R2] = 0x80;
-                    else if (sx < -dead)
-                        bt[B_L2] = 0x80;
-                    else if (sx > dead)
-                        bt[B_R2] = 0x80;
-                    else
-                        state->axes[PORT_PAD_AXIS_RZ] = sy;
-                } else {
-                    // on foot (with a gun or not): the camera
-                    state->axes[PORT_PAD_AXIS_Z] = sx;
-                    state->axes[PORT_PAD_AXIS_RZ] = sy;
-                }
+                // on foot and in a vehicle: the right stick, the camera turned round the player or the car (the
+                // joypad's cameras, which the PSP has: FrontEndMenuManager's control method is the joypad's). Its
+                // up and down as R + triangle and cross: the right stick's up is the axis' plus here, so the stick's
+                // own up (minus) is turned round. In a vehicle, looking left, right and behind is L + d-pad left,
+                // right, and both (L2, R2)
+                state->axes[PORT_PAD_AXIS_Z] = sx;
+                state->axes[PORT_PAD_AXIS_RZ] = sy < -32767 ? 32767 : -sy;
             }
             if (b & PSP_CTRL_LEFT) { bt[B_L2] = 0x80; lUsed = true; }
             if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; }
