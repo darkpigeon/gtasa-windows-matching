@@ -918,6 +918,17 @@ struct Clipper
         }
         return written;
     }
+    // the planes a vertex is outside of, a bit each (0 inside them all)
+    unsigned int Code(const uint8_t *vertex) const
+    {
+        float v[3];
+        ToView(vertex, v);
+        unsigned int code = 0;
+        for (int plane = 0; plane < 5; plane++)
+            if (Distance(v, plane) < 0.0f)
+                code |= 1u << plane;
+        return code;
+    }
     // whether the GE would drop it: a corner behind the near plane or outside the guard band
     bool Needs(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, bool *visible) const
     {
@@ -973,28 +984,56 @@ void Multiply(ScePspFMatrix4 *out, const ScePspFMatrix4 &a, const ScePspFMatrix4
                                A[2 * 4 + row] * B[col * 4 + 2] + A[3 * 4 + row] * B[col * 4 + 3];
 }
 
-// a mesh's triangles: the ones the GE would drop clipped here, the others drawn as they are
-void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world);
+void SetupClipper(Clipper *clip, const RwPspInstance *inst, const ScePspFMatrix4 &world)
+{
+    clip->inst = inst;
+    Multiply(&clip->modelView, rwPspCamera.view, world);
+    clip->nearZ = rwPspCamera.camera->nearPlane;
+    clip->vwX = rwPspCamera.camera->viewWindow.x;
+    clip->vwY = rwPspCamera.camera->viewWindow.y;
+}
 
-void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world)
+// each vertex's planes, worked out once a model (its meshes share the vertices and the matrix): the triangles' test
+// is then three lookups, where it took three vertices' transforms, a vertex's shared by up to six triangles (the
+// log's clipping took 6-12 ms a frame for about 20000 triangles); models with more vertices test each triangle
+const unsigned int MAX_CODED_VERTICES = 16384;
+uint8_t clipCodes[MAX_CODED_VERTICES];
+
+const uint8_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 &world)
+{
+    if (inst->numVertices > MAX_CODED_VERTICES)
+        return NULL;
+    unsigned int start = pspTimeUs();
+    Clipper clip;
+    SetupClipper(&clip, inst, world);
+    const uint8_t *v = inst->vertices;
+    for (unsigned int i = 0; i < inst->numVertices; i++, v += inst->stride)
+        clipCodes[i] = (uint8_t)clip.Code(v);
+    pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
+    return clipCodes;
+}
+
+// a mesh's triangles: the ones the GE would drop clipped here, the others drawn as they are
+void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
+                     const uint8_t *codes);
+
+void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
+                 const uint8_t *codes)
 {
     // (the log's: the CPU's clipping, its meshes and their triangles, each one tested)
     unsigned int start = pspTimeUs();
-    DrawClippedBody(inst, mesh, world);
+    DrawClippedBody(inst, mesh, world, codes);
     pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
     pspCount[PSPCOUNT_CLIP_MESHES]++;
     pspCount[PSPCOUNT_CLIP_TRIANGLES] +=
         mesh.primitive == GU_TRIANGLE_STRIP ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
 }
 
-void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world)
+void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
+                     const uint8_t *codes)
 {
     Clipper clip;
-    clip.inst = inst;
-    Multiply(&clip.modelView, rwPspCamera.view, world);
-    clip.nearZ = rwPspCamera.camera->nearPlane;
-    clip.vwX = rwPspCamera.camera->viewWindow.x;
-    clip.vwY = rwPspCamera.camera->viewWindow.y;
+    SetupClipper(&clip, inst, world);
     const uint16_t *idx = inst->indices + mesh.firstIndex;
     bool strip = mesh.primitive == GU_TRIANGLE_STRIP;
     unsigned int numTris = strip ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
@@ -1023,8 +1062,14 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
         }
         const uint8_t *v0 = inst->vertices + i0 * inst->stride, *v1 = inst->vertices + i1 * inst->stride,
                       *v2 = inst->vertices + i2 * inst->stride;
-        bool visible;
-        if (!clip.Needs(v0, v1, v2, &visible)) {
+        bool visible, needs;
+        if (codes) {
+            unsigned int c0 = codes[i0], c1 = codes[i1], c2 = codes[i2];
+            visible = (c0 & c1 & c2) == 0;  // all outside one plane: nothing to draw
+            needs = visible && (c0 | c1 | c2) != 0;
+        } else
+            needs = clip.Needs(v0, v1, v2, &visible);
+        if (!needs) {
             if (visible) {
                 keep[numKeep++] = i0;
                 keep[numKeep++] = i1;
@@ -1084,6 +1129,7 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
     }
     bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
     bool clip = !inst->skinned && NeedsClipping(atomic);
+    const uint8_t *codes = clip ? ComputeClipCodes(inst, world) : NULL;
     for (int m = 0; m < inst->numMeshes; m++) {
         const RwPspMesh &mesh = inst->meshes[m];
         RpMaterial *material = mesh.material;
@@ -1113,7 +1159,7 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
                 rwPspTriangles += batch.numIndices / 3;
             }
         } else if (clip) {
-            DrawClipped(inst, mesh, world);
+            DrawClipped(inst, mesh, world, codes);
         } else {
             sceGuDrawArray(mesh.primitive, inst->vtype, mesh.numIndices, inst->indices + mesh.firstIndex,
                            inst->vertices);
@@ -1332,7 +1378,7 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
                 memset(&world, 0, sizeof(world));
                 world.x.x = world.y.y = world.z.z = world.w.w = 1.0f;
             }
-            DrawClipped(&flat, mesh, world);
+            DrawClipped(&flat, mesh, world, ComputeClipCodes(&flat, world));
         } else {
             sceGuDrawArray(prim, vtype, count, NULL, out);
             rwPspDrawCalls++;
