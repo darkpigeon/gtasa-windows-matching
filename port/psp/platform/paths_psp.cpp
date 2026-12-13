@@ -13,6 +13,7 @@
 // The game keeps its paths in fixed buffers (CFileMgr's root and current folder are 128 bytes, a save's name 100):
 // the game's folder is given to it as the working directory's path, which on the PSP is short.
 #include "platform.h"
+#include "psptune.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -155,11 +156,34 @@ int __real_sceIoGetstat(const char *file, SceIoStat *stat);
 SceUID __real_sceIoDopen(const char *dirname);
 int __real_sceIoChdir(const char *path);
 
+// what's opened, for the log (main_psp.cpp): a file the game looked for and didn't find (the first 100), and the saves
+// read and written
+static void LogOpen(const char *file, int flags, SceUID result)
+{
+    static int missing;
+    bool writing = (flags & (PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC | PSP_O_APPEND)) != 0;
+    if (result < 0 && !writing) {
+        if (missing < 100)
+            pspLog("file: no %s (%08x)\n", file, (unsigned)result);
+        else if (missing == 100)
+            pspLog("file: more missing files, not logged\n");
+        missing++;
+    } else if (result < 0)
+        pspLog("file: can't write %s (%08x)\n", file, (unsigned)result);
+    else if (strstr(file, "GTASAsf"))
+        pspLog("save: %s %s\n", writing ? "writing" : "reading", file);
+}
+
 SceUID __wrap_sceIoOpen(const char *file, int flags, SceMode mode)
 {
+    SceUID r;
     if (onDisc && file && IsDiscPath(file))
-        return __real_sceIoOpen(DiscPath(file).c_str(), flags, mode);
-    return __real_sceIoOpen(file, flags, mode);
+        r = __real_sceIoOpen(DiscPath(file).c_str(), flags, mode);
+    else
+        r = __real_sceIoOpen(file, flags, mode);
+    if (file && !strstr(file, "_log.txt"))
+        LogOpen(file, flags, r);
+    return r;
 }
 int __wrap_sceIoGetstat(const char *file, SceIoStat *stat)
 {

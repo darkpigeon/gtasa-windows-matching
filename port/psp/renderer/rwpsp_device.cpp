@@ -169,6 +169,18 @@ void SetDefaultGeState()
     stateDirty = true;
 }
 
+// waiting for the GE to finish, timed for the freeze report (platform/pspcrash.cpp): when it started, 0 when not
+}  // namespace
+volatile unsigned int rwPspGeWaitSince;
+namespace {
+static void GeSync()
+{
+    rwPspGeWaitSince = pspTimeUs() | 1;
+    sceGuSync(0, 0);
+    rwPspGeWaitSince = 0;
+}
+
+
 // the frame's display list: opened at the frame's first command, after the last frame's flip
 void EnsureFrame()
 {
@@ -176,7 +188,7 @@ void EnsureFrame()
         return;
     unsigned int start = pspTimeUs();
     if (flipPending) {
-        sceGuSync(0, 0);
+        GeSync();
         // the frame rate's target: 30 fps shows a frame every second vertical blank, 20 every third
         if (pspTune.vsync) {
             unsigned int every = pspTune.fpsTarget == 20 ? 3 : 2;
@@ -303,7 +315,7 @@ static void DeferFree(void *p, bool vram)
             if (frameOpen) {
                 FinishFrame();
             }
-            sceGuSync(0, 0);
+            GeSync();
             FlushDeferredFrees();
             if (vram)
                 rwPspVramFree(p);
@@ -794,7 +806,7 @@ bool OpenGe()
     sceGuClearDepth(0);
     sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
     sceGuFinish();
-    sceGuSync(0, 0);
+    GeSync();
     sceDisplayWaitVblankStart();
     sceGuDisplay(GU_TRUE);
     geOpen = true;
@@ -826,7 +838,7 @@ RwBool System(RwInt32 request, void *out, void *inOut, RwInt32 in)
     case rwDEVICESYSTEMSTOP:
         if (frameOpen) {
             FinishFrame();
-            sceGuSync(0, 0);
+            GeSync();
         }
         rwPspPipesClose();
         return TRUE;

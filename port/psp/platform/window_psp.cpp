@@ -306,6 +306,8 @@ bool PortWindowPollEvent(PortEvent *event)
     memset(event, 0, sizeof(*event));
     if (quitRequested) {
         quitRequested = false;
+        pspLog("HOME: quitting\n");
+        pspLogFlush();
         event->type = PORT_EVENT_QUIT;
         return true;
     }
@@ -313,6 +315,9 @@ bool PortWindowPollEvent(PortEvent *event)
     if (what) {
         suspendEvent = 0;
         // the suspend's loss of focus, and the resume's gain: the audio stops and the game's clocks leave the time out
+        pspLog(what == 1 ? "power: suspending\n" : "power: resumed\n");
+        if (what == 1)
+            pspLogFlush();
         if (what == 1 && !shownSuspend) {
             shownSuspend = true;
             event->type = PORT_EVENT_FOCUS;
@@ -415,6 +420,13 @@ void PortDescribeAddress(const void *address, char *text, unsigned size)
 
 void DiscordPresenceProcess() {}
 void DiscordPresenceShutdown() {}
-void DiscordPresenceMissionTitle(const char *) {}
+// (the mission's title, as main.scm shows it at its start: in the log instead)
+void DiscordPresenceMissionTitle(const char *text)
+{
+    if (text) {
+        pspLog("mission: %s\n", text);
+        pspLogFlush();
+    }
+}
 void SetDiscordPresence(unsigned char) {}
 unsigned char GetDiscordPresence() { return 0; }

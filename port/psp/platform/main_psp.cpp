@@ -43,16 +43,29 @@ static int heapTotalKB;
 
 unsigned int pspTimeUs(void) { return sceKernelGetSystemTimeLow(); }
 
-// ---- the log: "User Files/gta_sa_log.txt", buffered (a Memory Stick write a line would cost frames) ----
+// ---- the log: "User Files/gta_sa_log.txt" (reVC-psp's reVC_log.txt) ----
+//
+// Every line has the seconds since the start in front. What the port's code logs (pspLog), and what anything writes
+// to stdout or stderr (sa_modern's code reports problems there: sceIoWrite is wrapped), the missing files the game
+// asked for, the saves read and written (sceIoOpen's wrap, paths_psp.cpp), the game's states, the missions' titles,
+// suspend and resume, and a line every 10 seconds of play with where the player is and how the game runs (osw_psp.cpp).
+// The `log` setting: 0 none, 1 (the default) buffered and written every 2 seconds, at errors and at the end (a Memory
+// Stick write a line would cost frames), 2 every line written at once, the file closed after it: what led to a crash
+// or a freeze is all there (slower). Until psp_settings.txt is read, lines wait in the buffer.
 
 static char logBuffer[16 * 1024];
 static int logLength;
 static SceUID logLock = -1;
-static bool logStarted;
+static volatile SceUID logOwner = -1;  // the thread writing the log (a wrap called from inside it logs nothing)
+static bool logStarted, logAtLineStart = true;
+static int logMode = 1;
+static bool logModeKnown;
+static unsigned long long logStartUs;
 
-void pspLogFlush(void)
+// (with the lock held)
+static void LogWriteOut(void)
 {
-    if (logLength == 0)
+    if (logLength == 0 || !logModeKnown || logMode == 0)
         return;
     char path[300];
     snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
@@ -63,6 +76,73 @@ void pspLogFlush(void)
         fclose(f);
     }
     logLength = 0;
+}
+
+static bool LogEnter(void)
+{
+    SceUID me = sceKernelGetThreadId();
+    if (logOwner == me)
+        return false;  // (inside the log's own writing)
+    if (logLock >= 0)
+        sceKernelWaitSema(logLock, 1, NULL);
+    logOwner = me;
+    return true;
+}
+
+static void LogLeave(void)
+{
+    logOwner = -1;
+    if (logLock >= 0)
+        sceKernelSignalSema(logLock, 1);
+}
+
+void pspLogFlush(void)
+{
+    if (!LogEnter())
+        return;
+    LogWriteOut();
+    LogLeave();
+}
+
+// text as it comes (pieces of lines too: stdout's), each line's start given the time
+void pspLogText(const char *text, int n)
+{
+    if (n <= 0 || (logModeKnown && logMode == 0))
+        return;
+    if (!LogEnter())
+        return;
+    bool wholeLine = false;
+    while (n > 0) {
+        if (logAtLineStart) {
+            char stamp[24];
+            unsigned long long us = sceKernelGetSystemTimeWide() - logStartUs;
+            int m = snprintf(stamp, sizeof(stamp), "[%5u.%02u] ", (unsigned)(us / 1000000), (unsigned)(us / 10000 % 100));
+            if (logLength + m > (int)sizeof(logBuffer))
+                LogWriteOut();
+            if (logLength + m <= (int)sizeof(logBuffer)) {
+                memcpy(logBuffer + logLength, stamp, m);
+                logLength += m;
+            }
+            logAtLineStart = false;
+        }
+        const char *end = (const char *)memchr(text, '\n', n);
+        int take = end ? (int)(end - text) + 1 : n;
+        if (logLength + take > (int)sizeof(logBuffer))
+            LogWriteOut();
+        if (take > (int)sizeof(logBuffer))
+            take = sizeof(logBuffer);
+        memcpy(logBuffer + logLength, text, take);
+        logLength += take;
+        text += take;
+        n -= take;
+        if (end) {
+            logAtLineStart = true;
+            wholeLine = true;
+        }
+    }
+    if (logMode == 2 && wholeLine)
+        LogWriteOut();
+    LogLeave();
 }
 
 void pspLog(const char *format, ...)
@@ -76,14 +156,70 @@ void pspLog(const char *format, ...)
         return;
     if (n >= (int)sizeof(line))
         n = sizeof(line) - 1;
-    if (logLock >= 0)
-        sceKernelWaitSema(logLock, 1, NULL);
-    if (logLength + n > (int)sizeof(logBuffer))
+    pspLogText(line, n);
+}
+
+// For the watchdog and the crash catcher (pspcrash.cpp), which mustn't wait for a lock a frozen thread may hold: a
+// line written to the file at once, past the buffer; and the buffer written if its lock is free now
+void pspLogWriteNow(const char *text)
+{
+    if (logModeKnown && logMode == 0)
+        return;
+    char path[300];
+    snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
+    FILE *f = fopen(path, logStarted ? "a" : "w");
+    logStarted = true;
+    if (f) {
+        char stamp[24];
+        unsigned long long us = sceKernelGetSystemTimeWide() - logStartUs;
+        fprintf(f, "[%5u.%02u] %s", (unsigned)(us / 1000000), (unsigned)(us / 10000 % 100), text);
+        fclose(f);
+        (void)stamp;
+    }
+}
+
+void pspLogTryFlush(void)
+{
+    if (logLock < 0 || sceKernelPollSema(logLock, 1) < 0)
+        return;
+    logOwner = sceKernelGetThreadId();
+    LogWriteOut();
+    LogLeave();
+}
+
+// psp_settings.txt's log: what waited in the buffer written (or dropped)
+static void LogSetMode(int mode)
+{
+    if (!LogEnter())
+        return;
+    logMode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
+    logModeKnown = true;
+    if (logMode == 0)
+        logLength = 0;
+    else
+        LogWriteOut();
+    LogLeave();
+}
+
+// every frame (pspAutoQualityFrame): the buffer written every 2 seconds
+static void LogFrame(void)
+{
+    static unsigned frames;
+    if (++frames >= 60) {
+        frames = 0;
         pspLogFlush();
-    memcpy(logBuffer + logLength, line, n);
-    logLength += n;
-    if (logLock >= 0)
-        sceKernelSignalSema(logLock, 1);
+    }
+}
+
+// anything written to stdout or stderr goes in the log too (and on, to PSPLINK's console)
+extern "C" {
+int __real_sceIoWrite(SceUID fd, const void *data, SceSize size);
+int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
+{
+    if ((fd == sceKernelStdout() || fd == sceKernelStderr()) && data && size)
+        pspLogText((const char *)data, (int)size);
+    return __real_sceIoWrite(fd, data, size);
+}
 }
 
 // ---- the performance settings ----
@@ -138,6 +274,7 @@ static void TuneDefaults(PspTune *t)
     t->crowdMode = 1;
     t->lodFirst = 1;
     t->aimButtons = 1;
+    t->logMode = 1;
 }
 
 // the settings file's keys, in the order it lists them, with their help
@@ -179,6 +316,7 @@ static const TuneKey tuneKeys[] = {
     {"skin_grouping", NULL, &pspTune.skinGrouping, "1 a character's triangles grouped by bones (fewer GE draws), 0 the file's order"},
     {"crowd_mode", NULL, &pspTune.crowdMode, "1 far or crowded pedestrians animate every 2nd or 4th frame, 0 every frame"},
     {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
+    {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds, 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/square/circle aim (the right stick up/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; 0 the buttons stay themselves with R and L"},
 };
@@ -242,6 +380,20 @@ void pspLoadTune(void)
     if (pspTune.fpsTarget != 20) pspTune.fpsTarget = 30;
     if (pspTune.cpuMhz != 222 && pspTune.cpuMhz != 266) pspTune.cpuMhz = 333;
     if (pspTune.deadBodyLimit < 0) pspTune.deadBodyLimit = 0;
+}
+
+// the settings in the log, on two lines
+static void LogTune(void)
+{
+    char line[1024];
+    int n = 0;
+    for (int k = 0; k < numTuneKeys && n < (int)sizeof(line) - 40; k++) {
+        if (tuneKeys[k].f)
+            n += snprintf(line + n, sizeof(line) - n, "%s%s %g", k ? ", " : "", tuneKeys[k].name, *tuneKeys[k].f);
+        else
+            n += snprintf(line + n, sizeof(line) - n, "%s%s %d", k ? ", " : "", tuneKeys[k].name, *tuneKeys[k].i);
+    }
+    pspLog("settings: %s\n", line);
 }
 
 // ---- memory ----
@@ -310,11 +462,15 @@ extern "C" void *__real_realloc(void *p, size_t size);
 extern "C" void *__real_memalign(size_t align, size_t size);
 
 static volatile int guardDepth;
+volatile int pspAllocDepth;     // inside the allocator now (the freeze report's)
+volatile int pspMemFailures;    // allocations refused so far
 
 static bool MemFailed(size_t size, int attempt)
 {
-    if (attempt == 0)
+    if (attempt == 0) {
+        pspMemFailures++;
         pspLog("memory: %u bytes refused, free %d KB\n", (unsigned)size, pspFreeHeapKB());
+    }
     if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
         return false;
     guardDepth++;
@@ -329,33 +485,41 @@ static bool MemFailed(size_t size, int attempt)
 
 extern "C" void *__wrap_malloc(size_t size)
 {
+    pspAllocDepth++;
     void *p = __real_malloc(size);
     for (int k = 0; p == NULL && size && k < 32 && MemFailed(size, k); k++)
         p = __real_malloc(size);
+    pspAllocDepth--;
     return p;
 }
 
 extern "C" void *__wrap_calloc(size_t n, size_t size)
 {
+    pspAllocDepth++;
     void *p = __real_calloc(n, size);
     for (int k = 0; p == NULL && n * size && k < 32 && MemFailed(n * size, k); k++)
         p = __real_calloc(n, size);
+    pspAllocDepth--;
     return p;
 }
 
 extern "C" void *__wrap_realloc(void *ptr, size_t size)
 {
+    pspAllocDepth++;
     void *p = __real_realloc(ptr, size);
     for (int k = 0; p == NULL && size && k < 32 && MemFailed(size, k); k++)
         p = __real_realloc(ptr, size);
+    pspAllocDepth--;
     return p;
 }
 
 extern "C" void *__wrap_memalign(size_t align, size_t size)
 {
+    pspAllocDepth++;
     void *p = __real_memalign(align, size);
     for (int k = 0; p == NULL && size && k < 32 && MemFailed(size, k); k++)
         p = __real_memalign(align, size);
+    pspAllocDepth--;
     return p;
 }
 
@@ -377,8 +541,12 @@ extern "C" float __wrap_cosf(float x) { return __real_cosf(ReduceAngle(x)); }
 
 // ---- auto quality: the draw distance and model detail follow the frame's time ----
 
+volatile unsigned int pspFramesDone;  // the frames shown (the freeze watchdog's)
+
 void pspAutoQualityFrame(unsigned int frameUs)
 {
+    pspFramesDone++;
+    LogFrame();
     static unsigned int frames, slowFrames, fastFrames, sumUs;
     frames++;
     sumUs += frameUs;
@@ -444,12 +612,14 @@ int main(int argc, char **argv)
 {
     mainThread = sceKernelGetThreadId();
     logLock = sceKernelCreateSema("log", 0, 1, 1, NULL);
+    logStartUs = sceKernelGetSystemTimeWide();
     // the heap's size: the largest block it gives at the start (nothing is allocated yet), searched up to 64 MB
     heapTotalKB = 64 * 1024;
     heapTotalKB = pspLargestFreeKB() + 64;
 
     PortSelectDataDirectory(&argc, argv);
     pspLoadTune();
+    LogSetMode(pspTune.logMode);
     pspDynDrawDistance = pspTune.drawDistance;
     pspDynLodScale = pspTune.lodScale;
 
@@ -462,6 +632,14 @@ int main(int argc, char **argv)
 #endif
            scePowerGetCpuClockFrequencyInt(), r, scePowerGetBusClockFrequencyInt(), heapTotalKB,
            scePowerGetBatteryLifePercent());
+    {
+        extern bool PortStartedFromDisc();
+        pspLog("built %s %s, firmware %x; started from %s; game folder %s, user folder %s\n", __DATE__, __TIME__,
+               (unsigned)sceKernelDevkitVersion(), PortStartedFromDisc() ? "a disc image (ISO/CSO)" : "the Memory Stick",
+               PortStartDirectory(), PortUserDirectory());
+    }
+    LogTune();
+    pspCrashStart();
     pspLogFlush();
 
 #ifndef GTASA_PSP_LITE

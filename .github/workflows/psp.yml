@@ -42,10 +42,12 @@ jobs:
             lite: 'OFF'
             out: EBOOT.PBP
             artifact: eboot
+            elf: gta_sa-elf
           - name: PSP-1000
             lite: 'ON'
             out: EBOOT-PSP1000.PBP
             artifact: eboot-psp1000
+            elf: gta_sa-psp1000-elf
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +82,13 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.out }}
+          if-no-files-found: error
+
+      # the ELF with its symbols: a crash report's addresses into files and lines (port/psp/tools/crash2line.sh)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.elf }}
+          path: build/psp/gta_sa
           if-no-files-found: error
 
   converter:

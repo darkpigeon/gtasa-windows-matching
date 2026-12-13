@@ -1,0 +1,135 @@
+// Finding out what went wrong on a PSP (reVC-psp's dca3-optimizations branch, src/skel/psp/psp.cpp): the crash catcher
+// and the freeze watchdog, both writing to the log (main_psp.cpp's gta_sa_log.txt).
+//
+// The crash catcher (port/psp/crashprx, built into the EBOOT as gtasacrash_prx.h): a small kernel module, written to
+// the user folder and loaded at the start. When the game crashes (an exception the PSP would just freeze on) it writes
+// the registers and the stack to gta_sa_crash.txt in the user folder and shows them on the screen. The log's "code
+// base" line says where the game's code was loaded and which build it is: port/psp/tools/crash2line.sh turns the
+// report's addresses into the source's files and lines with the ELF of the same build (the CI's gta_sa-elf artifact).
+// A firmware that doesn't let a game load a kernel module (or PPSSPP) runs the game without it; the log says so.
+//
+// The watchdog: a thread that notices when no frame has been shown for 3 seconds in play and writes what the game was
+// doing to the log (the main thread's state, how long the GE has been drawing, whether it's inside the allocator, the
+// models waiting to load), again every 10 seconds while it lasts. It takes no lock the stuck thread could hold.
+#include "platform.h"
+#include "psptune.h"
+
+#include <pspkernel.h>
+#include <pspmodulemgr.h>
+#include <pspthreadman.h>
+
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "gtasacrash_prx.h"
+
+#include "win/GameState.h"
+#include "Renderer/Streaming.h"
+
+extern volatile unsigned int rwPspGeWaitSince;
+extern unsigned int gGameState;  // (osw_psp.cpp's, win/osw.h's uint32)
+
+namespace {
+
+SceUID mainThread = -1;
+
+// where a crashed thread is sent (it can't go back to what crashed); the crash catcher's thread writes the report
+void __attribute__((noinline)) CrashPark(void)
+{
+    for (;;)
+        __asm__ volatile("nop");
+}
+
+// where the game's code is: a crash's addresses minus this are the ELF's (crash2line.sh)
+void __attribute__((noinline)) LogCodeBase(void)
+{
+    SceKernelModuleInfo info;
+    memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    SceUID module = sceKernelGetModuleIdByAddress((void *)&LogCodeBase);
+    if (module >= 0 && sceKernelQueryModuleInfo(module, &info) >= 0)
+        pspLog("code base: text %08x size %08x (module %s, logCodeBase at %08x, build %s)\n", (unsigned)info.text_addr,
+               (unsigned)info.text_size, info.name, (unsigned)(uintptr_t)&LogCodeBase, GTASA_GIT_SHA);
+    else
+        pspLog("code base: unknown, logCodeBase at %08x (build %s)\n", (unsigned)(uintptr_t)&LogCodeBase,
+               GTASA_GIT_SHA);
+}
+
+void StartCrashCatcher(void)
+{
+    char prx[300], report[200];
+    snprintf(prx, sizeof(prx), "%s/gtasacrash.prx", PortUserDirectory());
+    snprintf(report, sizeof(report), "%s/gta_sa_crash.txt", PortUserDirectory());
+    // (written every time: an older one may be there)
+    SceUID fd = sceIoOpen(prx, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (fd >= 0) {
+        sceIoWrite(fd, pspCrashPrx, sizeof(pspCrashPrx));
+        sceIoClose(fd);
+    }
+    SceUID module = sceKernelLoadModule(prx, 0, NULL);
+    int result = module, status = -1;
+    if (module >= 0) {
+        // the report's path with its 0, then the parking loop's address
+        char args[208];
+        int len = (int)strlen(report) + 1;
+        if (len > (int)sizeof(args) - 4)
+            len = sizeof(args) - 4;
+        memcpy(args, report, len);
+        unsigned park = (unsigned)(uintptr_t)CrashPark;
+        memcpy(args + len, &park, 4);
+        result = sceKernelStartModule(module, len + 4, args, &status, NULL);
+    }
+    bool working = result >= 0 && status >= 0;
+    pspLog("crash catcher: %s (module %x, handler %x)%s\n", working ? "on, crashes go to gta_sa_crash.txt"
+                                                                     : "not working on this PSP",
+           (unsigned)result, (unsigned)status,
+           working ? "" : ": set log 2 in psp_settings.txt to find what led to a crash");
+    LogCodeBase();
+}
+
+int WatchdogMain(SceSize, void *)
+{
+    unsigned lastFrames = 0, stuckSince = 0, lastReport = 0;
+    for (;;) {
+        sceKernelDelayThread(500000);
+        unsigned now = sceKernelGetSystemTimeLow();
+        if (pspFramesDone != lastFrames || gGameState < GS_INIT_FRONTEND) {
+            lastFrames = pspFramesDone;
+            stuckSince = now;
+            lastReport = 0;
+            continue;
+        }
+        unsigned stuck = now - stuckSince;
+        if (stuck < 3000000u || (lastReport && now - lastReport < 10000000u))
+            continue;
+        lastReport = now;
+        SceKernelThreadInfo info;
+        memset(&info, 0, sizeof(info));
+        info.size = sizeof(info);
+        sceKernelReferThreadStatus(mainThread, &info);
+        unsigned ge = rwPspGeWaitSince;
+        // (nothing here may wait for a lock the main thread could hold: no malloc, the log's lock only if it's free)
+        pspLogTryFlush();
+        char line[320];
+        snprintf(line, sizeof(line),
+                 "FREEZE: no frame for %u s (game state %d), main thread status %x wait type %x id %x, waiting for "
+                 "the GE %u ms, inside the allocator %d, models requested %d, allocations refused %d\n",
+                 stuck / 1000000u, (int)gGameState, (unsigned)info.status, (unsigned)info.waitType,
+                 (unsigned)info.waitId, ge ? (pspTimeUs() - ge) / 1000u : 0u, (int)pspAllocDepth,
+                 (int)CStreaming::GetNumberModelsRequested(), (int)pspMemFailures);
+        pspLogWriteNow(line);
+    }
+    return 0;
+}
+
+}  // namespace
+
+void pspCrashStart(void)
+{
+    mainThread = sceKernelGetThreadId();
+    StartCrashCatcher();
+    SceUID thread = sceKernelCreateThread("watchdog", WatchdogMain, 0x12, 0x2000, PSP_THREAD_ATTR_USER, NULL);
+    if (thread >= 0)
+        sceKernelStartThread(thread, 0, NULL);
+}

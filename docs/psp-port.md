@@ -162,8 +162,30 @@ off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `
 `colour_filter`, `near_clip`, `audio`, `music`, `sfx_cache_kb`, `audio_rate` (44100 or 22050), `streaming_kb` (0: what's
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
-`texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `lod_first`, and `dead_body_limit` (12, the
+`texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `lod_first`, `log` (below), and `dead_body_limit` (12, the
 PSP-1000's 6; 0 no limit); and `aim_buttons` (1: aiming with R + the face buttons, above).
+
+## The log, crashes and freezes
+
+As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platform/pspcrash.cpp`, `crashprx/`):
+
+- **`gta_sa_log.txt`** in the user folder (`User Files`, or the ISO's save folder). Every line has the seconds since
+  the start. It has: the start (the build, the firmware, where the game runs from, the heap, every setting), the
+  game's states (front end, loading, playing), the missions' titles as they start, a line every 10 seconds of play
+  (the game's clock, where the player is, in which vehicle or with which weapon, health, wanted level, frame rate,
+  draw distance, free memory), the frame timings with `show_fps 1`, memory running short and what was let go of, the
+  files the game looked for and didn't find, saves read and written, the textures moved into VRAM and shared, the
+  sound and the GE's set-up, suspend and resume, HOME, the errors shown, and anything written to stdout or stderr.
+  `log` in `psp_settings.txt`: 0 none, 1 (default) written every 2 seconds and at important moments, 2 every line at
+  once (slower; for finding what led to a crash).
+- **The crash catcher**: a small kernel module inside the EBOOT, loaded at the start. When the game crashes it writes
+  the registers and the stack to `gta_sa_crash.txt` and shows them on the screen instead of freezing. The log's
+  `code base` line says where the code was and which build it is; `port/psp/tools/crash2line.sh gta_sa_log.txt
+  gta_sa gta_sa_crash.txt` turns the addresses into source files and lines with the ELF of the same build (the CI's
+  `gta_sa-elf` artifact). A firmware that doesn't allow it (and PPSSPP) runs the game without; the log says so.
+- **The freeze watchdog**: when no frame has been shown for 3 seconds, the log gets a `FREEZE` line (the main
+  thread's state, how long the GE has been drawing, whether it was inside the allocator, the models waiting to load,
+  the allocations refused), again every 10 seconds while it lasts.
 
 ## How it works
 
@@ -213,7 +235,7 @@ From its librw PSP backend and `skel/psp/`, where they fit SA's code:
 
 Not taken (yet): its baked display lists (models' commands recorded and replayed), the big ground polygons' split
 (its clipping alone is used), its half-rate HUD (the setting is there; the HUD isn't replayed yet), the XMB save
-dialog, the crash catcher PRX, the cheat menu.
+dialog, the cheat menu.
 
 ### From reVC-psp's dca3-optimizations branch (and dca3)
 

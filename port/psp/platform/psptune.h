@@ -38,6 +38,7 @@ struct PspTune
     int deadBodyLimit;      // the most dead peds kept (0: no limit)
     int lodFirst;           // the memory guard lets go of unused LOD models first
     // the controls
+    int logMode;            // gta_sa_log.txt: 0 none, 1 buffered, 2 every line at once
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
                             // looks behind
 };
@@ -55,6 +56,15 @@ int pspFreeHeapKB(void);
 int pspLargestFreeKB(void);
 void pspLog(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void pspLogFlush(void);
+// text as it comes, pieces of lines too (stdout's and stderr's)
+void pspLogText(const char *text, int n);
+// for the watchdog: a line straight to the file; the buffer written if nobody holds it
+void pspLogWriteNow(const char *text);
+void pspLogTryFlush(void);
+// the crash catcher and the freeze watchdog (pspcrash.cpp)
+void pspCrashStart(void);
+extern volatile unsigned int pspFramesDone;
+extern volatile int pspAllocDepth, pspMemFailures;
 unsigned int pspTimeUs(void);
 
 // the frame profiler (microseconds a frame, logged with showFps): what the game spends its frame on

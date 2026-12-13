@@ -138,6 +138,30 @@ foreach(source ${PLATFORM_SOURCES} ${RENDERER_SOURCES} ${AUDIO_SOURCES} ${STUB_S
   endif()
 endforeach()
 
+# The crash catcher (crashprx/, reVC-psp's): a kernel PRX built with pspsdk's build_prx.mak, made a C array
+# (gtasacrash_prx.h) and kept inside the EBOOT, which writes it out and loads it at start (platform/pspcrash.cpp)
+set(CRASH_DIR ${CMAKE_CURRENT_BINARY_DIR}/crashprx)
+add_custom_command(
+  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gtasacrash_prx.h
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${PORT}/crashprx ${CRASH_DIR}
+  COMMAND make -C ${CRASH_DIR} --no-print-directory
+  COMMAND ${CMAKE_COMMAND} -DIN=${CRASH_DIR}/gtasacrash.prx -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gtasacrash_prx.h
+          -P ${PORT}/crashprx/bin2h.cmake
+  DEPENDS ${PORT}/crashprx/main.c ${PORT}/crashprx/exception_asm.S ${PORT}/crashprx/as_reg_compat.h
+          ${PORT}/crashprx/Makefile ${PORT}/crashprx/bin2h.cmake
+  COMMENT "the crash catcher (crashprx)")
+add_custom_target(gtasa_crashprx DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/gtasacrash_prx.h)
+add_dependencies(gtasa_port gtasa_crashprx)
+target_include_directories(gtasa_port PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+
+# the build, for the log and the crash reports (port/psp/tools/crash2line.sh matches it with the ELF)
+execute_process(COMMAND git rev-parse --short=10 HEAD WORKING_DIRECTORY ${ROOT} OUTPUT_VARIABLE GTASA_GIT_SHA
+                OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT GTASA_GIT_SHA)
+  set(GTASA_GIT_SHA unknown)
+endif()
+set_property(SOURCE ${PORT}/platform/pspcrash.cpp APPEND PROPERTY COMPILE_DEFINITIONS GTASA_GIT_SHA="${GTASA_GIT_SHA}")
+
 add_executable(gta_sa $<TARGET_OBJECTS:gtasa_game> $<TARGET_OBJECTS:gtasa_renderware>
                $<TARGET_OBJECTS:gtasa_thirdparty> $<TARGET_OBJECTS:gtasa_port>)
 target_link_libraries(gta_sa PRIVATE gtasa_psp_flags
@@ -148,7 +172,7 @@ target_link_libraries(gta_sa PRIVATE gtasa_psp_flags
 target_link_options(gta_sa PRIVATE
   -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign
   -Wl,--wrap=sinf -Wl,--wrap=cosf -Wl,--wrap=sceGeListUpdateStallAddr
-  -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoChdir
+  -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoChdir -Wl,--wrap=sceIoWrite
   -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/gta_sa.map)
 
 if(GTASA_PSP_LITE)

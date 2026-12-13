@@ -43,6 +43,7 @@
 #include "Core/Pad.h"
 #include "Peds/Ped.h"
 #include "Peds/PlayerPed.h"
+#include "Vehicles/Vehicle.h"
 #include "Weapons/WeaponInfo.h"
 #include "Core/Main.h"
 #include "FrontEnd/Frontend.h"
@@ -989,6 +990,32 @@ extern "C" BOOL WINAPI SetCursorPos(int, int) { return TRUE; }
 extern "C" int WINAPI ShowCursor(BOOL show) { return show ? 0 : -1; }
 
 // window_psp.cpp's pad mapping: 0 the menus and loads (the pad as it is), 1 on foot, 2 in a vehicle
+// a line in the log every 10 seconds of play: where the player is and how the game runs, so that a log that ends in
+// a crash or a freeze says where it happened
+static void PspLogHeartbeat()
+{
+    static unsigned lastUs, lastFrame;
+    unsigned now = sceKernelGetSystemTimeLow();
+    if (lastUs && now - lastUs < 10000000u)
+        return;
+    unsigned frames = CTimer::m_FrameCounter - lastFrame;
+    float seconds = lastUs ? (now - lastUs) / 1000000.0f : 0.0f;
+    lastUs = now;
+    lastFrame = CTimer::m_FrameCounter;
+    CPlayerPed *pPlayer = FindPlayerPed();
+    if (!pPlayer)
+        return;
+    CVector pos = FindPlayerCoors();
+    CVehicle *pVehicle = FindPlayerVehicle();
+    pspLog("play: %02d:%02d, at (%.0f, %.0f, %.0f) area %d, %s %d, health %.0f, wanted %d; %.1f fps, draw distance "
+           "%.0f, heap free %d KB\n",
+           CClock::GetGameClockHours(), CClock::GetGameClockMinutes(), pos.x, pos.y, pos.z, (int)CGame::currArea,
+           pVehicle ? "in vehicle model" : "on foot, weapon", pVehicle ? (int)pVehicle->GetModelIndex()
+                                                                      : (int)pPlayer->GetWeapon()->GetWeaponType(),
+           pPlayer->GetHealth(), (int)pPlayer->GetWantedLevel(), seconds > 0.0f ? frames / seconds : 0.0f,
+           pspDynDrawDistance, pspFreeHeapKB());
+}
+
 // whether the player's weapon is a gun aimed in third person: instant-hit weapons (pistols, shotguns, SMGs, rifles,
 // the minigun) but the sniper rifle, aimed in first person as the rocket launchers and the camera are (those aren't
 // instant-hit)
@@ -1102,8 +1129,17 @@ int PortMain(int argc, char **argv)
                 Sleep(100);
                 continue;
             }
-            if (gGameState != lastState)
-                pspLog("game state %u\n", (unsigned)(lastState = gGameState));
+            if (gGameState != lastState) {
+                static const char *const names[] = {"start up", "logo movie (init)", "logo movie", "intro movie (init)",
+                                                    "intro movie", "init once", "front end (init)", "front end",
+                                                    "game (init)", "playing"};
+                lastState = gGameState;
+                pspLog("game state %u (%s), heap free %d KB\n", (unsigned)lastState,
+                       lastState < sizeof(names) / sizeof(names[0]) ? names[lastState] : "?", pspFreeHeapKB());
+                pspLogFlush();
+            }
+            if (gGameState == GS_PLAYING_GAME)
+                PspLogHeartbeat();
             switch (gGameState) {
             case GS_START_UP:
                 // no movies on the PSP: the first load at once
