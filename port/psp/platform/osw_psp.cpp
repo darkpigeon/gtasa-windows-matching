@@ -1274,14 +1274,16 @@ static void PspLogWatch()
     }
 }
 
-// whether the player's weapon is a gun aimed in third person: instant-hit weapons (pistols, shotguns, SMGs, rifles,
-// the minigun) but the sniper rifle, aimed in first person as the rocket launchers and the camera are (those aren't
-// instant-hit)
+// whether the player's weapon is aimed in third person as a gun is: instant-hit weapons (pistols, shotguns, SMGs,
+// rifles, the minigun) but the sniper rifle, aimed in first person as the rocket launchers and the camera are (those
+// aren't instant-hit), and the spray can and the fire extinguisher (area effect weapons, aimed with R as the guns)
 static bool PspThirdPersonGun(CPed *pPed)
 {
     eWeaponType type = pPed->GetWeapon()->GetWeaponType();
     if (type == WEAPONTYPE_SNIPERRIFLE)
         return false;
+    if (type == WEAPONTYPE_SPRAYCAN || type == WEAPONTYPE_EXTINGUISHER)
+        return true;
     CWeaponInfo *pInfo = CWeaponInfo::GetWeaponInfo(type, pPed->GetWeaponSkill());
     return pInfo && pInfo->GetWeaponFireType() == FIRETYPE_INSTANT_HIT;
 }

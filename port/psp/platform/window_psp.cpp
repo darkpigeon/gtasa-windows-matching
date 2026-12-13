@@ -69,7 +69,7 @@ enum
     B_UP, B_RIGHT, B_DOWN, B_LEFT, B_COUNT
 };
 
-// R + the face buttons as the right stick, on foot with a gun (context 3): the aim, triangle up, cross down, square
+// R + the face buttons as the right stick, on foot with a gun, the spray can or the extinguisher (context 3): the aim, triangle up, cross down, square
 // left, circle right. A button starts at 40% of the
 // stick, for small corrections, and reaches all of it after AIM_RAMP_US held
 const int AIM_START = 32767 * 4 / 10;

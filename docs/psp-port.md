@@ -149,9 +149,9 @@ Stories:
 | Circle, Cross, Square, Triangle | attack, sprint (accelerate), jump (brake), in and out of vehicles: as on the PS2 pad |
 | Start, Select | as on the PS2 pad |
 
-"With a gun" is a weapon aimed in third person: pistols, shotguns, SMGs, assault and country rifles, the minigun. Not
-the sniper rifle, rocket launchers or camera (first person when aimed), melee weapons, thrown ones, the flamethrower or
-spray cans. `aim_buttons 0` in `psp_settings.txt` turns this off, with the aiming d-pad, L + square's look behind and the double tap (a single tap of L is then L1 on foot too) (R + the
+"With a gun" is a weapon aimed in third person: pistols, shotguns, SMGs, assault and country rifles, the minigun, and
+the spray can and fire extinguisher. Not the sniper rifle, rocket launchers or camera (first person when aimed), melee
+weapons, thrown ones or the flamethrower. `aim_buttons 0` in `psp_settings.txt` turns this off, with the aiming d-pad, L + square's look behind and the double tap (a single tap of L is then L1 on foot too) (R + the
 face buttons and the d-pad are then themselves, R + L does nothing special, and L + square jumps). Without R, or without such a gun, the face buttons are themselves: the PS2's layout, Circle attacks, Cross sprints
 (accelerates in a vehicle), Square jumps (brakes), Triangle gets in and out of vehicles. It's PC's default joypad
 layout for a pad that isn't its one special adapter, which the PSP's pad is given. A face button still held when R is let go stays
