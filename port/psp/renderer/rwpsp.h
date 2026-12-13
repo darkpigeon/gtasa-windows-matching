@@ -112,7 +112,13 @@ void rwPspSetIdentityWorld();
 // RwMatrix to the GE's 4x4
 void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in);
 // memory in the frame's display list (sceGuGetMemory), for vertices drawn this frame
-void *rwPspFrameMemory(unsigned int bytes);
+// memory in this frame's display list. kind: what it's for (the log's breakdown, and its reserve: the 3D's
+// RWPSP_LIST_3D and RWPSP_LIST_CLIP stop well before the list's end, so the HUD and the 2D, drawn last, still fit)
+enum { RWPSP_LIST_CLIP, RWPSP_LIST_3D, RWPSP_LIST_2D, RWPSP_LIST_KINDS };
+void *rwPspFrameMemory(unsigned int bytes, int kind);
+// room in the list for a model's draw (its commands): false, and the draw counted as dropped, when the list is
+// down to the 3D's reserve
+bool rwPspListRoomForModel();
 // how many draws a frame (the log)
 extern unsigned int rwPspDrawCalls, rwPspTriangles;
 // the GE's z for RenderWare's Im2D z (0 near .. 1 far)

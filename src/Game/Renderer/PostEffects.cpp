@@ -1844,8 +1844,19 @@ void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour)
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 }
 
+#if defined(PLATFORM_PSP)
+// the colour filter's last two colours and how many frames drew it (the log's sky line, osw_psp.cpp)
+RwRGBA pspColourFilterColours[2];
+unsigned int pspColourFilterFrames;
+#endif
+
 void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
 {
+#if defined(PLATFORM_PSP)
+    pspColourFilterColours[0] = col1;
+    pspColourFilterColours[1] = col2;
+    pspColourFilterFrames++;
+#endif
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);

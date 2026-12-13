@@ -979,12 +979,15 @@ void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspF
     bool strip = mesh.primitive == GU_TRIANGLE_STRIP;
     unsigned int numTris = strip ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
     // the triangles kept as they are, as a list of indices; the clipped ones as vertices of their own
-    uint16_t *keep = (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16);
+    uint16_t *keep = (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_CLIP);
     if (!keep)
         return;
     unsigned int numKeep = 0;
     const unsigned int MAX_CLIPPED = 512;  // vertices of clipped triangles a mesh
-    uint8_t *clipped = (uint8_t *)rwPspFrameMemory(MAX_CLIPPED * inst->stride);
+    // (taken at the first triangle that needs clipping: most meshes here have none, and it's up to 512 vertices of
+    // the list's memory, which ran the list out looking down at the ground)
+    uint8_t *clipped = NULL;
+    bool clippedTaken = false;
     unsigned int numClipped = 0;
     for (unsigned int t = 0; t < numTris; t++) {
         uint16_t i0, i1, i2;
@@ -1009,6 +1012,10 @@ void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspF
             }
             continue;
         }
+        if (!clippedTaken) {
+            clippedTaken = true;
+            clipped = (uint8_t *)rwPspFrameMemory(MAX_CLIPPED * inst->stride, RWPSP_LIST_CLIP);
+        }
         if (clipped && numClipped + 30 <= MAX_CLIPPED)
             numClipped += clip.ClipTriangle(v0, v1, v2, clipped + numClipped * inst->stride);
     }
@@ -1028,6 +1035,8 @@ void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspF
 
 void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *inst, RwUInt32 flags, bool lit)
 {
+    if (!rwPspListRoomForModel())
+        return;
     const RwMatrix *ltm = RwFrameGetLTM(RpAtomicGetFrame(atomic));
     ScePspFMatrix4 world;
     rwPspMatrix(&world, ltm);
@@ -1240,7 +1249,7 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
     if (!(stash->flags & rwIM3D_VERTEXUV))
         rwPspSetTextureRaster(NULL);
     rwPspFlushState();
-    Im3DVertex *out = (Im3DVertex *)rwPspFrameMemory(count * sizeof(Im3DVertex));
+    Im3DVertex *out = (Im3DVertex *)rwPspFrameMemory(count * sizeof(Im3DVertex), RWPSP_LIST_3D);
     if (out) {
         for (unsigned int i = 0; i < count; i++) {
             const RwIm3DVertex &v = vertices[stash->indices ? stash->indices[i] : i];

@@ -81,6 +81,11 @@ unsigned int rwPspDrawCalls, rwPspTriangles;
 
 void *rwPspDrawBuffer, *rwPspDisplayBuffer, *rwPspDepthBuffer;
 
+// the list's overruns, for the log (osw_psp.cpp): frames that ran out of it, draws dropped by kind (models, clipped
+// meshes, 3D immediate, 2D), and the latest such frame's use by kind (clipping, 3D immediate, 2D, and the whole list)
+unsigned int rwPspListFullFrames, rwPspListDropped[4], rwPspListFullUse[4];
+volatile unsigned int rwPspListFullSeq;
+
 namespace {
 
 const unsigned int FB_SIZE = RWPSP_BUFFER_WIDTH * RWPSP_SCREEN_HEIGHT * 2;  // 16-bit colour (5650)
@@ -93,6 +98,12 @@ RwRaster *contextRaster;     // RwRasterPushContext's: where RasterRender copies
 RwRaster *drawTarget;        // the camera texture being drawn into, NULL for the frame buffer
 bool stateDirty = true;
 bool listFull;
+unsigned int frameUse[RWPSP_LIST_KINDS];  // this frame's list by kind
+bool frameDropped;                        // something didn't fit this frame
+
+// the room each kind leaves at the list's end: the 3D stops 160 KB short, the 2D (the HUD, the menus, the post
+// effects) 16 KB, so a frame that runs out still gets its HUD
+unsigned int ListReserve(int kind) { return kind == RWPSP_LIST_2D ? 16 * 1024 : 160 * 1024; }
 
 // what the GE has now, so that only changes are sent
 struct GeCache
@@ -214,6 +225,8 @@ void EnsureFrame()
     SetDefaultGeState();
     frameOpen = true;
     listFull = false;
+    frameDropped = false;
+    memset(frameUse, 0, sizeof(frameUse));
     rwPspDrawCalls = rwPspTriangles = 0;
 }
 
@@ -229,6 +242,13 @@ void FinishFrame()
     unsigned int used = (unsigned int)sceGuCheckList();
     if (used > rwPspListMaxBytes)
         rwPspListMaxBytes = used;
+    if (frameDropped) {
+        rwPspListFullFrames++;
+        for (int k = 0; k < RWPSP_LIST_KINDS; k++)
+            rwPspListFullUse[k] = frameUse[k];
+        rwPspListFullUse[3] = used;
+        rwPspListFullSeq++;
+    }
     sceGuFinish();
     listCached = false;
     frameOpen = false;
@@ -353,13 +373,32 @@ void rwPspForgetRaster(RwRaster *raster)
     stateDirty = true;
 }
 
-void *rwPspFrameMemory(unsigned int bytes)
+
+bool rwPspListRoomForModel()
 {
     EnsureFrame();
-    if (listFull || (unsigned int)sceGuCheckList() + bytes + 64 * 1024 > LIST_SIZE) {
-        listFull = true;
+    // (a model's commands: its matrices, lights, materials and draws; a skinned one's batches the most)
+    if ((unsigned int)sceGuCheckList() + 8 * 1024 + ListReserve(RWPSP_LIST_3D) > LIST_SIZE) {
+        rwPspListDropped[0]++;
+        frameDropped = true;
+        return false;
+    }
+    return true;
+}
+
+void *rwPspFrameMemory(unsigned int bytes, int kind)
+{
+    EnsureFrame();
+    if ((unsigned int)sceGuCheckList() + bytes + ListReserve(kind) > LIST_SIZE) {
+        if (kind == RWPSP_LIST_2D)
+            listFull = true;
+        rwPspListDropped[kind + 1]++;
+        frameDropped = true;
         return NULL;
     }
+    if (listFull)
+        return NULL;
+    frameUse[kind] += bytes;
     if (wbHold == 0)
         wbHold = CachedAddr(gu_list->current);
     return sceGuGetMemory(bytes);
@@ -1049,7 +1088,7 @@ RwBool Im2DDraw(int prim, const RwIm2DVertex *vertices, const RwImVertexIndex *i
     if (prim < 0 || count <= 0)
         return TRUE;
     rwPspFlushState();
-    Im2DVertex *out = (Im2DVertex *)rwPspFrameMemory(count * sizeof(Im2DVertex));
+    Im2DVertex *out = (Im2DVertex *)rwPspFrameMemory(count * sizeof(Im2DVertex), RWPSP_LIST_2D);
     if (!out)
         return TRUE;
     int texWidth = 1, texHeight = 1;

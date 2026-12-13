@@ -56,6 +56,8 @@
 #include "SaveLoad/pcsave.h"
 #include "Text/text.h"
 #include "Core/FileMgr.h"
+#include "Core/TimeCycle.h"
+#include "Renderer/weather.h"
 #include "Core/Game.h"
 #include "Core/Timer.h"
 #include "Core/Clock.h"
@@ -1040,6 +1042,38 @@ static void PspLogHeartbeat()
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
            rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+    // the GE's list running out in these 10 seconds: its frames, and what was left out (the models, the clipped
+    // meshes, the 3D's immediate drawing, the 2D: the HUD)
+    extern unsigned int rwPspListFullFrames, rwPspListDropped[4];
+    static unsigned lastFull, lastDropped[4];
+    if (rwPspListFullFrames != lastFull) {
+        pspLog("GE list: ran out in %u frames; left out %u models, %u clipped meshes, %u 3D, %u 2D\n",
+               rwPspListFullFrames - lastFull, rwPspListDropped[0] - lastDropped[0], rwPspListDropped[1] - lastDropped[1],
+               rwPspListDropped[2] - lastDropped[2], rwPspListDropped[3] - lastDropped[3]);
+        lastFull = rwPspListFullFrames;
+        memcpy(lastDropped, rwPspListDropped, sizeof(lastDropped));
+    }
+    // the sky's colours: the time cycle's now (timecyc.dat's, mixed for the hour and the weather), and the colour
+    // filter's two colours, as the frame used them
+    const CColourSet &c = CTimeCycle::m_CurrentColours;
+    extern RwRGBA pspColourFilterColours[2];
+    extern unsigned int pspColourFilterFrames;
+    static unsigned lastFilterFrames;
+    const RwRGBA *f = pspColourFilterColours;
+    pspLog("sky: %02d:%02d weather %d -> %d (%.2f)%s; sky top %d %d %d, bottom %d %d %d; ambient %.0f %.0f %.0f, objects "
+           "%.0f %.0f %.0f; directional %.2f; fog from %.0f, far %.0f; low clouds %d %d %d; postfx1 %.0f %.0f %.0f %.0f, "
+           "postfx2 %.0f %.0f %.0f %.0f; colour filter %s %d %d %d %d + %d %d %d %d\n",
+           CClock::GetGameClockHours(), CClock::GetGameClockMinutes(), (int)CWeather::OldWeatherType,
+           (int)CWeather::NewWeatherType, CWeather::InterpolationValue,
+           CTimeCycle::m_bExtraColourOn ? " (a script's extra colours)" : "", c.m_nSkyTopRed, c.m_nSkyTopGreen,
+           c.m_nSkyTopBlue, c.m_nSkyBottomRed, c.m_nSkyBottomGreen, c.m_nSkyBottomBlue, c.m_fAmbientRed * 255.0f,
+           c.m_fAmbientGreen * 255.0f, c.m_fAmbientBlue * 255.0f, c.m_fAmbientRed_Obj * 255.0f,
+           c.m_fAmbientGreen_Obj * 255.0f, c.m_fAmbientBlue_Obj * 255.0f, c.m_fDirectionalLightMultiplier, c.m_fFogStart,
+           c.m_fFarClip, c.m_nLowCloudsRed, c.m_nLowCloudsGreen, c.m_nLowCloudsBlue, c.m_fPostFx1Red, c.m_fPostFx1Green,
+           c.m_fPostFx1Blue, c.m_fPostFx1Alpha, c.m_fPostFx2Red, c.m_fPostFx2Green, c.m_fPostFx2Blue, c.m_fPostFx2Alpha,
+           pspColourFilterFrames != lastFilterFrames ? "drawn" : "not drawn", f[0].red, f[0].green, f[0].blue,
+           f[0].alpha, f[1].red, f[1].green, f[1].blue, f[1].alpha);
+    lastFilterFrames = pspColourFilterFrames;
 }
 
 // every frame of play: interiors and cities entered, and a pool filling up (looked at once a second; a pool's warning
@@ -1064,6 +1098,26 @@ static void PspLogWatch()
     static unsigned lastCheck;
     static unsigned warned[24];
     unsigned now = sceKernelGetSystemTimeLow();
+    // the GE's list ran out in a frame (what didn't fit was left out: the HUD vanishing): where the camera was and
+    // looked, and what took the list, at most every 5 seconds
+    {
+        extern volatile unsigned int rwPspListFullSeq;
+        extern unsigned int rwPspListFullUse[4], rwPspListBytes;
+        static unsigned lastSeq, lastLogged;
+        if (rwPspListFullSeq != lastSeq && (!lastLogged || now - lastLogged >= 5000000u)) {
+            lastSeq = rwPspListFullSeq;
+            lastLogged = now;
+            CVector cam = TheCamera.GetPosition();
+            CVector fwd = TheCamera.GetForward();
+            float heading = atan2f(-fwd.x, fwd.y) * (180.0f / 3.14159265f);
+            float pitch = atan2f(fwd.z, sqrtf(fwd.x * fwd.x + fwd.y * fwd.y)) * (180.0f / 3.14159265f);
+            pspLog("GE list ran out: %u of %u KB (clipping %u KB, 3D %u KB, 2D %u KB); camera "
+                   "at (%.0f, %.0f, %.0f) heading %.0f pitch %.0f, draw distance %.0f\n",
+                   rwPspListFullUse[3] / 1024, rwPspListBytes / 1024, rwPspListFullUse[0] / 1024,
+                   rwPspListFullUse[1] / 1024, rwPspListFullUse[2] / 1024, cam.x, cam.y, cam.z, heading, pitch,
+                   pspDynDrawDistance);
+        }
+    }
     if (now - lastCheck < 1000000u)
         return;
     lastCheck = now;
