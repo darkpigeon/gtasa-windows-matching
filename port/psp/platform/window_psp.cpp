@@ -69,12 +69,31 @@ enum
     B_UP, B_RIGHT, B_DOWN, B_LEFT, B_COUNT
 };
 
+// R + the face buttons as the right stick, on foot with a gun (context 3): the aim. A button starts at 40% of the
+// stick, for small corrections, and reaches all of it after AIM_RAMP_US held
+const int AIM_START = 32767 * 4 / 10;
+const unsigned AIM_RAMP_US = 400000;
+
 struct PadMapper
 {
     bool lDown;         // L is held
     bool lUsed;         // something was done with it since it was pressed (so its release isn't an L1)
     int l1Frames;       // frames of L1 left from a tap
     unsigned lastSample;
+    unsigned aimSince;  // when the face buttons started moving the aim (0: they aren't)
+    bool lFired;        // L held as fire while aiming, until it's let go
+    unsigned aimHeld;   // face buttons pressed as the aim, kept from being themselves until let go (R let go first
+                        // with triangle still down mustn't get into a car)
+
+    int AimAmount(unsigned now)
+    {
+        if (!aimSince)
+            aimSince = now ? now : 1;
+        unsigned held = now - aimSince;
+        if (held >= AIM_RAMP_US)
+            return 32767;
+        return AIM_START + (int)((long long)(32767 - AIM_START) * held / AIM_RAMP_US);
+    }
 
     void Map(const SceCtrlData &pad, PortPadState *state)
     {
@@ -86,10 +105,39 @@ struct PadMapper
         bool l = (b & PSP_CTRL_LTRIGGER) != 0;
 
         unsigned char *bt = state->buttons;
-        if (b & PSP_CTRL_CIRCLE) bt[B_CIRCLE] = 0x80;
-        if (b & PSP_CTRL_CROSS) bt[B_CROSS] = 0x80;
-        if (b & PSP_CTRL_SQUARE) bt[B_SQUARE] = 0x80;
-        if (b & PSP_CTRL_TRIANGLE) bt[B_TRIANGLE] = 0x80;
+        // on foot with a gun, R held: R is R1 (the aim) and the face buttons are the right stick, triangle up, cross
+        // down, square left, circle right; else they are themselves. Cross is the fire button (PC's joypad layout),
+        // so while aiming L is: held, it holds fire (an automatic weapon keeps firing), and it is no modifier then
+        bool aimStick = context == 3 && (b & PSP_CTRL_RTRIGGER);
+        if (!l)
+            lFired = false;
+        if (aimStick && l) {
+            bt[B_CROSS] = 0x80;
+            lFired = true;  // (held on after R, it's no L1 tap when let go)
+            l = false;      // (nor the L modifier below)
+        }
+        const unsigned face = PSP_CTRL_TRIANGLE | PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE;
+        aimHeld &= b;  // (let go: themselves again)
+        if (aimStick)
+            aimHeld |= b & face;
+        if (aimStick && (b & face)) {
+            int amount = AimAmount(pad.TimeStamp);
+            int x = 0, y = 0;
+            if (b & PSP_CTRL_SQUARE) x -= amount;
+            if (b & PSP_CTRL_CIRCLE) x += amount;
+            if (b & PSP_CTRL_TRIANGLE) y -= amount;
+            if (b & PSP_CTRL_CROSS) y += amount;
+            state->axes[PORT_PAD_AXIS_Z] = x;
+            state->axes[PORT_PAD_AXIS_RZ] = y;
+        } else
+            aimSince = 0;
+        if (!aimStick) {
+            unsigned own = b & ~aimHeld;
+            if (own & PSP_CTRL_CIRCLE) bt[B_CIRCLE] = 0x80;
+            if (own & PSP_CTRL_CROSS) bt[B_CROSS] = 0x80;
+            if (own & PSP_CTRL_SQUARE) bt[B_SQUARE] = 0x80;
+            if (own & PSP_CTRL_TRIANGLE) bt[B_TRIANGLE] = 0x80;
+        }
         if (b & PSP_CTRL_RTRIGGER) bt[B_R1] = 0x80;
         if (b & PSP_CTRL_SELECT) bt[B_SELECT] = 0x80;
         if (b & PSP_CTRL_START) bt[B_START] = 0x80;
@@ -105,12 +153,14 @@ struct PadMapper
             state->axes[PORT_PAD_AXIS_Y] = sy;
             lDown = lUsed = false;
             l1Frames = 0;
+            aimSince = 0;
+            aimHeld = 0;
             return;
         }
 
         if (l && !lDown) {
             lDown = true;
-            lUsed = false;
+            lUsed = lFired;
         }
         if (l) {
             const int dead = 32767 * 3 / 10;
@@ -128,7 +178,7 @@ struct PadMapper
                     else
                         state->axes[PORT_PAD_AXIS_RZ] = sy;
                 } else {
-                    // on foot: the camera
+                    // on foot (with a gun or not): the camera
                     state->axes[PORT_PAD_AXIS_Z] = sx;
                     state->axes[PORT_PAD_AXIS_RZ] = sy;
                 }

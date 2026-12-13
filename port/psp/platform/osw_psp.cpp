@@ -41,6 +41,9 @@
 #include "skeleton/platform.h"
 #include "Core/controllerconfig.h"
 #include "Core/Pad.h"
+#include "Peds/Ped.h"
+#include "Peds/PlayerPed.h"
+#include "Weapons/WeaponInfo.h"
 #include "Core/Main.h"
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/loadingscreen.h"
@@ -986,11 +989,26 @@ extern "C" BOOL WINAPI SetCursorPos(int, int) { return TRUE; }
 extern "C" int WINAPI ShowCursor(BOOL show) { return show ? 0 : -1; }
 
 // window_psp.cpp's pad mapping: 0 the menus and loads (the pad as it is), 1 on foot, 2 in a vehicle
+// whether the player's weapon is a gun aimed in third person: instant-hit weapons (pistols, shotguns, SMGs, rifles,
+// the minigun) but the sniper rifle, aimed in first person as the rocket launchers and the camera are (those aren't
+// instant-hit)
+static bool PspThirdPersonGun(CPed *pPed)
+{
+    eWeaponType type = pPed->GetWeapon()->GetWeaponType();
+    if (type == WEAPONTYPE_SNIPERRIFLE)
+        return false;
+    CWeaponInfo *pInfo = CWeaponInfo::GetWeaponInfo(type, pPed->GetWeaponSkill());
+    return pInfo && pInfo->GetWeaponFireType() == FIRETYPE_INSTANT_HIT;
+}
+
+// for the pad mapping (window_psp.cpp): 0 the menus, 1 on foot, 2 in a vehicle, 3 on foot with a third-person gun
 int PspPadContext()
 {
     if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c || !FindPlayerPed())
         return 0;
-    return FindPlayerVehicle() ? 2 : 1;
+    if (FindPlayerVehicle())
+        return 2;
+    return PspThirdPersonGun(FindPlayerPed()) ? 3 : 1;
 }
 
 unsigned long long PortNanoseconds() { return (unsigned long long)sceKernelGetSystemTimeWide() * 1000ull; }
