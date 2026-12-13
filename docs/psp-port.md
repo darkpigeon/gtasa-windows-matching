@@ -167,7 +167,8 @@ off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `lod_first`, `log` (below), and `dead_body_limit` (12, the
-PSP-1000's 6; 0 no limit); and `aim_buttons` (1: aiming with R + the face buttons, above).
+PSP-1000's 6; 0 no limit); and `aim_buttons` (1: aiming with R + the face buttons, above). On a PSP-2000/3000/Go/Street the
+defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
 
 ## The log, crashes and freezes
 

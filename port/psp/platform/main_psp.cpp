@@ -248,11 +248,11 @@ static void TuneDefaults(PspTune *t)
     t->drawDistance = 350.0f;
     t->lodScale = 1.0f;
     t->minDrawDistance = 160.0f;
-    t->pedDensity = 0.8f;
-    t->carDensity = 0.8f;
+    t->pedDensity = 0.5f;
+    t->carDensity = 0.5f;
     t->shadows = 1;
-    t->particles = 1;
-    t->carReflections = 1;
+    t->particles = 0;
+    t->carReflections = 0;
     t->sfxCacheKB = 4096;
     t->audioRate = 44100;
     t->streamingKB = 0;
