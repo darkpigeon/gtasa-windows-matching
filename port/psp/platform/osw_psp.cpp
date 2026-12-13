@@ -1004,6 +1004,29 @@ struct PspPools {
     void Read() { n = CPools::PspPoolUsage(names, used, sizes, 24, slotBytes); }
 };
 
+// the least free memory, read every 2nd frame of play (mallinfo walks malloc's free lists: its cost is logged too):
+// cutscenes and mission starts take what the streaming budget can't, so its size wants the least, not a sample
+float pspLogSeconds(void);
+static int pspLeastFreeWindowKB = 1 << 30, pspLeastFreeEverKB = 1 << 30;
+static unsigned pspHeapSampleUs, pspHeapSamples;
+static float pspLeastFreeAt;
+static void PspSampleHeap()
+{
+    static unsigned frames;
+    if (frames++ & 1)
+        return;
+    unsigned start = pspTimeUs();
+    int kb = pspFreeHeapKB();
+    pspHeapSampleUs += pspTimeUs() - start;
+    pspHeapSamples++;
+    if (kb < pspLeastFreeWindowKB) {
+        pspLeastFreeWindowKB = kb;
+        pspLeastFreeAt = pspLogSeconds();
+    }
+    if (kb < pspLeastFreeEverKB)
+        pspLeastFreeEverKB = kb;
+}
+
 // RenderWare's resource arena's use (baresour.c)
 extern "C" void pspRwArenaStats(RwUInt32 *entries, RwUInt32 *used, RwUInt32 *freeBytes, RwUInt32 *largestFree);
 extern "C" RwUInt32 gPspArenaPeakBytes, gPspArenaEvictions;
@@ -1083,6 +1106,14 @@ static void PspLogHeartbeat()
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
            rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+    if (pspHeapSamples) {
+        pspLog("memory: least free %d KB in the last 10 s (at %.2f s), %d KB since play started; largest free block "
+               "now %d KB; %u us a reading\n",
+               pspLeastFreeWindowKB, pspLeastFreeAt, pspLeastFreeEverKB, pspLargestFreeKB(),
+               pspHeapSampleUs / pspHeapSamples);
+        pspLeastFreeWindowKB = 1 << 30;
+        pspHeapSampleUs = pspHeapSamples = 0;
+    }
     // RenderWare's resource arena (rw_arena_kb): the instances' headers in it, the most they've been, its blocks and
     // the largest free one, and the instances freed for room since the last line (each made again when next drawn)
     {
@@ -1373,6 +1404,7 @@ int PortMain(int argc, char **argv)
             }
             if (gGameState == GS_PLAYING_GAME) {
                 PspSamplePoolPeaks();
+                PspSampleHeap();
                 PspLogHeartbeat();
                 PspLogWatch();
             }

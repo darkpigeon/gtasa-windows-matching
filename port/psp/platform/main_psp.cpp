@@ -65,6 +65,8 @@ static bool logStarted, logAtLineStart = true;
 static int logMode = 1;
 static bool logModeKnown;
 static unsigned long long logStartUs;
+// the log's clock: seconds since its start, as its lines' stamps
+float pspLogSeconds(void) { return (float)((sceKernelGetSystemTimeWide() - logStartUs) / 1000000.0); }
 
 // (with the lock held)
 static void LogWriteOut(void)
@@ -280,7 +282,7 @@ static void TuneDefaults(PspTune *t)
     t->crowdMode = 1;
     t->farBones = 1;
     t->vfpu = 1;
-    t->rwArenaKB = 1024;
+    t->rwArenaKB = 512;
     t->lodFirst = 1;
     t->aimButtons = 1;
     t->logMode = 1;
