@@ -2838,7 +2838,11 @@ void CStreaming::Init2()
     ms_streamingBufferSize /= 2;
     ms_pStreamingBuffer[1] = ms_pStreamingBuffer[0] + ms_streamingBufferSize * CDSTREAM_SECTOR_SIZE;
 
+#if !defined(PLATFORM_PSP)
     ms_memoryAvailable = STREAMING_DEFAULT_MEMORY;
+#endif
+    // (on the PSP the budget ReadIniFile set from the heap stays: this 50 MB, set after it, let the streamed models
+    // and textures take the whole heap, and every allocation after was refused)
     desiredNumVehiclesLoaded = STREAMING_DEFAULT_VEHICLES_LOADED;
 
     ms_rwObjectInstances.Init(NUM_RW_OBJECT_INSTANCES);
