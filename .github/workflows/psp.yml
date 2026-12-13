@@ -1,0 +1,174 @@
+# The PSP port (docs/psp-port.md): both EBOOTs and the converter, built on GitHub-hosted runners, and put together as
+# one download, the GTASA-PSP artifact: EBOOT.PBP (PSP-2000/3000/Go/Street), EBOOT-PSP1000.PBP, SAPSPConverter.exe
+# and pspconv.exe (Windows), linux/pspconv, assets/ and README.txt; laid out the way the converter looks for them.
+#
+# The toolchain is pspdev's prebuilt release (https://github.com/pspdev/pspdev/releases/tag/latest), the Windows
+# programs are cross-compiled with MinGW-w64 (port/psp/tools/pspconv/mingw-w64.cmake). Nothing here needs secrets.
+name: psp
+
+on:
+  push:
+    branches: [psp]
+    paths:
+      - 'port/psp/**'
+      - 'src/**'
+      - 'thirdparty/**'
+      - '.github/workflows/psp.yml'
+  pull_request:
+    branches: [psp]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: psp-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  eboot:
+    name: EBOOT (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PSP-2000/3000/Go/Street
+            lite: 'OFF'
+            out: EBOOT.PBP
+            artifact: eboot
+          - name: PSP-1000
+            lite: 'ON'
+            out: EBOOT-PSP1000.PBP
+            artifact: eboot-psp1000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The pspdev toolchain
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/pspdev.tar.gz" \
+            https://github.com/pspdev/pspdev/releases/download/latest/pspdev-ubuntu-latest-x86_64.tar.gz
+          tar -xzf "$RUNNER_TEMP/pspdev.tar.gz" -C "$HOME"
+          echo "PSPDEV=$HOME/pspdev" >> "$GITHUB_ENV"
+          echo "$HOME/pspdev/bin" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          psp-gcc --version | head -1
+          head -20 "$PSPDEV/build.txt" || true
+          cmake -S port/psp -B build/psp -DCMAKE_TOOLCHAIN_FILE="$PSPDEV/psp/share/pspdev.cmake" \
+            -DGTASA_PSP_LITE=${{ matrix.lite }}
+
+      - name: Build
+        run: cmake --build build/psp -j"$(nproc)"
+
+      - name: Collect
+        run: |
+          mkdir -p dist
+          cp build/psp/EBOOT.PBP "dist/${{ matrix.out }}"
+          ls -l dist
+          psp-size build/psp/gta_sa.elf 2>/dev/null || psp-size build/psp/gta_sa 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.out }}
+          if-no-files-found: error
+
+  converter:
+    name: Converter (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            artifact: converter-linux
+            configure: ''
+          - name: Windows
+            artifact: converter-windows
+            configure: -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/port/psp/tools/pspconv/mingw-w64.cmake
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: MinGW-w64
+        if: matrix.name == 'Windows'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64
+
+      - name: Build
+        run: |
+          cmake -S port/psp/tools/pspconv -B build/pspconv -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }}
+          cmake --build build/pspconv -j"$(nproc)"
+
+      - name: Starts
+        if: matrix.name == 'Linux'
+        run: |
+          # no arguments: the usage, exit code 1
+          set +e
+          build/pspconv/pspconv > usage.txt
+          code=$?
+          set -e
+          cat usage.txt
+          test "$code" = 1 && grep -q "GTA San Andreas folder" usage.txt
+
+      - name: Collect
+        run: |
+          mkdir -p dist
+          if [ "${{ matrix.name }}" = Windows ]; then
+            cp build/pspconv/SAPSPConverter.exe build/pspconv/pspconv.exe dist/
+          else
+            cp build/pspconv/pspconv dist/
+          fi
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*
+          if-no-files-found: error
+
+  package:
+    name: GTASA-PSP (the download)
+    needs: [eboot, converter]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Lay out
+        run: |
+          P=GTASA-PSP
+          mkdir -p $P/linux $P/licenses
+          cp artifacts/eboot/EBOOT.PBP artifacts/eboot-psp1000/EBOOT-PSP1000.PBP $P/
+          cp artifacts/converter-windows/SAPSPConverter.exe artifacts/converter-windows/pspconv.exe $P/
+          cp artifacts/converter-linux/pspconv $P/linux/
+          chmod +x $P/linux/pspconv
+          cp -r port/psp/assets $P/assets
+          cp port/psp/tools/pspconv/package/README.txt $P/
+          cp port/psp/tools/pspconv/thirdparty/shine/COPYING $P/licenses/shine-COPYING.txt
+          echo "Built from ${GITHUB_SHA} (${GITHUB_REF_NAME})" > $P/BUILD.txt
+          find $P -type f | sort | xargs ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GTASA-PSP
+          path: GTASA-PSP
+          if-no-files-found: error

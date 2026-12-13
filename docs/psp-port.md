@@ -50,9 +50,12 @@ cmake --build build/psp-lite -j2                # build/psp-lite/EBOOT.PBP (PSP-
 # the converter (any computer; on Windows also SAPSPConverter.exe, the window)
 cmake -S port/psp/tools/pspconv -B build/pspconv && cmake --build build/pspconv -j4
 # ...or the Windows programs from Linux, with MinGW-w64:
-cmake -S port/psp/tools/pspconv -B build/pspconv-win -DCMAKE_TOOLCHAIN_FILE=port/psp/tools/pspconv/mingw-w64.cmake
+cmake -S port/psp/tools/pspconv -B build/pspconv-win -DCMAKE_TOOLCHAIN_FILE=$PWD/port/psp/tools/pspconv/mingw-w64.cmake
 cmake --build build/pspconv-win -j4
 ```
+
+Or let GitHub build them: `.github/workflows/psp.yml` builds both EBOOTs and the converter (Linux, and Windows with
+MinGW-w64) on every push to the `psp` branch, and its `GTASA-PSP` artifact is the ready download, laid out as below.
 
 Put the converter's programs in one folder with `EBOOT.PBP` (`build/psp`'s), `EBOOT-PSP1000.PBP` (`build/psp-lite`'s,
 renamed) and `port/psp/assets` as `assets`: the converter finds them there.
