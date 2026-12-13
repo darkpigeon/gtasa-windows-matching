@@ -1066,13 +1066,15 @@ static void PspLogHeartbeat()
                p[PSPPROF_FX] / f, p[PSPPROF_AUDIOSVC] / f,
                (p[PSPPROF_PROCESS] > processKnown ? p[PSPPROF_PROCESS] - processKnown : 0) / f);
         pspLog("time: render: render list %u, pre-render %u (skeletons %u), scene %u (skinned %u, clipped %u, made "
-               "for the GE %u); a frame: %u draws, %u triangles, %.1f meshes clipped (%u triangles), %.1f models made "
+               "for the GE %u); a frame: %u draws, %u triangles, %.1f meshes clipped (%u triangles, %u vertices tested, %u "
+               "cut), %.1f models made "
                "for the GE, %.1f made again; peds: %.1f animations full (%.1f with far bones), %.1f advanced, %.1f "
                "skeletons posed, %.1f rebased, %.1f skinned batches (%.1f bone matrices)\n",
                p[PSPPROF_RENDERLIST] / f, p[PSPPROF_PRERENDER] / f, p[PSPPROF_POSE] / f,
                (p[PSPPROF_RENDER] > renderKnown ? p[PSPPROF_RENDER] - renderKnown : 0) / f, p[PSPPROF_SKIN] / f,
                p[PSPPROF_CLIP] / f, p[PSPPROF_INSTANCE] / f, c[PSPCOUNT_DRAWS] / f, c[PSPCOUNT_TRIANGLES] / f,
-               (float)c[PSPCOUNT_CLIP_MESHES] / f, c[PSPCOUNT_CLIP_TRIANGLES] / f, (float)c[PSPCOUNT_INSTANCED] / f,
+               (float)c[PSPCOUNT_CLIP_MESHES] / f, c[PSPCOUNT_CLIP_TRIANGLES] / f, c[PSPCOUNT_CLIP_VERTICES] / f,
+               c[PSPCOUNT_CLIP_CUT] / f, (float)c[PSPCOUNT_INSTANCED] / f,
                (float)c[PSPCOUNT_REINSTANCED] / f, (float)c[PSPCOUNT_ANIM_FULL] / f, (float)c[PSPCOUNT_ANIM_FAR] / f,
                (float)c[PSPCOUNT_ANIM_ADVANCED] / f, (float)c[PSPCOUNT_POSED] / f, (float)c[PSPCOUNT_REBASED] / f,
                (float)c[PSPCOUNT_SKIN_BATCHES] / f, (float)c[PSPCOUNT_SKIN_BONES] / f);

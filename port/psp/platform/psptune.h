@@ -111,7 +111,8 @@ extern unsigned int pspProf[PSPPROF_SLOTS];
 // and draw calls, triangles, meshes clipped on the CPU and their triangles, models made the GE's format
 enum { PSPCOUNT_ANIM_FULL, PSPCOUNT_ANIM_ADVANCED, PSPCOUNT_POSED, PSPCOUNT_REBASED, PSPCOUNT_SKIN_BATCHES,
        PSPCOUNT_DRAWS, PSPCOUNT_TRIANGLES, PSPCOUNT_CLIP_MESHES, PSPCOUNT_CLIP_TRIANGLES, PSPCOUNT_INSTANCED,
-       PSPCOUNT_REINSTANCED, PSPCOUNT_ANIM_FAR, PSPCOUNT_SKIN_BONES, PSPCOUNT_SLOTS };
+       PSPCOUNT_REINSTANCED, PSPCOUNT_ANIM_FAR, PSPCOUNT_SKIN_BONES,
+       PSPCOUNT_CLIP_CUT, PSPCOUNT_CLIP_VERTICES, PSPCOUNT_SLOTS };
 extern unsigned int pspCount[PSPCOUNT_SLOTS];
 // the last 10 seconds' sums (the log's "time:" line, osw_psp.cpp's heartbeat), whatever show_fps is
 extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;

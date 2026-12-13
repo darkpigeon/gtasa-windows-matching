@@ -813,10 +813,19 @@ namespace {
 // round its centre: 1800 pixels each side of a 480 pixel screen, 1900 of 272)
 const float GUARD_X = 7.0f, GUARD_Y = 13.0f;
 
+// how far outside the screen a corner may be and the triangle still be seen, in view windows: a triangle wholly past
+// one of these (the screen's edges, a little out) is dropped without clipping (one crossing the near plane beside or
+// behind the camera, out of view, was cut for nothing)
+const float FRUSTUM_MARGIN = 1.1f;
+const unsigned int CLIP_PLANES = 0x1f;  // the bits of the planes clipped to: near, the guard band's four
+
+// a corner of the polygon being clipped: its camera space position and its weights of the triangle's three corners
+// (only the polygon's last corners are made into vertices, from the weights: the instance's vertex wasn't copied and
+// interpolated at each plane)
 struct ClipVertex
 {
-    float view[3];        // camera space
-    uint8_t data[48];     // the instance's vertex
+    float view[3];
+    float weight[3];
 };
 
 struct Clipper
@@ -849,67 +858,93 @@ struct Clipper
         case 1: return GUARD_X * vwX * v[2] - v[0];
         case 2: return GUARD_X * vwX * v[2] + v[0];
         case 3: return GUARD_Y * vwY * v[2] - v[1];
-        default: return GUARD_Y * vwY * v[2] + v[1];
+        case 4: return GUARD_Y * vwY * v[2] + v[1];
+        case 5: return FRUSTUM_MARGIN * vwX * v[2] - v[0];
+        case 6: return FRUSTUM_MARGIN * vwX * v[2] + v[0];
+        case 7: return FRUSTUM_MARGIN * vwY * v[2] - v[1];
+        default: return FRUSTUM_MARGIN * vwY * v[2] + v[1];
         }
     }
-    void Lerp(ClipVertex *out, const ClipVertex *a, const ClipVertex *b, float t) const
+    // a vertex of the clipped polygon: the instance's vertex at those weights of the triangle's corners (the corner it
+    // weighs most copied first, for what isn't interpolated)
+    void Emit(uint8_t *out, const uint8_t *const src[3], const float *w) const
     {
-        for (int k = 0; k < 3; k++)
-            out->view[k] = a->view[k] + (b->view[k] - a->view[k]) * t;
-        memcpy(out->data, a->data, inst->stride);
-        const float *pa, *pb;
-        float *po;
+        int most = w[1] > w[0] ? (w[2] > w[1] ? 2 : 1) : (w[2] > w[0] ? 2 : 0);
+        memcpy(out, src[most], inst->stride);
         if (inst->offUV != NONE) {
             if (inst->compactUV) {
-                const uint16_t *ua = (const uint16_t *)(a->data + inst->offUV), *ub = (const uint16_t *)(b->data + inst->offUV);
-                uint16_t *uo = (uint16_t *)(out->data + inst->offUV);
-                for (int k = 0; k < 2; k++)
-                    uo[k] = (uint16_t)(ua[k] + (int)floorf((ub[k] - ua[k]) * t + 0.5f));
+                uint16_t *uo = (uint16_t *)(out + inst->offUV);
+                for (int k = 0; k < 2; k++) {
+                    float u = 0.0f;
+                    for (int c = 0; c < 3; c++)
+                        u += w[c] * ((const uint16_t *)(src[c] + inst->offUV))[k];
+                    int q = (int)floorf(u + 0.5f);
+                    uo[k] = (uint16_t)(q < 0 ? 0 : q > 65535 ? 65535 : q);
+                }
             } else {
-                pa = (const float *)(a->data + inst->offUV); pb = (const float *)(b->data + inst->offUV);
-                po = (float *)(out->data + inst->offUV);
-                po[0] = pa[0] + (pb[0] - pa[0]) * t;
-                po[1] = pa[1] + (pb[1] - pa[1]) * t;
+                float *uo = (float *)(out + inst->offUV);
+                for (int k = 0; k < 2; k++) {
+                    float u = 0.0f;
+                    for (int c = 0; c < 3; c++)
+                        u += w[c] * ((const float *)(src[c] + inst->offUV))[k];
+                    uo[k] = u;
+                }
             }
         }
         if (inst->offColour != NONE) {
-            const uint8_t *ca = a->data + inst->offColour, *cb = b->data + inst->offColour;
-            uint8_t *co = out->data + inst->offColour;
-            for (int k = 0; k < 4; k++)
-                co[k] = (uint8_t)(ca[k] + (cb[k] - ca[k]) * t);
+            uint8_t *co = out + inst->offColour;
+            for (int k = 0; k < 4; k++) {
+                float v = 0.0f;
+                for (int c = 0; c < 3; c++)
+                    v += w[c] * src[c][inst->offColour + k];
+                int q = (int)(v + 0.5f);
+                co[k] = (uint8_t)(q < 0 ? 0 : q > 255 ? 255 : q);
+            }
         }
         if (inst->offNormal != NONE) {
-            const signed char *na = (const signed char *)(a->data + inst->offNormal),
-                              *nb = (const signed char *)(b->data + inst->offNormal);
-            signed char *no = (signed char *)(out->data + inst->offNormal);
-            for (int k = 0; k < 3; k++)
-                no[k] = (signed char)(na[k] + (nb[k] - na[k]) * t);
+            signed char *no = (signed char *)(out + inst->offNormal);
+            for (int k = 0; k < 3; k++) {
+                float v = 0.0f;
+                for (int c = 0; c < 3; c++)
+                    v += w[c] * ((const signed char *)(src[c] + inst->offNormal))[k];
+                int q = (int)floorf(v + 0.5f);
+                no[k] = (signed char)(q < -128 ? -128 : q > 127 ? 127 : q);
+            }
         }
         if (inst->compactPos) {
-            const int16_t *qa = (const int16_t *)(a->data + inst->offPos), *qb = (const int16_t *)(b->data + inst->offPos);
-            int16_t *qo = (int16_t *)(out->data + inst->offPos);
-            for (int k = 0; k < 3; k++)
-                qo[k] = (int16_t)(qa[k] + (int)floorf((qb[k] - qa[k]) * t + 0.5f));
+            int16_t *qo = (int16_t *)(out + inst->offPos);
+            for (int k = 0; k < 3; k++) {
+                float v = 0.0f;
+                for (int c = 0; c < 3; c++)
+                    v += w[c] * ((const int16_t *)(src[c] + inst->offPos))[k];
+                int q = (int)floorf(v + 0.5f);
+                qo[k] = (int16_t)(q < -32768 ? -32768 : q > 32767 ? 32767 : q);
+            }
         } else {
-            pa = (const float *)(a->data + inst->offPos); pb = (const float *)(b->data + inst->offPos);
-            po = (float *)(out->data + inst->offPos);
-            for (int k = 0; k < 3; k++)
-                po[k] = pa[k] + (pb[k] - pa[k]) * t;
+            float *po = (float *)(out + inst->offPos);
+            for (int k = 0; k < 3; k++) {
+                float v = 0.0f;
+                for (int c = 0; c < 3; c++)
+                    v += w[c] * ((const float *)(src[c] + inst->offPos))[k];
+                po[k] = v;
+            }
         }
     }
-    // a triangle clipped against the planes into a fan, written to out as triangles: the vertices written
+    // a triangle clipped against the planes into a fan, written to out as triangles: the vertices written.
     // planes: the ones any corner is outside of (a bit each, Code's); the others can't cut it, nor the pieces the
-    // others leave (points between corners inside a plane are inside it too). Most triangles here cross one plane
-    // (the near plane, by a wall beside the camera), and each plane costs every vertex's copy
-    int ClipTriangle(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, uint8_t *out, unsigned int planes = 0x1f) const
+    // others leave (points between corners inside a plane are inside it too). The polygon's corners are positions
+    // and weights; its vertices are made once, at the end
+    int ClipTriangle(const uint8_t *v0, const uint8_t *v1, const uint8_t *v2, uint8_t *out,
+                     unsigned int planes = CLIP_PLANES) const
     {
         ClipVertex polyA[12], polyB[12];
         ClipVertex *in = polyA, *res = polyB;
         int n = 3;
-        const uint8_t *src[3] = {v0, v1, v2};
+        const uint8_t *const src[3] = {v0, v1, v2};
         for (int i = 0; i < 3; i++) {
-            memcpy(in[i].data, src[i], inst->stride);
             ToView(src[i], in[i].view);
+            for (int c = 0; c < 3; c++)
+                in[i].weight[c] = c == i ? 1.0f : 0.0f;
         }
         for (int plane = 0; plane < 5 && n >= 3; plane++) {
             if (!(planes & (1u << plane)))
@@ -920,19 +955,32 @@ struct Clipper
                 float da = Distance(a.view, plane), db = Distance(b.view, plane);
                 if (da >= 0.0f && m < 12)
                     res[m++] = a;
-                if ((da >= 0.0f) != (db >= 0.0f) && m < 12)
-                    Lerp(&res[m++], &a, &b, da / (da - db));
+                if ((da >= 0.0f) != (db >= 0.0f) && m < 12) {
+                    float t = da / (da - db);
+                    ClipVertex &o = res[m++];
+                    for (int k = 0; k < 3; k++) {
+                        o.view[k] = a.view[k] + (b.view[k] - a.view[k]) * t;
+                        o.weight[k] = a.weight[k] + (b.weight[k] - a.weight[k]) * t;
+                    }
+                }
             }
             ClipVertex *t = in;
             in = res;
             res = t;
             n = m;
         }
+        if (n < 3)
+            return 0;
+        pspCount[PSPCOUNT_CLIP_CUT]++;
+        // the polygon's vertices, then the fan from them
+        uint8_t made[12 * 48];
+        for (int i = 0; i < n; i++)
+            Emit(made + i * inst->stride, src, in[i].weight);
         int written = 0;
         for (int i = 1; i + 1 < n; i++) {
-            memcpy(out + (written++) * inst->stride, in[0].data, inst->stride);
-            memcpy(out + (written++) * inst->stride, in[i].data, inst->stride);
-            memcpy(out + (written++) * inst->stride, in[i + 1].data, inst->stride);
+            memcpy(out + (written++) * inst->stride, made, inst->stride);
+            memcpy(out + (written++) * inst->stride, made + i * inst->stride, inst->stride);
+            memcpy(out + (written++) * inst->stride, made + (i + 1) * inst->stride, inst->stride);
         }
         return written;
     }
@@ -942,7 +990,7 @@ struct Clipper
         float v[3];
         ToView(vertex, v);
         unsigned int code = 0;
-        for (int plane = 0; plane < 5; plane++)
+        for (int plane = 0; plane < 9; plane++)
             if (Distance(v, plane) < 0.0f)
                 code |= 1u << plane;
         return code;
@@ -1015,9 +1063,9 @@ void SetupClipper(Clipper *clip, const RwPspInstance *inst, const ScePspFMatrix4
 // is then three lookups, where it took three vertices' transforms, a vertex's shared by up to six triangles (the
 // log's clipping took 6-12 ms a frame for about 20000 triangles); models with more vertices test each triangle
 const unsigned int MAX_CODED_VERTICES = 16384;
-uint8_t clipCodes[MAX_CODED_VERTICES];
+uint16_t clipCodes[MAX_CODED_VERTICES];
 
-const uint8_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 &world)
+const uint16_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 &world)
 {
     if (inst->numVertices > MAX_CODED_VERTICES)
         return NULL;
@@ -1026,17 +1074,18 @@ const uint8_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 
     SetupClipper(&clip, inst, world);
     const uint8_t *v = inst->vertices;
     for (unsigned int i = 0; i < inst->numVertices; i++, v += inst->stride)
-        clipCodes[i] = (uint8_t)clip.Code(v);
+        clipCodes[i] = (uint16_t)clip.Code(v);
+    pspCount[PSPCOUNT_CLIP_VERTICES] += inst->numVertices;
     pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
     return clipCodes;
 }
 
 // a mesh's triangles: the ones the GE would drop clipped here, the others drawn as they are
 void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
-                     const uint8_t *codes);
+                     const uint16_t *codes);
 
 void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
-                 const uint8_t *codes)
+                 const uint16_t *codes)
 {
     // (the log's: the CPU's clipping, its meshes and their triangles, each one tested)
     unsigned int start = pspTimeUs();
@@ -1048,7 +1097,7 @@ void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspF
 }
 
 void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
-                     const uint8_t *codes)
+                     const uint16_t *codes)
 {
     Clipper clip;
     SetupClipper(&clip, inst, world);
@@ -1084,8 +1133,8 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
         unsigned int planes = 0x1f;
         if (codes) {
             unsigned int c0 = codes[i0], c1 = codes[i1], c2 = codes[i2];
-            visible = (c0 & c1 & c2) == 0;  // all outside one plane: nothing to draw
-            planes = c0 | c1 | c2;
+            visible = (c0 & c1 & c2) == 0;  // all outside one plane (or the screen's side): nothing to draw
+            planes = (c0 | c1 | c2) & CLIP_PLANES;
             needs = visible && planes != 0;
         } else
             needs = clip.Needs(v0, v1, v2, &visible);
@@ -1213,7 +1262,7 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
     }
     bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
     bool clip = !inst->skinned && NeedsClipping(atomic);
-    const uint8_t *codes = clip ? ComputeClipCodes(inst, world) : NULL;
+    const uint16_t *codes = clip ? ComputeClipCodes(inst, world) : NULL;
     for (int m = 0; m < inst->numMeshes; m++) {
         const RwPspMesh &mesh = inst->meshes[m];
         RpMaterial *material = mesh.material;
