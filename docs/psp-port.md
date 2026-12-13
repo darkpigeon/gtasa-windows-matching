@@ -133,13 +133,15 @@ Stories:
 | R + triangle / square / circle, on foot with a gun | right stick up / left / right: the aim (starts slow for small corrections, full speed after 0.4 s) |
 | R + L, on foot with a gun | fire (held: automatic weapons keep firing); the only fire button while aiming, R + cross does nothing |
 | d-pad | the d-pad: conversations (yes / no), the group's orders, the radio |
-| Cross, Circle, Square, Triangle, Start, Select | as on the PS2 pad |
+| Circle, Cross, Square, Triangle | attack, sprint (accelerate), jump (brake), in and out of vehicles: as on the PS2 pad |
+| Start, Select | as on the PS2 pad |
 
 "With a gun" is a weapon aimed in third person: pistols, shotguns, SMGs, assault and country rifles, the minigun. Not
 the sniper rifle, rocket launchers or camera (first person when aimed), melee weapons, thrown ones, the flamethrower or
 spray cans. `aim_buttons 0` in `psp_settings.txt` turns this off (R + the face buttons are then the face buttons, and
-R + L does nothing special). Without R, or without such a gun, the face buttons are themselves (Cross fires, Circle gets in and out of
-vehicles, Square sprints, Triangle jumps, in PC's joypad layout). A face button still held when R is let go stays
+R + L does nothing special). Without R, or without such a gun, the face buttons are themselves: the PS2's layout, Circle attacks, Cross sprints
+(accelerates in a vehicle), Square jumps (brakes), Triangle gets in and out of vehicles. It's PC's default joypad
+layout for a pad that isn't its one special adapter, which the PSP's pad is given. A face button still held when R is let go stays
 quiet until it's let go, so letting go of the aim doesn't jump or get into a car.
 
 In the menus the pad is plain (L is L1). The prompts show PlayStation buttons with sa_modern's pad glyphs

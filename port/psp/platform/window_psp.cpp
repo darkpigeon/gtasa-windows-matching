@@ -106,14 +106,16 @@ struct PadMapper
 
         unsigned char *bt = state->buttons;
         // on foot with a gun, R held: R is R1 (the aim) and triangle, square and circle are the right stick (up,
-        // left, right); cross does nothing, since fire is L's while aiming: held, it holds fire (an automatic weapon
-        // keeps firing), and it is no modifier then. Without R the face buttons are themselves.
+        // left, right); cross does nothing, and fire (circle, button 1: PC's default joypad layout for a pad that isn't
+        // its special adapter is the PS2's, circle fire, cross sprint, square jump, triangle in and out of vehicles)
+        // is L's while aiming: held, it holds fire (an automatic weapon keeps firing), and it is no modifier then.
+        // Without R the face buttons are themselves.
         // aim_buttons 0 in psp_settings.txt turns all this off
         bool aimStick = context == 3 && pspTune.aimButtons && (b & PSP_CTRL_RTRIGGER);
         if (!l)
             lFired = false;
         if (aimStick && l) {
-            bt[B_CROSS] = 0x80;
+            bt[B_CIRCLE] = 0x80;  // (the fire button's)
             lFired = true;  // (held on after R, it's no L1 tap when let go)
             l = false;      // (nor the L modifier below)
         }
