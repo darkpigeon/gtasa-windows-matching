@@ -131,9 +131,9 @@ Stories:
 | L pressed and let go on its own | L1: the action button, conversations |
 | R | R1: aim, handbrake |
 | R + triangle / square / circle, on foot with a gun | right stick up / left / right: the aim (starts slow for small corrections, full speed after 0.4 s) |
-| d-pad left / right, aiming with R and a gun | switch the lock-on's target (L2 / R2, as on the PS2) |
-| d-pad down, aiming with R and a gun | crouch (L3) |
-| d-pad up, aiming with R and a gun | as always: aimed at a gang member, recruit him |
+| d-pad left / right, aiming with R (a gun, fists or a melee weapon) | switch the lock-on's target (L2 / R2, as on the PS2) |
+| d-pad down, aiming with R (a gun, fists or a melee weapon) | crouch (L3) |
+| d-pad up, aiming with R (a gun, fists or a melee weapon) | as always: aimed at a gang member, recruit him |
 | L + square, on foot | look behind (R3, as on the PS2; no jump while L is held) |
 | R + L, on foot with a gun | fire (held: automatic weapons keep firing); the only fire button while aiming, R + cross does nothing |
 | d-pad | the d-pad: conversations (yes / no), the group's orders, the radio |

@@ -1001,14 +1001,24 @@ static bool PspThirdPersonGun(CPed *pPed)
     return pInfo && pInfo->GetWeaponFireType() == FIRETYPE_INSTANT_HIT;
 }
 
-// for the pad mapping (window_psp.cpp): 0 the menus, 1 on foot, 2 in a vehicle, 3 on foot with a third-person gun
+// fists or a melee weapon (bats, knives, the chainsaw...)
+static bool PspMelee(CPed *pPed)
+{
+    CWeaponInfo *pInfo = CWeaponInfo::GetWeaponInfo(pPed->GetWeapon()->GetWeaponType(), pPed->GetWeaponSkill());
+    return pInfo && pInfo->GetWeaponFireType() == FIRETYPE_MELEE;
+}
+
+// for the pad mapping (window_psp.cpp): 0 the menus, 1 on foot, 2 in a vehicle, 3 on foot with a third-person gun,
+// 4 on foot with fists or a melee weapon
 int PspPadContext()
 {
     if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c || !FindPlayerPed())
         return 0;
     if (FindPlayerVehicle())
         return 2;
-    return PspThirdPersonGun(FindPlayerPed()) ? 3 : 1;
+    if (PspThirdPersonGun(FindPlayerPed()))
+        return 3;
+    return PspMelee(FindPlayerPed()) ? 4 : 1;
 }
 
 unsigned long long PortNanoseconds() { return (unsigned long long)sceKernelGetSystemTimeWide() * 1000ull; }
