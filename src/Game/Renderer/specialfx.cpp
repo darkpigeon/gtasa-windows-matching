@@ -2607,6 +2607,12 @@ void CMirrors::BeforeConstructRenderList()
         }
     }
 
+#if defined(PLATFORM_PSP)
+    // no mirrors on the PSP: one draws the scene a second time into a 512x256 render target the 2 MB of VRAM has no
+    // room for once the frame buffers and the post effects' copy of the screen are in, and the creation, tried every
+    // frame in a mirror's zone, failed every frame (CJ's house in the intro), and gave the camera no raster to draw to
+    bMirrorsGoingOn = false;
+#endif
     if (bMirrorsGoingOn)
     {
         MirrorV = pMirrorZone->MirrorV;

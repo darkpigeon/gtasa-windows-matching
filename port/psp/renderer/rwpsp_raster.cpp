@@ -707,10 +707,18 @@ RwBool rwPspRasterCreate(void *, void *rasterIn, RwInt32 flags)
         unsigned int size = bufWidth * height * 2;
         ext->data = (uint8_t *)rwPspVramAlloc(size);
         if (!ext->data) {
-            pspLog("rwpsp: no VRAM for a %dx%d camera texture (%u KB left)\n", raster->width, raster->height,
-                   rwPspVramFreeBytes() / 1024);
+            // (once a 10 seconds: something may ask every frame)
+            static unsigned lastLogged;
+            unsigned now = sceKernelGetSystemTimeLow();
+            if (!lastLogged || now - lastLogged > 10000000u) {
+                lastLogged = now;
+                pspLog("rwpsp: no VRAM for a %dx%d camera texture (%u KB left)\n", raster->width, raster->height,
+                       rwPspVramFreeBytes() / 1024);
+            }
             return FALSE;
         }
+        pspLog("rwpsp: a %dx%d camera texture (%u KB of VRAM), %u KB left\n", raster->width, raster->height,
+               size / 1024, rwPspVramFreeBytes() / 1024);
         ext->vram = 1;
         ext->ownsData = 1;
         ext->psm = RWPSP_PSM_5650;

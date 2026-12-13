@@ -88,6 +88,48 @@ void StartCrashCatcher(void)
     LogCodeBase();
 }
 
+// every thread at a freeze: its name, priority and state, and what it waits on, with a semaphore's name (the main
+// thread waiting on one names the lock, and its holder is among the others); written at once, past the log's buffer
+void LogThreads(void)
+{
+    static SceUID ids[64];
+    int count = 0;
+    if (sceKernelGetThreadmanIdList(SCE_KERNEL_TMID_Thread, ids, 64, &count) < 0)
+        return;
+    if (count > 64)
+        count = 64;
+    for (int i = 0; i < count; i++) {
+        SceKernelThreadInfo info;
+        memset(&info, 0, sizeof(info));
+        info.size = sizeof(info);
+        if (sceKernelReferThreadStatus(ids[i], &info) < 0)
+            continue;
+        // status: 1 running, 2 ready, 4 waiting, 8 suspended, 16 dormant; wait type 1 sleep, 2 delay, 3 semaphore,
+        // 4 event flag, 5 message box, 9 mutex, 12 lightweight mutex
+        char what[96];
+        what[0] = 0;
+        if (info.waitType == 3) {
+            SceKernelSemaInfo sema;
+            memset(&sema, 0, sizeof(sema));
+            sema.size = sizeof(sema);
+            if (sceKernelReferSemaStatus(info.waitId, &sema) >= 0)
+                snprintf(what, sizeof(what), " (semaphore \"%s\", count %d, %d waiting)", sema.name,
+                         sema.currentCount, sema.numWaitThreads);
+        } else if (info.waitType == 4) {
+            SceKernelEventFlagInfo flag;
+            memset(&flag, 0, sizeof(flag));
+            flag.size = sizeof(flag);
+            if (sceKernelReferEventFlagStatus(info.waitId, &flag) >= 0)
+                snprintf(what, sizeof(what), " (event flag \"%s\", bits %x)", flag.name, flag.currentPattern);
+        }
+        char line[256];
+        snprintf(line, sizeof(line), "  thread \"%s\"%s: priority %x, status %x, wait type %x id %x%s\n", info.name,
+                 ids[i] == mainThread ? " (main)" : "", (unsigned)info.currentPriority, (unsigned)info.status,
+                 (unsigned)info.waitType, (unsigned)info.waitId, what);
+        pspLogWriteNow(line);
+    }
+}
+
 int WatchdogMain(SceSize, void *)
 {
     unsigned lastFrames = 0, stuckSince = 0, lastReport = 0;
@@ -119,6 +161,8 @@ int WatchdogMain(SceSize, void *)
                  (unsigned)info.waitId, ge ? (pspTimeUs() - ge) / 1000u : 0u, (int)pspAllocDepth,
                  (int)CStreaming::GetNumberModelsRequested(), (int)pspMemFailures);
         pspLogWriteNow(line);
+        if (stuck < 13000000u)
+            LogThreads();  // (the first report's)
     }
     return 0;
 }

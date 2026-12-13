@@ -1266,8 +1266,53 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
             rwPspSetIdentityWorld();
         sceGuDisable(GU_LIGHTING);
         lightingOn = false;
-        sceGuDrawArray(prim, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, count, NULL, out);
-        rwPspDrawCalls++;
+        const unsigned int vtype = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+        bool triangles = prim == GU_TRIANGLES || prim == GU_TRIANGLE_STRIP || prim == GU_TRIANGLE_FAN;
+        unsigned int numTris = !triangles || count < 3 ? 0 : prim == GU_TRIANGLES ? count / 3 : count - 2;
+        uint16_t *list = numTris && rwPspCamera.camera
+                             ? (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_3D)
+                             : NULL;
+        if (list) {
+            // the triangles through the models' clipper: the GE drops a triangle with a corner behind the near plane
+            // or outside its guard band, and big immediate ones are common (the sky's polys reach 30 units round the
+            // camera, behind it too; the shadows and road marks under the camera)
+            for (unsigned int t = 0; t < numTris; t++) {
+                uint16_t *o = list + t * 3;
+                if (prim == GU_TRIANGLES) {
+                    o[0] = t * 3; o[1] = t * 3 + 1; o[2] = t * 3 + 2;
+                } else if (prim == GU_TRIANGLE_FAN) {
+                    o[0] = 0; o[1] = t + 1; o[2] = t + 2;
+                } else {
+                    o[0] = t; o[1] = (t & 1) ? t + 2 : t + 1; o[2] = (t & 1) ? t + 1 : t + 2;
+                }
+            }
+            RwPspInstance flat;
+            memset(&flat, 0, sizeof(flat));
+            flat.vertices = (uint8_t *)out;
+            flat.indices = list;
+            flat.numVertices = count;
+            flat.stride = sizeof(Im3DVertex);
+            flat.vtype = vtype | GU_INDEX_16BIT;
+            flat.offUV = 0;
+            flat.offColour = 8;
+            flat.offNormal = NONE;
+            flat.offPos = 12;
+            RwPspMesh mesh;
+            memset(&mesh, 0, sizeof(mesh));
+            mesh.numIndices = numTris * 3;
+            mesh.primitive = GU_TRIANGLES;
+            ScePspFMatrix4 world;
+            if (stash->ltm)
+                rwPspMatrix(&world, stash->ltm);
+            else {
+                memset(&world, 0, sizeof(world));
+                world.x.x = world.y.y = world.z.z = world.w.w = 1.0f;
+            }
+            DrawClipped(&flat, mesh, world);
+        } else {
+            sceGuDrawArray(prim, vtype, count, NULL, out);
+            rwPspDrawCalls++;
+        }
     }
     if (!(stash->flags & rwIM3D_VERTEXUV))
         rwPspSetTextureRaster(saved);
