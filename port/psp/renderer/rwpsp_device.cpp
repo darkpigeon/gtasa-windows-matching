@@ -572,17 +572,27 @@ void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in)
     out->w.x = in->pos.x;   out->w.y = in->pos.y;   out->w.z = in->pos.z;   out->w.w = 1.0f;
 }
 
+void rwPspSetModel(const ScePspFMatrix4 &world)
+{
+    ScePspFMatrix4 m = world;
+    const RwV3d &eye = rwPspCamera.position;
+    m.w.x -= eye.x * m.w.w;
+    m.w.y -= eye.y * m.w.w;
+    m.w.z -= eye.z * m.w.w;
+    sceGuSetMatrix(GU_MODEL, &m);
+}
+
 void rwPspSetWorldMatrix(const RwMatrix *matrix)
 {
     ScePspFMatrix4 m;
     rwPspMatrix(&m, matrix);
-    sceGuSetMatrix(GU_MODEL, &m);
+    rwPspSetModel(m);
 }
 
 void rwPspSetIdentityWorld()
 {
     static const ScePspFMatrix4 identity = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
-    sceGuSetMatrix(GU_MODEL, &identity);
+    rwPspSetModel(identity);
 }
 
 // ---- cameras ----
@@ -634,7 +644,11 @@ void SetCameraMatrices(RwCamera *camera)
         pr.w.z = -2.0f * f * n / (f - n);
     }
     sceGuSetMatrix(GU_PROJECTION, &pr);
-    sceGuSetMatrix(GU_VIEW, &v);
+    // the GE's view matrix without the translation: the model matrices take the camera's position off theirs
+    // (rwPspSetModel)
+    ScePspFMatrix4 rotation = v;
+    rotation.w.x = rotation.w.y = rotation.w.z = 0.0f;
+    sceGuSetMatrix(GU_VIEW, &rotation);
 }
 
 // the camera's raster: the frame buffer (a camera raster, or a sub-raster of one), or a camera texture

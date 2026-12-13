@@ -107,8 +107,14 @@ void rwPspSetTextureRaster(RwRaster *raster);
 // blending on for vertex alpha or a texture with alpha, as D3D9's driver does
 void rwPspSetVertexAlpha(bool on);
 // the world matrix of the next draws
+// The GE's matrices are camera relative: its view matrix has no translation, and a model matrix goes to it with the
+// camera's position taken off its translation here, on the CPU in full floats. The GE keeps a matrix's numbers as
+// 24-bit floats (16 bits of mantissa): a translation of 2500 (Grove Street) in steps of 4 cm, so a moving car or
+// character, and the camera, jumped between them and shook against the still buildings. rwPspCamera.view keeps the
+// whole matrix for the CPU's own uses (the clipper).
+void rwPspSetModel(const ScePspFMatrix4 &world);
 void rwPspSetWorldMatrix(const RwMatrix *matrix);
-void rwPspSetIdentityWorld();
+void rwPspSetIdentityWorld();  // (vertices in world space)
 // RwMatrix to the GE's 4x4
 void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in);
 // memory in the frame's display list (sceGuGetMemory), for vertices drawn this frame

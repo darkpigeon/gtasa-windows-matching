@@ -1296,9 +1296,9 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
     if (inst->skinned && skinPose.identityModel) {
         ScePspFMatrix4 move = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0},
                                {skinPose.origin.x, skinPose.origin.y, skinPose.origin.z, 1}};
-        sceGuSetMatrix(GU_MODEL, &move);
+        rwPspSetModel(move);
     } else
-        sceGuSetMatrix(GU_MODEL, &world);
+        rwPspSetModel(world);
     if (inst->compactUV)
         rwPspSetUVTransform(inst->uvRange[0] * (32768.0f / 32767.0f), inst->uvRange[1] * (32768.0f / 32767.0f),
                             inst->uvOffset[0], inst->uvOffset[1]);
@@ -1471,19 +1471,32 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
     rwPspFlushState();
     Im3DVertex *out = (Im3DVertex *)rwPspFrameMemory(count * sizeof(Im3DVertex), RWPSP_LIST_3D);
     if (out) {
+        // (with a matrix the vertices are the model's: nothing to take off)
+        RwV3d eye = {0.0f, 0.0f, 0.0f};
+        if (!stash->ltm)
+            eye = rwPspCamera.position;
         for (unsigned int i = 0; i < count; i++) {
             const RwIm3DVertex &v = vertices[stash->indices ? stash->indices[i] : i];
             out[i].u = v.u;
             out[i].v = v.v;
             out[i].colour = (v.color & 0xff00ff00u) | ((v.color >> 16) & 0xffu) | ((v.color & 0xffu) << 16);
-            out[i].x = v.objVertex.x;
-            out[i].y = v.objVertex.y;
-            out[i].z = v.objVertex.z;
+            out[i].x = v.objVertex.x - eye.x;
+            out[i].y = v.objVertex.y - eye.y;
+            out[i].z = v.objVertex.z - eye.z;
         }
+        // vertices in world space are made camera relative here, in full floats, and drawn with the identity (the
+        // world matrix is then the camera's position: rwPspSetModel takes it off exactly)
+        ScePspFMatrix4 world;
         if (stash->ltm)
-            rwPspSetWorldMatrix(stash->ltm);
-        else
-            rwPspSetIdentityWorld();
+            rwPspMatrix(&world, stash->ltm);
+        else {
+            memset(&world, 0, sizeof(world));
+            world.x.x = world.y.y = world.z.z = world.w.w = 1.0f;
+            world.w.x = eye.x;
+            world.w.y = eye.y;
+            world.w.z = eye.z;
+        }
+        rwPspSetModel(world);
         sceGuDisable(GU_LIGHTING);
         lightingOn = false;
         const unsigned int vtype = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
@@ -1521,13 +1534,6 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
             memset(&mesh, 0, sizeof(mesh));
             mesh.numIndices = numTris * 3;
             mesh.primitive = GU_TRIANGLES;
-            ScePspFMatrix4 world;
-            if (stash->ltm)
-                rwPspMatrix(&world, stash->ltm);
-            else {
-                memset(&world, 0, sizeof(world));
-                world.x.x = world.y.y = world.z.z = world.w.w = 1.0f;
-            }
             DrawClipped(&flat, mesh, world, ComputeClipCodes(&flat, world, false));
         } else {
             sceGuDrawArray(prim, vtype, count, NULL, out);

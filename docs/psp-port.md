@@ -176,6 +176,15 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
 PSP-1000's 6; 0 no limit); and `aim_buttons` (1: aiming with R + the face buttons, above). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
 
+## Camera-relative drawing
+
+The GE keeps a matrix's numbers as 24-bit floats (16 bits of mantissa), so a translation of 2500 (Grove Street)
+moves in steps of 4 cm: a car, a character and the camera, moving each by their own steps, shook against the still
+buildings. The GE's view matrix has no translation (`rwpsp_device.cpp`'s SetCameraMatrices), and every model matrix
+goes to it with the camera's position taken off its translation on the CPU, in full floats (`rwPspSetModel`); the
+immediate mode's world-space vertices (the sky, the shadows, the road marks) are made camera relative as they're
+copied. `rwPspCamera.view` keeps the whole matrix for the CPU's clipper.
+
 ## The log, crashes and freezes
 
 As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platform/pspcrash.cpp`, `crashprx/`):
@@ -311,10 +320,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **No replays** (`Control/replay.cpp`): PC's replay (F1-F3: the last 30 seconds recorded and played back, saved to
   `replay.rep`) is gone on the PSP. CReplay::Update, the triggers and the recording of deleted cars and peds return
   at once, and the eight 100,000-byte buffers are four bytes each: 781 KB of fixed memory back.
-- **A smaller RenderWare arena** (`rw_arena_kb`, 1024; `skeleton/skeleton.cpp`, `plcore/baresour.c`): PC's
+- **A smaller RenderWare arena** (`rw_arena_kb`, 512; `skeleton/skeleton.cpp`, `plcore/baresour.c`): PC's
   RwEngineInit reserves a 4 MB resource arena for its D3D instance data. The PSP's renderer keeps only each
-  instance's header there (its vertices, indices and meshes are in the heap), so 1 MB, and the 3 MB go to the
-  streaming budget (worked out from the heap left). The log's `RenderWare arena` line, every 10 seconds, has the
+  instance's header there (its vertices, indices and meshes are in the heap), so 512 KB (a drive through Los Santos
+  used at most 57 KB), and the 3.5 MB go to the streaming budget (worked out from the heap left). The log's `RenderWare arena` line, every 10 seconds, has the
   instances' bytes and their most, the arena's blocks and largest free one, and the instances freed for room (each
   made again when next drawn); a warning past 90%.
 - **The memory breakdown in the log** (the first step of splitting the map into areas, below): the program's own
@@ -323,7 +332,9 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   file's buildings and dummies; each .dat's heap by kind of line (textures, image lists, collision files, models,
   model types, map instances); the pools' memory at the start of play (slots, their size, how many used); and, every
   10 seconds, each pool's most used since play started and the streaming's churn (loads, removals, what came back
-  within 20 seconds, the entities' models let go for room, the waits for loading).
+  within 20 seconds, the entities' models let go for room, the waits for loading), and the least free memory in
+  those 10 seconds and since play started (read every 2nd frame, the reading's cost logged) with the largest free
+  block: how big the streaming budget can be with the cutscenes' and missions' room left.
 
 The area split this measures for: SA keeps every map file's buildings (the low detail ones of the whole state, and
 the few only the text map files have) loaded all the time; the detailed buildings, collision and paths are already
