@@ -38,7 +38,8 @@ struct PspTune
     int deadBodyLimit;      // the most dead peds kept (0: no limit)
     int lodFirst;           // the memory guard lets go of unused LOD models first
     // the controls
-    int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires
+    int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
+                            // looks behind
 };
 
 extern PspTune pspTune;

@@ -123,6 +123,13 @@ struct PadMapper
         aimHeld &= b;  // (let go: themselves again)
         if (aimStick)
             aimHeld |= b & face;
+        // on foot, L + square looks behind (R3, as the PS2's) instead of jumping; the square stays quiet until it's
+        // let go, so letting go of L first doesn't jump. Part of aim_buttons
+        bool lookBehind = pspTune.aimButtons && l && (context == 1 || context == 3) && (b & PSP_CTRL_SQUARE);
+        if (lookBehind) {
+            bt[B_R3] = 0x80;
+            aimHeld |= PSP_CTRL_SQUARE;
+        }
         const unsigned aimFace = PSP_CTRL_TRIANGLE | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE;
         if (aimStick && (b & aimFace)) {
             int amount = AimAmount(pad.TimeStamp);
@@ -166,6 +173,8 @@ struct PadMapper
             lUsed = lFired;
         }
         if (l) {
+            if (lookBehind)
+                lUsed = true;  // (no L1 tap when L is let go)
             const int dead = 32767 * 3 / 10;
             bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
             if (stick) {
