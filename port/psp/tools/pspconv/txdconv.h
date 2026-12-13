@@ -25,7 +25,16 @@ struct Settings {
     int iconSize = 128;  // a texture named ...icon (the HUD's weapon icons, in the weapons' dictionaries): at least
                          // this big whatever maxSize is
     std::vector<std::string> keepOnly;  // when not empty, only the textures with these names (no case) are kept
+    // 32-bit (the GE's 8888, no palette, no smaller levels): textures the game's own code reads and writes pixel by
+    // pixel as PC's 32-bit ones (CJ's clothes, the cars' dirt, the plates' and road signs' letters). trueColourAll
+    // for every texture (player.img's), trueColour for those named, each with its largest side (0: PC's size kept)
+    bool trueColourAll = false;
+    std::vector<std::pair<std::string, int>> trueColour;
 };
+
+// the textures the game's code edits as 32-bit pixels wherever they are, and their largest side (0: PC's own; the
+// letters are found by their place in the picture)
+const std::vector<std::pair<std::string, int>> &RuntimeTrueColour();
 
 struct Stats {
     int textures = 0, kept = 0;

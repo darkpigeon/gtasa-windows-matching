@@ -1207,6 +1207,30 @@ void CClothesBuilder::BuildBoneIndexConversionTable(uint8 *pTable, RpHAnimHierar
     }
 }
 
+#if defined(PLATFORM_PSP)
+// CJ's textures are blended and laid over each other as PC's 32-bit pixels of one size: rasters of another format or
+// size (a conversion that made them 8-bit or of different sizes) are left alone, not written past their ends
+static bool PspSame32(RwTexture *pA, RwTexture *pB, RwTexture *pC = NULL, RwTexture *pD = NULL)
+{
+    RwTexture *textures[4] = {pA, pB, pC, pD};
+    RwRaster *pFirst = NULL;
+    for (int i = 0; i < 4; i++)
+    {
+        if (!textures[i])
+            continue;
+        RwRaster *pRaster = RwTextureGetRaster(textures[i]);
+        if (!pRaster || pRaster->depth != 32)
+            return false;
+        if (!pFirst)
+            pFirst = pRaster;
+        else if (RwRasterGetWidth(pRaster) != RwRasterGetWidth(pFirst) ||
+                 RwRasterGetHeight(pRaster) != RwRasterGetHeight(pFirst))
+            return false;
+    }
+    return true;
+}
+#endif
+
 RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
 {
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
@@ -1220,6 +1244,20 @@ RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
     memcpy(pDestPixels, pSrcPixels, RwRasterGetHeight(pSrcRaster) * RwRasterGetStride(pSrcRaster));
     RwRasterUnlock(pSrcRaster);
     RwRasterUnlock(pDestRaster);
+#if defined(PLATFORM_PSP)
+    // a palette's texture: its palette too (PC's clothes are 32-bit; the PSP's converted textures mostly aren't)
+    if (format & ((rwRASTERFORMATPAL4 | rwRASTERFORMATPAL8) >> 8))
+    {
+        RwUInt8 *pSrcPalette = RwRasterLockPalette(pSrcRaster, rwRASTERLOCKREAD);
+        RwUInt8 *pDestPalette = RwRasterLockPalette(pDestRaster, rwRASTERLOCKWRITE);
+        if (pSrcPalette && pDestPalette)
+            memcpy(pDestPalette, pSrcPalette, (format & (rwRASTERFORMATPAL4 >> 8)) ? 16 * 4 : 256 * 4);
+        if (pSrcPalette)
+            RwRasterUnlockPalette(pSrcRaster);
+        if (pDestPalette)
+            RwRasterUnlockPalette(pDestRaster);
+    }
+#endif
 
     RwTexture *pDestTexture = RwTextureCreate(pDestRaster);
     RwTextureSetFilterMode(pDestTexture, rwFILTERLINEAR);
@@ -1228,6 +1266,10 @@ RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
 
 void CClothesBuilder::PlaceTextureOnTopOfTexture(RwTexture *pDest, RwTexture *pSrc)
 {
+#if defined(PLATFORM_PSP)
+    if (!PspSame32(pDest, pSrc))
+        return;
+#endif
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
     RwRaster *pDestRaster = RwTextureGetRaster(pDest);
     int32 i;
@@ -1287,6 +1329,10 @@ void CClothesBuilder::ReducePaletteSize(RwTexture *pTex, int32 size)
 
 void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, float r1, float r2, int32 numColours)
 {
+#if defined(PLATFORM_PSP)
+    if (!PspSame32(pDest, pSrc))
+        return;
+#endif
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
     RwRaster *pDestRaster = RwTextureGetRaster(pDest);
     uint32 format;
@@ -1332,6 +1378,10 @@ void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, float r1,
 void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture *pSrc2, float r1, float r2, float r3,
                                     int32 numColours)
 {
+#if defined(PLATFORM_PSP)
+    if (!PspSame32(pDest, pSrc, pSrc2))
+        return;
+#endif
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
     RwRaster *pSrc2Raster = RwTextureGetRaster(pSrc2);
     RwRaster *pDestRaster = RwTextureGetRaster(pDest);
@@ -1383,6 +1433,10 @@ void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture
 void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture *pSrc2, float r1, float r2, float r3,
                                     int32 numColours, RwTexture *pTattoos)
 {
+#if defined(PLATFORM_PSP)
+    if (!PspSame32(pDest, pSrc, pSrc2, pTattoos))
+        return;
+#endif
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
     RwRaster *pSrc2Raster = RwTextureGetRaster(pSrc2);
     RwRaster *pDestRaster = RwTextureGetRaster(pDest);

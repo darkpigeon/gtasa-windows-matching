@@ -93,7 +93,10 @@ What it does:
   decoded, shrunk to a power of two each side no bigger than the size chosen (the area average, weighted by alpha),
   quantised to 256 or 16 colours (median cut, then k-means; 16 whenever a texture has no more), given smaller levels
   and swizzled the way the GE reads it fastest. Textures whose alpha is only 0 or 255 stay so and are marked cutouts
-  (below). The radar's tiles keep 128 pixels and the weapons' HUD icons (`*icon`) at least 128;
+  (below). The radar's tiles keep 128 pixels and the weapons' HUD icons (`*icon`) at least 128. Textures the game's code edits pixel by pixel
+  as PC's 32-bit ones stay 32-bit (the GE's 8888, no palette): `player.img`'s (CJ's clothes, blended and laid over
+  each other; at least 128 pixels, 64 with `lite`), the cars' dirt `vehiclegrunge256` (64 pixels) and the letters of
+  the number plates and road signs (`platecharset`, `roadsignfont`, at PC's size);
 - **sound effects**: the packs in `audio\SFX` (16-bit PCM, speech included) become 4-bit ADPCM, a quarter of the
   size, and `BANKLKUP.DAT` and `BANKSLOT.DAT` are made to match: the game's sound memory is a quarter of PC's
   (`audio\CONFIG\SFXADPCM.DAT` tells the game);

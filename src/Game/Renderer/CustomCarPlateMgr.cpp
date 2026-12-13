@@ -397,6 +397,13 @@ bool8 CCustomCarPlateMgr::LoadPlatecharsetDat(const char *pFilename, uint8 *pDst
 // PC's has no palette and doesn't set rwRASTERDECALZ, and the charset raster stays locked from Initialise
 static bool8 drawPlateTextEE(char *TheText, RwRaster *pCharsetRaster, uint16 *pPalette1555, RwRaster *pPlateRaster)
 {
+#if defined(PLATFORM_PSP)
+    // the letters are copied as PC's 32-bit pixels from their places in PC's picture: a charset of another format or
+    // size (an older conversion's) gives no plate rather than reads past it
+    if (pCharsetRaster->depth != 32 || RwRasterGetStride(pCharsetRaster) != CARPLATE_CHARSET_COLUMNS * CARPLATE_CHAR_BYTES ||
+        pPlateRaster->depth != 32)
+        return FALSE;
+#endif
     uint8 *pDestRaster = RwRasterLock(pPlateRaster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
     if (!pDestRaster)
         return FALSE;

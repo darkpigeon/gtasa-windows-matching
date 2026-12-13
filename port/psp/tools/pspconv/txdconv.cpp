@@ -15,7 +15,7 @@ const uint32_t PLATFORM_D3D8 = 8, PLATFORM_D3D9 = 9, PLATFORM_PSP = 0x00505350;
 const uint32_t FMT_1555 = 0x100, FMT_565 = 0x200, FMT_4444 = 0x300, FMT_LUM8 = 0x400, FMT_8888 = 0x500,
                FMT_888 = 0x600, FMT_MASK = 0xf00, FMT_PAL8 = 0x2000, FMT_PAL4 = 0x4000, FMT_MIPMAP = 0x8000;
 const uint32_t DXT1 = 0x31545844, DXT2 = 0x32545844, DXT3 = 0x33545844, DXT4 = 0x34545844, DXT5 = 0x35545844;
-const int PSM_T4 = 4, PSM_T8 = 5;
+const int PSM_T4 = 4, PSM_T8 = 5, PSM_8888 = 3;
 
 uint32_t U32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 uint16_t U16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
@@ -495,6 +495,26 @@ std::vector<uint8_t> PackLevel(const std::vector<uint8_t> &idx, int w, int h, in
     return out;
 }
 
+// a level's RGBA as the GE's 8888 reads it (R, G, B, A in memory): rows padded to 16 bytes, the height to 8 rows,
+// swizzled
+std::vector<uint8_t> PackLevel32(const std::vector<uint8_t> &rgba, int w, int h)
+{
+    int row = std::max(16, (w * 4 + 15) / 16 * 16);
+    int rows = (h + 7) / 8 * 8;
+    std::vector<uint8_t> linear((size_t)row * rows, 0);
+    for (int y = 0; y < h; y++)
+        memcpy(&linear[(size_t)y * row], &rgba[(size_t)y * w * 4], (size_t)w * 4);
+    std::vector<uint8_t> out(linear.size());
+    size_t o = 0;
+    for (int by = 0; by < rows / 8; by++)
+        for (int bx = 0; bx < row / 16; bx++)
+            for (int r = 0; r < 8; r++) {
+                memcpy(&out[o], &linear[(size_t)(by * 8 + r) * row + bx * 16], 16);
+                o += 16;
+            }
+    return out;
+}
+
 // a native texture's struct made the PSP's (empty: kept as it is)
 std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &set, Stats &stats)
 {
@@ -511,8 +531,29 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
     for (size_t i = 0; i < src.rgba.size() / 4 && binaryAlpha; i++)
         binaryAlpha = src.rgba[i * 4 + 3] == 0 || src.rgba[i * 4 + 3] == 255;
 
+    // one the game edits as 32-bit pixels: kept 32-bit
+    bool trueColour = set.trueColourAll;
+    int trueMax = -1;
+    {
+        std::string lower(name, strnlen(name, 32));
+        for (auto &c : lower)
+            c = (char)tolower((unsigned char)c);
+        for (const auto &t : set.trueColour)
+            if (t.first == lower) {
+                trueColour = true;
+                trueMax = t.second;
+            }
+    }
+
     int tw = Pow2Floor(src.w), th = Pow2Floor(src.h);
     int maxSize = set.maxSize;
+    if (trueMax == 0) {
+        // PC's size and shape exactly (the code finds the letters by where they are)
+        tw = src.w;
+        th = src.h;
+        maxSize = std::max(tw, th);
+    } else if (trueMax > 0)
+        maxSize = trueMax;
     size_t len = strnlen(name, 32);
     if (len >= 4) {
         std::string end(name + len - 4, name + len);
@@ -530,6 +571,32 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
         Shrink(src, tw, th, levels[0]);
     else
         levels[0] = src;
+    if (trueColour) {
+        std::vector<uint8_t> out;
+        Put32(out, PLATFORM_PSP);
+        Put32(out, filterAddr);
+        out.insert(out.end(), name, name + 32);
+        out.insert(out.end(), mask, mask + 32);
+        out[8 + 31] = 0;
+        out[40 + 31] = 0;
+        Put32(out, FMT_8888);
+        Put16(out, (uint32_t)tw);
+        Put16(out, (uint32_t)th);
+        out.push_back((uint8_t)PSM_8888);
+        out.push_back(1);
+        out.push_back(1);  // swizzled
+        out.push_back((uint8_t)(!hasAlpha ? 0 : binaryAlpha ? 2 : 1));
+        Put32(out, 0);  // no palette
+        for (size_t i = 0; i < levels[0].rgba.size() / 4; i++) {
+            uint8_t &a = levels[0].rgba[i * 4 + 3];
+            a = !hasAlpha ? 255 : binaryAlpha ? (a >= 128 ? 255 : 0) : a;
+        }
+        std::vector<uint8_t> d = PackLevel32(levels[0].rgba, tw, th);
+        Put32(out, (uint32_t)d.size());
+        out.insert(out.end(), d.begin(), d.end());
+        stats.textures++;
+        return out;
+    }
     if (set.mips)
         while (levels.size() < 4 && std::min(levels.back().w, levels.back().h) >= 16) {
             Image next;
@@ -604,6 +671,20 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
     stats.textures++;
     return out;
 }
+
+}  // namespace
+
+const std::vector<std::pair<std::string, int>> &RuntimeTrueColour()
+{
+    static const std::vector<std::pair<std::string, int>> list = {
+        {"vehiclegrunge256", 64},  // CCarFXRenderer::InitialiseDirtTexture: 16 copies, faded from white
+        {"platecharset", 0},       // CCustomCarPlateMgr: the number plates' letters
+        {"roadsignfont", 0},       // CCustomRoadsignMgr: the road signs' letters
+    };
+    return list;
+}
+
+namespace {
 
 void PutChunk(std::vector<uint8_t> &out, uint32_t kind, uint32_t version, const std::vector<uint8_t> &payload)
 {

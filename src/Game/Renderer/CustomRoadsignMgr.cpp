@@ -839,6 +839,12 @@ static void getCharPXPY(uint8 letter, int32 *PX, int32 *PY)
 static bool8 drawPlateTextEE(char *TheText, int32 nNumLetters, RwRaster *pCharsetRaster, uint16 *pPalette1555,
                              RwRaster *pPlateRaster)
 {
+#if defined(PLATFORM_PSP)
+    // (as the plates': PC's 32-bit charset of PC's size, or no sign text)
+    if (pCharsetRaster->depth != 32 || RwRasterGetStride(pCharsetRaster) != ROADSIGN_CHARSET_STRIDE ||
+        pPlateRaster->depth != 32)
+        return FALSE;
+#endif
     uint8 *pDestRaster = RwRasterLock(pPlateRaster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
     if (!pDestRaster)
         return FALSE;

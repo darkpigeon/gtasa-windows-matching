@@ -147,6 +147,7 @@ struct Job {
         s.colours = opt.lowColours ? 16 : 256;
         s.mips = opt.mips;
         s.iconSize = std::max(opt.worldSize, 128);
+        s.trueColour = txdconv::RuntimeTrueColour();
         return s;
     }
     txdconv::Settings uiSettings() const
@@ -156,6 +157,7 @@ struct Job {
         s.colours = 256;
         s.mips = false;  // (drawn at their size on the screen)
         s.iconSize = opt.uiSize;
+        s.trueColour = txdconv::RuntimeTrueColour();
         return s;
     }
 
@@ -208,6 +210,14 @@ struct Job {
         txdconv::Settings world = worldSettings(), radar = world;
         radar.maxSize = std::max(world.maxSize, 128);
         radar.mips = false;
+        // player.img: CJ's clothes, which CClothesBuilder blends and lays over each other as PC's 32-bit pixels (the
+        // same size for all, as PC's are)
+        if (Lower(item.rel) == "models/player.img") {
+            world.trueColourAll = true;
+            world.mips = false;
+            if (!opt.lowColours)
+                world.maxSize = std::max(world.maxSize, 128);
+        }
         const size_t BATCH = 256;
         int64_t perEntry = reader.entries.empty() ? 0 : item.size / (int64_t)reader.entries.size();
         for (size_t first = 0; first < reader.entries.size(); first += BATCH) {

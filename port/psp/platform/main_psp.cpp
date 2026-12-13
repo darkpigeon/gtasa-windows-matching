@@ -534,7 +534,9 @@ static bool MemFailed(int attempt)
     bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
     if (!freed)
         freed = CStreaming::RemoveLeastUsedModel(0x20);
-    if (!freed)
+    // (an entity's model let go of: only in play, where the camera and the world's lists it goes through are set up;
+    // while the game loads it crashed on them)
+    if (!freed && gGameState == GS_PLAYING_GAME)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x20);
     guardDepth--;
     if (!freed && attempt == 0)

@@ -117,6 +117,13 @@ RwBool CCarFXRenderer::InitialiseDirtTexture()
         RwTextureSetName(ms_aDirtTextures[i], "vehiclegrunge256");
 
         RwRaster *pDirtRaster = RwTextureGetRaster(ms_aDirtTextures[i]);
+#if defined(PLATFORM_PSP)
+        // the fade below writes PC's 32-bit pixels: a texture of another format (the converter keeps this one 32-bit;
+        // an older conversion's is 8-bit) is left as the grunge, not written past its end
+        if (pDirtRaster->depth != 32 || RwRasterGetWidth(pDirtRaster) != drWidth ||
+            RwRasterGetHeight(pDirtRaster) != drHeight)
+            continue;
+#endif
         RwUInt8 *pPixelData = RwRasterLock(pDirtRaster, 0, rwRASTERLOCKREADWRITE);
 
         UInt32 pixelIndex = 0;
