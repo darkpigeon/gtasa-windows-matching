@@ -73,12 +73,19 @@ enum
 // stick, for small corrections, and reaches all of it after AIM_RAMP_US held
 const int AIM_START = 32767 * 4 / 10;
 const unsigned AIM_RAMP_US = 400000;
+// on foot, L is the PS2's L1 (the camera behind the player, the stats while held) only after a double tap: a tap,
+// then a press within this of letting go, the first tap no longer than this either. Held after the second press, L
+// stays L1 (the stats stay up)
+const unsigned DOUBLE_TAP_US = 300000;
 
 struct PadMapper
 {
     bool lDown;         // L is held
     bool lUsed;         // something was done with it since it was pressed (so its release isn't an L1)
     int l1Frames;       // frames of L1 left from a tap
+    unsigned lPressedAt;  // when L was pressed
+    unsigned lastTapAt;   // when a lone tap of L ended (0: none waiting for its second)
+    bool l1Held;          // L pressed as a double tap's second: L1 until let go, and no modifier
     unsigned lastSample;
     unsigned aimSince;  // when the face buttons started moving the aim (0: they aren't)
     bool lFired;        // L held as fire while aiming, until it's let go
@@ -133,6 +140,38 @@ struct PadMapper
             aimHeld |= b & aimDpadButtons;
         // on foot, L + square looks behind (R3, as the PS2's) instead of jumping; the square stays quiet until it's
         // let go, so letting go of L first doesn't jump. Part of aim_buttons
+        // L's press and release on foot (the double tap; the menus reset it below)
+        bool onFoot = context == 1 || context >= 3;
+        bool doubleTap = onFoot && pspTune.aimButtons;
+        unsigned now = pad.TimeStamp;
+        if (context != 0) {
+            if (l && !lDown) {
+                lDown = true;
+                lUsed = lFired;
+                lPressedAt = now;
+                l1Held = doubleTap && !lFired && lastTapAt && now - lastTapAt <= DOUBLE_TAP_US;
+                lastTapAt = 0;
+            } else if (!l && lDown) {
+                lDown = false;
+                if (l1Held)
+                    l1Frames = 1;  // (a quick second tap is still seen)
+                else if (!lUsed) {
+                    if (doubleTap)
+                        lastTapAt = now - lPressedAt <= DOUBLE_TAP_US ? (now ? now : 1) : 0;
+                    else
+                        l1Frames = 2;  // (in a vehicle, or with aim_buttons 0: a tap is L1)
+                }
+                l1Held = false;
+            }
+            if (!doubleTap) {
+                lastTapAt = 0;
+                l1Held = false;
+            }
+        }
+        if (l1Held) {
+            bt[B_L1] = 0x80;
+            l = false;  // (L1 only: no modifier while it's held)
+        }
         bool lookBehind = pspTune.aimButtons && l && (context == 1 || context >= 3) && (b & PSP_CTRL_SQUARE);
         if (lookBehind) {
             bt[B_R3] = 0x80;
@@ -169,17 +208,14 @@ struct PadMapper
             if (b & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
-            lDown = lUsed = false;
+            lDown = lUsed = l1Held = false;
             l1Frames = 0;
+            lastTapAt = 0;
             aimSince = 0;
             aimHeld = 0;
             return;
         }
 
-        if (l && !lDown) {
-            lDown = true;
-            lUsed = lFired;
-        }
         if (l) {
             if (lookBehind)
                 lUsed = true;  // (no L1 tap when L is let go)
@@ -213,9 +249,6 @@ struct PadMapper
                 lUsed = true;
             // with the stick taken, the left stick stays still
         } else {
-            if (lDown && !lUsed)
-                l1Frames = 2;
-            lDown = false;
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
             if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;
