@@ -1043,6 +1043,21 @@ static void PspLogHeartbeat()
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
            rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+    // the streaming's churn in these 10 seconds (streaming.cpp's counters): loads, removals (to make room: the budget
+    // full), what came back within 20 s of going, the entities' models let go for room, and the waits for loading
+    {
+        extern unsigned int gPspStreamLoads, gPspStreamLoadKB, gPspStreamRemoved, gPspStreamRoomRemoved,
+            gPspStreamReloads, gPspStreamRwDeleted, gPspStreamWaits, gPspStreamWaitUs, gPspStreamWaitLongestUs;
+        extern uint8 gPspStreamWindow;
+        pspLog("streaming, last 10 s: %u loaded (%u KB), %u removed (%u to make room), %u loaded again within 20 s of "
+               "going; %u objects' models let go for room; %u waits for loading (%u ms, longest %u ms)\n",
+               gPspStreamLoads, gPspStreamLoadKB, gPspStreamRemoved, gPspStreamRoomRemoved, gPspStreamReloads,
+               gPspStreamRwDeleted, gPspStreamWaits, gPspStreamWaitUs / 1000, gPspStreamWaitLongestUs / 1000);
+        gPspStreamLoads = gPspStreamLoadKB = gPspStreamRemoved = gPspStreamRoomRemoved = gPspStreamReloads = 0;
+        gPspStreamRwDeleted = gPspStreamWaits = gPspStreamWaitUs = gPspStreamWaitLongestUs = 0;
+        if (++gPspStreamWindow == 0)
+            gPspStreamWindow = 1;
+    }
     // where the frames' time went in these 10 seconds (microseconds a frame): the frame, the game's processing and
     // what in it (the animations, the peds' and the cars' control, the collision; the skeletons' posing, some of
     // which is in the render), the render and its skinned models, the effects, the 2D, the wait for the GE; and the

@@ -153,6 +153,47 @@ int32 CStreaming::ms_bIsInitialised;
 CStreamingInfo *CStreamingInfo::ms_pArrayBase;
 bool CStreaming::ms_disableStreaming;
 CStreamingInfo CStreaming::ms_aInfoForModel[NUM_RESOURCE_IDS];
+
+#ifdef PLATFORM_PSP
+// The streaming's churn for the PSP's log (port/psp/platform/osw_psp.cpp's heartbeat, every 10 seconds): what was
+// loaded, what was removed (and how much of that to make room), what came back soon after it went (the churn of a
+// full budget), the entities' models let go for room, and the waits for loading (LoadAllRequestedModels: the game
+// stops until what's asked for is in)
+unsigned int gPspStreamLoads, gPspStreamLoadKB, gPspStreamRemoved, gPspStreamRoomRemoved, gPspStreamReloads,
+    gPspStreamRwDeleted, gPspStreamWaits, gPspStreamWaitUs, gPspStreamWaitLongestUs;
+uint8 gPspStreamWindow = 1;  // the heartbeat's 10 seconds, 1-255
+static uint8 sPspRemovedIn[NUM_RESOURCE_IDS];  // the window each was last removed in (0 never)
+static int32 sPspRoomDepth;
+extern unsigned int pspTimeUs(void);
+struct PspRoomScope
+{
+    PspRoomScope() { sPspRoomDepth++; }
+    ~PspRoomScope() { sPspRoomDepth--; }
+};
+struct PspWaitScope
+{
+    unsigned int start;
+    PspWaitScope() : start(pspTimeUs()) {}
+    ~PspWaitScope()
+    {
+        unsigned int us = pspTimeUs() - start;
+        if (us < 1000)
+            return;  // (nothing to wait for)
+        gPspStreamWaits++;
+        gPspStreamWaitUs += us;
+        if (us > gPspStreamWaitLongestUs)
+            gPspStreamWaitLongestUs = us;
+    }
+};
+static void PspStreamLoaded(int32 index)
+{
+    gPspStreamLoads++;
+    gPspStreamLoadKB += CStreaming::ms_aInfoForModel[index].GetCdSize() * 2;
+    uint8 w = sPspRemovedIn[index];
+    if (w && (uint8)(gPspStreamWindow - w) <= 1)
+        gPspStreamReloads++;
+}
+#endif
 int32 CStreaming::ms_numModelsRequested;
 int32 CStreaming::ms_memoryUsed;
 char *CStreaming::ms_pStreamingBuffer[NUM_STREAMING_CHANNELS];
@@ -843,6 +884,15 @@ void CStreaming::RemoveModel(int32 index)
 {
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_NOTLOADED)
         return;
+#ifdef PLATFORM_PSP
+    if (ms_aInfoForModel[index].GetStatus() == STRINFO_LOADED)
+    {
+        gPspStreamRemoved++;
+        if (sPspRoomDepth > 0)
+            gPspStreamRoomRemoved++;
+        sPspRemovedIn[index] = gPspStreamWindow;
+    }
+#endif
 
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_LOADED)
     {
@@ -1162,6 +1212,9 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832).
         // ms_aInfoForModel[index] for Android's pHasLoaded, which then takes a stack slot
         ms_memoryUsed += ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
+#ifdef PLATFORM_PSP
+        PspStreamLoaded(index);
+#endif
     }
 
     return true;
@@ -1640,6 +1693,9 @@ void CStreaming::LoadAllRequestedModels(bool bPriorityRequestsOnly)
 
     if (bInsideLoadAll)
         return;
+#ifdef PLATFORM_PSP
+    PspWaitScope pspWait;
+#endif
 
     bInsideLoadAll = true;
 
@@ -2152,8 +2208,14 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly, uint32 ignoreF
                         pPlayerPed->m_pEntityStandingOn != pEntity)
                     {
                         pEntity->DeleteRwObject();
+#ifdef PLATFORM_PSP
+                        gPspStreamRwDeleted++;
+#endif
                         if (CModelInfo::GetModelInfo(index)->GetNumRefs() == 0)
                         {
+#ifdef PLATFORM_PSP
+                            PspRoomScope pspRoom;
+#endif
                             RemoveModel(index);
                             return true;
                         }
@@ -2387,6 +2449,7 @@ int32 CStreaming::PspModelsLoaded()
 
 bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
 {
+    PspRoomScope pspRoom;
     for (CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev(); pInfo != ms_pStartLoadedList; pInfo = pInfo->GetPrev())
     {
         int32 index = (int32)(pInfo - ms_aInfoForModel);
@@ -2405,6 +2468,9 @@ bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
 
 bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
 {
+#ifdef PLATFORM_PSP
+    PspRoomScope pspRoom;
+#endif
     CStreamingInfo *pToDelete;
     int32 index;
 
