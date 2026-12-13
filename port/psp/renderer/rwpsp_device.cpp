@@ -376,6 +376,8 @@ void rwPspForgetRaster(RwRaster *raster)
 }
 
 
+void rwPspBeginFrame() { EnsureFrame(); }
+
 bool rwPspListRoomForModel()
 {
     EnsureFrame();

@@ -116,6 +116,9 @@ void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in);
 // RWPSP_LIST_3D and RWPSP_LIST_CLIP stop well before the list's end, so the HUD and the 2D, drawn last, still fit)
 enum { RWPSP_LIST_CLIP, RWPSP_LIST_3D, RWPSP_LIST_2D, RWPSP_LIST_KINDS };
 void *rwPspFrameMemory(unsigned int bytes, int kind);
+// the frame's start: the wait for the last frame's list and the vertical blank, then the new list (the first draw does
+// it otherwise); Main.cpp calls it before the render, so the profiler's render doesn't count the wait
+void rwPspBeginFrame();
 // room in the list for a model's draw (its commands): false, and the draw counted as dropped, when the list is
 // down to the 3D's reserve
 bool rwPspListRoomForModel();

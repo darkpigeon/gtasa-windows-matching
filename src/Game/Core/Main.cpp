@@ -1000,6 +1000,14 @@ void Idle(void *param)
     SetLightsWithTimeOfDayColour(Scene.world);
 #if defined(PLATFORM_PSP)
     PSPPROF_LAP(PSPPROF_PROCESS);
+    // the wait for the GE and the vertical blank here (it counts it in PSPPROF_GEWAIT), not inside the render's first
+    // draw, where the render's and the clipping's times took it in
+    {
+        extern void rwPspBeginFrame();
+        if (param != NULL && !FrontEndMenuManager.m_field5c && TheCamera.GetScreenFadeStatus() != DARK_SCREEN)
+            rwPspBeginFrame();
+        pspT_ = pspTimeUs();
+    }
 #endif
 
     if (param == NULL)
