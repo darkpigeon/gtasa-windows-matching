@@ -98,7 +98,7 @@ bool listFull;
 struct GeCache
 {
     int blend, alphaTest, depthTest, depthMask, fog, cull, texture;
-    int srcBlend, dstBlend, alphaFunc, alphaRef, cullFace;
+    int srcBlend, dstBlend, alphaFunc, alphaRef, cullFace, depthFunc;
     unsigned int fogColour;
     float fogNear, fogFar;
     RwRaster *raster;
@@ -475,7 +475,17 @@ void rwPspFlushState()
         }
     }
 
-    Toggle(GU_DEPTH_TEST, ge.depthTest, s.zTest);
+    // The GE writes depth only with its depth test on: a write without a test (the radar's round mask,
+    // CRadar::DrawRadarMask, which the map's tiles are then tested against) is the test on with GU_ALWAYS, as D3D9's
+    // RenderWare does it (ZFUNC ALWAYS)
+    Toggle(GU_DEPTH_TEST, ge.depthTest, s.zTest || s.zWrite);
+    {
+        int func = s.zTest ? GU_GEQUAL : GU_ALWAYS;
+        if (ge.depthFunc != func) {
+            sceGuDepthFunc(func);
+            ge.depthFunc = func;
+        }
+    }
     if (ge.depthMask != (int)!s.zWrite) {
         sceGuDepthMask(!s.zWrite);
         ge.depthMask = !s.zWrite;
