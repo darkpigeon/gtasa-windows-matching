@@ -1,3 +1,6 @@
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Peds/copped.h"
 #include "../Core/Camera.h"
 #include "script.h"
@@ -3274,6 +3277,14 @@ Int8 CRunningScript::ProcessCommands100To199(Int32 CurrCommand)
         pString = TheText.Get(TextLabel);
         CollectParameters(2);
         CMessages::AddBigMessage(pString, ScriptParams[0], ScriptParams[1] - 1);
+#ifdef PLATFORM_PSP
+        // "MISSION FAILED!" (M_FAIL) and "MISSION PASSED!" (M_PASS...), as the scripts show them
+        if (strncmp(TextLabel, "M_FAIL", 6) == 0)
+        {
+            pspLog("mission: failed (%.8s)\n", TextLabel);
+            pspLogFlush();
+        }
+#endif
         if (ScriptParams[1] - 1 == BIG_MESSAGE_TITLE)
         {
             // the mission's name, as main.scm prints it at a mission's start: Discord Rich Presence's (#5599)

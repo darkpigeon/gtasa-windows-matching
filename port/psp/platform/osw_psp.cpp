@@ -42,6 +42,9 @@
 #include "Core/controllerconfig.h"
 #include "Core/Pad.h"
 #include "Peds/Ped.h"
+#include "Peds/copped.h"
+#include "Core/Pools.h"
+#include "Renderer/Streaming.h"
 #include "Peds/PlayerPed.h"
 #include "Vehicles/Vehicle.h"
 #include "Weapons/WeaponInfo.h"
@@ -990,6 +993,14 @@ extern "C" BOOL WINAPI SetCursorPos(int, int) { return TRUE; }
 extern "C" int WINAPI ShowCursor(BOOL show) { return show ? 0 : -1; }
 
 // window_psp.cpp's pad mapping: 0 the menus and loads (the pad as it is), 1 on foot, 2 in a vehicle
+// the pools, how full
+struct PspPools {
+    const char *names[24];
+    int used[24], sizes[24];
+    int n;
+    void Read() { n = CPools::PspPoolUsage(names, used, sizes, 24); }
+};
+
 // a line in the log every 10 seconds of play: where the player is and how the game runs, so that a log that ends in
 // a crash or a freeze says where it happened
 static void PspLogHeartbeat()
@@ -1014,6 +1025,60 @@ static void PspLogHeartbeat()
                                                                       : (int)pPlayer->GetWeapon()->GetWeaponType(),
            pPlayer->GetHealth(), (int)pPlayer->GetWantedLevel(), seconds > 0.0f ? frames / seconds : 0.0f,
            pspDynDrawDistance, pspFreeHeapKB());
+    // the pools, the streaming, the GE's list and VRAM: what runs out first
+    PspPools pools;
+    pools.Read();
+    char line[600];
+    int n = snprintf(line, sizeof(line), "pools:");
+    for (int i = 0; i < pools.n && n < (int)sizeof(line) - 40; i++)
+        n += snprintf(line + n, sizeof(line) - n, "%s %s %d/%d", i ? "," : "", pools.names[i], pools.used[i],
+                      pools.sizes[i]);
+    pspLog("%s\n", line);
+    extern unsigned int rwPspListMaxBytes, rwPspListBytes, rwPspVramMinFree;
+    pspLog("streaming: %d models and textures loaded, %d KB of %u KB, %d requested; GE list at most %u of %u KB; "
+           "VRAM at least %u KB free\n",
+           (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
+           (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
+           rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+}
+
+// every frame of play: interiors and cities entered, and a pool filling up (looked at once a second; a pool's warning
+// at most every 30 seconds)
+static void PspLogWatch()
+{
+    static int lastArea = -1, lastLevel = -1;
+    if (CGame::currArea != lastArea) {
+        if (lastArea >= 0)
+            pspLog(CGame::currArea ? "interior: entered %d (from %d), heap free %d KB\n"
+                                   : "interior: outside again (from %d%.0d), heap free %d KB\n",
+                   CGame::currArea ? (int)CGame::currArea : lastArea, CGame::currArea ? lastArea : 0, pspFreeHeapKB());
+        lastArea = CGame::currArea;
+    }
+    if ((int)CGame::currLevel != lastLevel) {
+        static const char *const levels[] = {"the countryside", "Los Santos", "San Fierro", "Las Venturas"};
+        int level = (int)CGame::currLevel;
+        pspLog("city: %s, heap free %d KB, streaming %d KB\n", level >= 0 && level < 4 ? levels[level] : "?",
+               pspFreeHeapKB(), (int)(CStreaming::PspMemoryUsed() / 1024));
+        lastLevel = level;
+    }
+    static unsigned lastCheck;
+    static unsigned warned[24];
+    unsigned now = sceKernelGetSystemTimeLow();
+    if (now - lastCheck < 1000000u)
+        return;
+    lastCheck = now;
+    PspPools pools;
+    pools.Read();
+    for (int i = 0; i < pools.n; i++) {
+        if (pools.sizes[i] <= 0 || pools.used[i] * 10 < pools.sizes[i] * 9)
+            continue;
+        if (warned[i] && now - warned[i] < 30000000u)
+            continue;
+        warned[i] = now | 1;
+        pspLog("pools: %s %d of %d used, nearly full (a full pool can crash the game)\n", pools.names[i],
+               pools.used[i], pools.sizes[i]);
+        pspLogFlush();
+    }
 }
 
 // whether the player's weapon is a gun aimed in third person: instant-hit weapons (pistols, shotguns, SMGs, rifles,
@@ -1133,13 +1198,19 @@ int PortMain(int argc, char **argv)
                 static const char *const names[] = {"start up", "logo movie (init)", "logo movie", "intro movie (init)",
                                                     "intro movie", "init once", "front end (init)", "front end",
                                                     "game (init)", "playing"};
+                static unsigned stateSince;
+                unsigned now = pspTimeUs();
                 lastState = gGameState;
-                pspLog("game state %u (%s), heap free %d KB\n", (unsigned)lastState,
-                       lastState < sizeof(names) / sizeof(names[0]) ? names[lastState] : "?", pspFreeHeapKB());
+                pspLog("game state %u (%s), heap free %d KB; the last state took %u ms\n", (unsigned)lastState,
+                       lastState < sizeof(names) / sizeof(names[0]) ? names[lastState] : "?", pspFreeHeapKB(),
+                       stateSince ? (now - stateSince) / 1000u : 0u);
+                stateSince = now;
                 pspLogFlush();
             }
-            if (gGameState == GS_PLAYING_GAME)
+            if (gGameState == GS_PLAYING_GAME) {
                 PspLogHeartbeat();
+                PspLogWatch();
+            }
             switch (gGameState) {
             case GS_START_UP:
                 // no movies on the PSP: the first load at once

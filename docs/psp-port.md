@@ -171,9 +171,13 @@ As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platf
 
 - **`gta_sa_log.txt`** in the user folder (`User Files`, or the ISO's save folder). Every line has the seconds since
   the start. It has: the start (the build, the firmware, where the game runs from, the heap, every setting), the
-  game's states (front end, loading, playing), the missions' titles as they start, a line every 10 seconds of play
-  (the game's clock, where the player is, in which vehicle or with which weapon, health, wanted level, frame rate,
-  draw distance, free memory), the frame timings with `show_fps 1`, memory running short and what was let go of, the
+  game's states (front end, loading, playing) with how long each took, missions (the script loaded, the title,
+  passed, failed), cutscenes (loading time, memory, whether everything else had to go), interiors entered and left,
+  the city the player is in (Los Santos, San Fierro, Las Venturas, the countryside), every 10 seconds of play three
+  lines (the game's clock, where the player is, in which vehicle or with which weapon, health, wanted level, frame
+  rate, draw distance, free memory; every pool's slots used; the models and textures loaded, their memory against the
+  budget, the requests waiting, the most of the GE's display list a frame used, the least VRAM left), a warning when a
+  pool is 90% full (SA crashes when one fills), a sound bank or sound bigger than its slot, the frame timings with `show_fps 1`, memory running short and what was let go of, the
   files the game looked for and didn't find, saves read and written, the textures moved into VRAM and shared, the
   sound and the GE's set-up, suspend and resume, HOME, the errors shown, and anything written to stdout or stderr.
   `log` in `psp_settings.txt`: 0 none, 1 (default) written every 2 seconds and at important moments, 2 every line at

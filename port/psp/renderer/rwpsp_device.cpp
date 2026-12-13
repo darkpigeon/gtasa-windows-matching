@@ -217,10 +217,18 @@ void EnsureFrame()
     rwPspDrawCalls = rwPspTriangles = 0;
 }
 
+}  // namespace
+// the most of the display list a frame has used, and its size (the log's, osw_psp.cpp)
+unsigned int rwPspListMaxBytes, rwPspListBytes = LIST_SIZE;
+namespace {
+
 void FinishFrame()
 {
     if (!frameOpen)
         return;
+    unsigned int used = (unsigned int)sceGuCheckList();
+    if (used > rwPspListMaxBytes)
+        rwPspListMaxBytes = used;
     sceGuFinish();
     listCached = false;
     frameOpen = false;

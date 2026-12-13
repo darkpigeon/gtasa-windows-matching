@@ -158,6 +158,10 @@ public:
     static void Initialise();
     static void ShutDown();
     static void CheckPoolsEmpty();
+#ifdef PLATFORM_PSP
+    // the PSP port's log (port/psp/platform/osw_psp.cpp): each pool's name, slots used and size; returns how many
+    static int PspPoolUsage(const char **names, int *used, int *sizes, int max);
+#endif
     static CPtrNodeSingleLinkPool &GetPtrNodeSingleLinkPool() { return *ms_pPtrNodeSingleLinkPool; }
     static CPtrNodeDoubleLinkPool &GetPtrNodeDoubleLinkPool() { return *ms_pPtrNodeDoubleLinkPool; }
     static CEntryInfoNodePool &GetEntryInfoNodePool() { return *ms_pEntryInfoNodePool; }

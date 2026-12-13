@@ -64,6 +64,8 @@ void VramInit()
 
 }  // namespace
 
+unsigned int rwPspVramMinFree = ~0u;  // the least VRAM left after an allocation (the log's)
+
 void *rwPspVramAlloc(unsigned int size)
 {
     VramInit();
@@ -81,6 +83,9 @@ void *rwPspVramAlloc(unsigned int size)
             b.size = size;
         }
         b.used = true;
+        unsigned int left = rwPspVramFreeBytes();
+        if (left < rwPspVramMinFree)
+            rwPspVramMinFree = left;
         return (void *)((uintptr_t)sceGeEdramGetAddr() + b.start);
     }
     return NULL;

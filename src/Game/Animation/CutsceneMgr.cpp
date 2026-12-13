@@ -1,3 +1,6 @@
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "CutsceneMgr.h"
 #include "../Clothes/clothes.h"
 #include "../Collision/ColStore.h"
@@ -65,16 +68,28 @@ void CCutsceneMgr::LoadCutsceneData(const char *pName)
 {
     static int32 cutsceneImageId;  // unused: its DIE comes before pName's, a removed function-local static (#3549)
 
+#ifdef PLATFORM_PSP
+    unsigned int pspStart = pspTimeUs();
+    pspLog("cutscene: loading %s, heap free %d KB\n", pName, pspFreeHeapKB());
+    pspLogFlush();
+#endif
     BuildCutscenePlayer();
 
     if (ms_pCutsceneDir->IsEmpty())
         ms_pCutsceneDir->ReadDirFile("ANIM\\CUTS.IMG");
 
     LoadCutsceneData_overlay(pName);
+#ifdef PLATFORM_PSP
+    pspLog("cutscene: %s loaded in %u ms, heap free %d KB%s\n", pName, (pspTimeUs() - pspStart) / 1000u,
+           pspFreeHeapKB(), bEverythingRemoved ? " (everything else was unloaded to fit it)" : "");
+#endif
 }
 
 void CCutsceneMgr::DeleteCutsceneData()
 {
+#ifdef PLATFORM_PSP
+    pspLog("cutscene: over, heap free %d KB\n", pspFreeHeapKB());
+#endif
     DeleteCutsceneData_overlay();
 
     RemoveCutscenePlayer();

@@ -1,5 +1,8 @@
 // ColPoint.h first: the original's layout places it there, as its script3.obj has CColPoint::GetSurfaceTypeB's copy
 // (47e050) first, ahead of CAnimManager's and CCutsceneMgr's (47e060, 47e070). The headers below bring it in later
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Collision/ColPoint.h"
 #include "script.h"
 #include "commands.h"
@@ -1238,6 +1241,10 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand)
         TheText.Get(MissionName);
         strncpy(CStats::LastMissionPassedName, MissionName, SCRIPT_TEXT_LABEL_LENGTH);
         CStats::IncrementStat(MISSIONS_PASSED, 1.0f);
+#ifdef PLATFORM_PSP
+        pspLog("mission: passed (%.8s)\n", MissionName);
+        pspLogFlush();
+#endif
         CStats::IncrementStat(TOTAL_LEGITIMATE_KILLS, CStats::GetStatValue(KILLS_SINCE_LAST_CHECKPOINT));
         CStats::SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
         CTheScripts::LastMissionPassedTime = CTimer::GetTimeInMilliseconds();

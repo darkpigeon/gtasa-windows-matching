@@ -217,3 +217,37 @@ static_assert(sizeof(CPedTriggerScriptAttractor) <= sizeof(CPedAttractorPool::St
               "CPedAttractorPool's slot is too small");
 static_assert(sizeof(CPlane) <= sizeof(CVehiclePool::StorageType), "CVehiclePool's slot is too small");
 static_assert(sizeof(CHeli) <= sizeof(CVehiclePool::StorageType), "CVehiclePool's slot is too small");
+
+#ifdef PLATFORM_PSP
+int CPools::PspPoolUsage(const char **names, int *used, int *sizes, int max)
+{
+    int n = 0;
+#define PSP_POOL(name, pool)                                                                                          \
+    if (n < max && pool)                                                                                               \
+    {                                                                                                                  \
+        names[n] = name;                                                                                               \
+        used[n] = pool->GetNoOfUsedSpaces();                                                                           \
+        sizes[n] = pool->GetSize();                                                                                    \
+        n++;                                                                                                           \
+    }
+    PSP_POOL("peds", ms_pPedPool)
+    PSP_POOL("vehicles", ms_pVehiclePool)
+    PSP_POOL("objects", ms_pObjectPool)
+    PSP_POOL("buildings", ms_pBuildingPool)
+    PSP_POOL("dummies", ms_pDummyPool)
+    PSP_POOL("collision", ms_pColModelPool)
+    PSP_POOL("tasks", ms_pTaskPool)
+    PSP_POOL("events", ms_pEventPool)
+    PSP_POOL("ptr nodes", ms_pPtrNodeSingleLinkPool)
+    PSP_POOL("ptr nodes 2", ms_pPtrNodeDoubleLinkPool)
+    PSP_POOL("entry info", ms_pEntryInfoNodePool)
+    PSP_POOL("ped intelligence", ms_pPedIntelligencePool)
+    PSP_POOL("point routes", ms_pPointRoutePool)
+    PSP_POOL("patrol routes", ms_pPatrolRoutePool)
+    PSP_POOL("node routes", ms_pNodeRoutePool)
+    PSP_POOL("task allocators", ms_pTaskAllocatorPool)
+    PSP_POOL("ped attractors", ms_pPedAttractorPool)
+#undef PSP_POOL
+    return n;
+}
+#endif

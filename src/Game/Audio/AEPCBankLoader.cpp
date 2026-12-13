@@ -184,6 +184,12 @@ void CAEBankLoader::readAudioStreams()
         case BANK_REQUEST_READING_SOUND:
             if (ChannelStatus == 0 && pRequest->Sound != -1)
             {
+#ifdef PLATFORM_PSP
+                if (pRequest->NumBytes > pRequest->pBankSlot->NumBytes)
+                    pspLog("audio: sound %d of bank %d (%u bytes) is bigger than slot %d (%u bytes)\n",
+                           (int)pRequest->Sound, (int)pRequest->Bank, (unsigned)pRequest->NumBytes,
+                           (int)pRequest->BankSlot, (unsigned)pRequest->pBankSlot->NumBytes);
+#endif
                 memcpy(pRequest->pBankSlot->SRAMAddress + field_1c, pRequest->pData, pRequest->NumBytes);
                 m_pBankSlotData[pRequest->BankSlot].Bank = pRequest->Bank;
                 m_pBankSlotData[pRequest->BankSlot].Sounds[pRequest->Sound].BankOffset = 0;
@@ -206,6 +212,12 @@ void CAEBankLoader::readAudioStreams()
             {
                 if (pRequest->Sound == -1)
                 {
+#ifdef PLATFORM_PSP
+                    if (pRequest->NumBytes > pRequest->pBankSlot->NumBytes)
+                        pspLog("audio: bank %d (%u bytes) is bigger than slot %d (%u bytes)\n", (int)pRequest->Bank,
+                               (unsigned)pRequest->NumBytes, (int)pRequest->BankSlot,
+                               (unsigned)pRequest->pBankSlot->NumBytes);
+#endif
                     memcpy(pRequest->pBankSlot->SRAMAddress + field_1c, pRequest->pData + sizeof(tBankHeader),
                            pRequest->NumBytes);
                     memcpy(m_pBankSlotData[pRequest->BankSlot].Sounds, ((tBankHeader *)pRequest->pData)->Sounds,

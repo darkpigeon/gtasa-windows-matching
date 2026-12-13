@@ -289,6 +289,9 @@ public:
 #ifdef PLATFORM_PSP
     // the PSP's memory guard: an unused LOD model (drawn only far away, quick to load again) first
     static bool PspRemoveLeastUsedLod(uint32 ignoreFlags);
+    // the log's: the memory the loaded models and textures take, how many are loaded
+    static int32 PspMemoryUsed() { return ms_memoryUsed; }
+    static int32 PspModelsLoaded();
 #endif
     static void DeleteRwObjectsBehindCamera(int32 memory);
     static bool DeleteRwObjectsBehindCameraInSectorList(CPtrList &list, int32 memory);

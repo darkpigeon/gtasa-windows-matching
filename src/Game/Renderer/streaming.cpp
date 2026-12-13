@@ -2376,6 +2376,15 @@ void CStreaming::DeleteRwObjectsBehindCamera(int32 memory)
 #ifdef PLATFORM_PSP
 // (reVC-psp's dca3-optimizations, 2212772: when the heap runs short, the least recently used unused LOD model goes
 // before anything else; the PSP port's memory guard, port/psp/platform/main_psp.cpp)
+int32 CStreaming::PspModelsLoaded()
+{
+    int32 n = 0;
+    for (CStreamingInfo *pInfo = ms_pStartLoadedList->GetNext(); pInfo && pInfo != ms_pEndLoadedList;
+         pInfo = pInfo->GetNext())
+        n++;
+    return n;
+}
+
 bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
 {
     for (CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev(); pInfo != ms_pStartLoadedList; pInfo = pInfo->GetPrev())

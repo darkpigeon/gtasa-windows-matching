@@ -1,3 +1,6 @@
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "script.h"
 #include "commands.h"
 #include "../Peds/PedType.h"
@@ -271,6 +274,9 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand)
             return 1;
         }
         CollectParameters(1);
+#ifdef PLATFORM_PSP
+        pspLog("mission: script %d loaded, heap free %d KB\n", (int)ScriptParams[0], pspFreeHeapKB());
+#endif
 
         if (CTheScripts::NumberOfExclusiveMissionScripts > 0)
         {
@@ -730,6 +736,9 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand)
         return 0;
     case COMMAND_FAIL_CURRENT_MISSION:
         CTheScripts::FailCurrentMission = 2;
+#ifdef PLATFORM_PSP
+        pspLog("mission: failed by the script\n");
+#endif
         return 0;
     case COMMAND_GET_CLOSEST_OBJECT_OF_TYPE:
         return 0;
