@@ -69,7 +69,8 @@ enum
     B_UP, B_RIGHT, B_DOWN, B_LEFT, B_COUNT
 };
 
-// R + the face buttons as the right stick, on foot with a gun (context 3): the aim. A button starts at 40% of the
+// R + the face buttons as the right stick, on foot with a gun (context 3): the aim, triangle up, cross down, square
+// left, circle right. A button starts at 40% of the
 // stick, for small corrections, and reaches all of it after AIM_RAMP_US held
 const int AIM_START = 32767 * 4 / 10;
 const unsigned AIM_RAMP_US = 400000;
@@ -112,8 +113,8 @@ struct PadMapper
         bool l = (b & PSP_CTRL_LTRIGGER) != 0;
 
         unsigned char *bt = state->buttons;
-        // on foot with a gun, R held: R is R1 (the aim) and triangle, square and circle are the right stick (up,
-        // left, right); cross does nothing, and fire (circle, button 1: PC's default joypad layout for a pad that isn't
+        // on foot with a gun, R held: R is R1 (the aim) and the face buttons are the right stick (triangle up, cross
+        // down, square left, circle right), and fire (circle, button 1: PC's default joypad layout for a pad that isn't
         // its special adapter is the PS2's, circle fire, cross sprint, square jump, triangle in and out of vehicles)
         // is L's while aiming: held, it holds fire (an automatic weapon keeps firing), and it is no modifier then.
         // Without R the face buttons are themselves.
@@ -177,13 +178,15 @@ struct PadMapper
             bt[B_R3] = 0x80;
             aimHeld |= PSP_CTRL_SQUARE;
         }
-        const unsigned aimFace = PSP_CTRL_TRIANGLE | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE;
+        const unsigned aimFace = PSP_CTRL_TRIANGLE | PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE;
         if (aimStick && (b & aimFace)) {
             int amount = AimAmount(pad.TimeStamp);
             int x = 0, y = 0;
             if (b & PSP_CTRL_SQUARE) x -= amount;
             if (b & PSP_CTRL_CIRCLE) x += amount;
-            if (b & PSP_CTRL_TRIANGLE) y -= amount;
+            // (the aim's up is the axis' plus: with minus, triangle turned the aim down)
+            if (b & PSP_CTRL_TRIANGLE) y += amount;
+            if (b & PSP_CTRL_CROSS) y -= amount;
             state->axes[PORT_PAD_AXIS_Z] = x;
             state->axes[PORT_PAD_AXIS_RZ] = y;
         } else
