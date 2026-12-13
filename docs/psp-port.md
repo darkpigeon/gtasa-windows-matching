@@ -130,8 +130,8 @@ Stories:
 | L + d-pad down / up | L3 / R3: crouch, horn / look behind, sub-mission |
 | L pressed and let go on its own | L1: the action button, conversations |
 | R | R1: aim, handbrake |
-| R + triangle / cross / square / circle, on foot with a gun | right stick up / down / left / right: the aim (starts slow for small corrections, full speed after 0.4 s) |
-| R + L, on foot with a gun | fire (held: automatic weapons keep firing) |
+| R + triangle / square / circle, on foot with a gun | right stick up / left / right: the aim (starts slow for small corrections, full speed after 0.4 s) |
+| R + L, on foot with a gun | fire (held: automatic weapons keep firing); the only fire button while aiming, R + cross does nothing |
 | d-pad | the d-pad: conversations (yes / no), the group's orders, the radio |
 | Cross, Circle, Square, Triangle, Start, Select | as on the PS2 pad |
 

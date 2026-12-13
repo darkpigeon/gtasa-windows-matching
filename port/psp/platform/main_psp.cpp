@@ -180,7 +180,7 @@ static const TuneKey tuneKeys[] = {
     {"crowd_mode", NULL, &pspTune.crowdMode, "1 far or crowded pedestrians animate every 2nd or 4th frame, 0 every frame"},
     {"dead_body_limit", NULL, &pspTune.deadBodyLimit, "the most dead bodies kept around (older and off-screen ones go first), 0 no limit"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
-    {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot with a gun, R + triangle/cross/square/circle aim (the right stick) and R + L fires; 0 the face buttons stay themselves with R"},
+    {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot with a gun, R + triangle/square/circle aim (the right stick up/left/right) and only R + L fires; 0 the face buttons stay themselves with R"},
 };
 static const int numTuneKeys = sizeof(tuneKeys) / sizeof(tuneKeys[0]);
 
