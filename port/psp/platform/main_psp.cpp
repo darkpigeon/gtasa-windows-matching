@@ -11,6 +11,7 @@
 
 #include <malloc.h>
 #include <stdarg.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,12 +77,26 @@ static void LogWriteOut(void)
         return;
     char path[300];
     snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
+    // (a log the PSP won't open now, as when the game has as many files open as it allows, keeps its lines for the
+    // next write, unless the buffer is nearly full: they were lost, and with them what went on)
+    static int failedWrites, failedError;
     FILE *f = fopen(path, logStarted ? "a" : "w");
-    logStarted = true;
-    if (f) {
-        fwrite(logBuffer, 1, logLength, f);
-        fclose(f);
+    if (!f) {
+        failedWrites++;
+        failedError = errno;
+        if (logLength < (int)sizeof(logBuffer) - 2048)
+            return;
+        logLength = 0;
+        return;
     }
+    logStarted = true;
+    if (failedWrites) {
+        fprintf(f, "[log: %d writes of the log failed before this one (errno %d): the lines below were held]\n",
+                failedWrites, failedError);
+        failedWrites = 0;
+    }
+    fwrite(logBuffer, 1, logLength, f);
+    fclose(f);
     logLength = 0;
 }
 
