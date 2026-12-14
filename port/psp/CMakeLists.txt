@@ -178,7 +178,7 @@ target_link_libraries(gta_sa PRIVATE gtasa_psp_flags
 target_link_options(gta_sa PRIVATE
   -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign
   -Wl,--wrap=sinf -Wl,--wrap=cosf -Wl,--wrap=sceGeListUpdateStallAddr
-  -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoChdir -Wl,--wrap=sceIoWrite
+  -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoClose -Wl,--wrap=sceIoDclose -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoChdir -Wl,--wrap=sceIoWrite
   -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/gta_sa.map)
 
 if(GTASA_PSP_LITE)

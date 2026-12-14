@@ -150,8 +150,13 @@ static std::string DiscPath(const char *path)
     return out;
 }
 
+volatile int pspFilesOpen;
+volatile int pspLastOpenResult;
+
 extern "C" {
 SceUID __real_sceIoOpen(const char *file, int flags, SceMode mode);
+int __real_sceIoClose(SceUID fd);
+int __real_sceIoDclose(SceUID fd);
 int __real_sceIoGetstat(const char *file, SceIoStat *stat);
 SceUID __real_sceIoDopen(const char *dirname);
 int __real_sceIoChdir(const char *path);
@@ -174,15 +179,53 @@ static void LogOpen(const char *file, int flags, SceUID result)
         pspLog("save: %s %s\n", writing ? "writing" : "reading", file);
 }
 
+// A real PSP lets a program have only a few files open at once, and refuses an open past them (not with "not found",
+// 80010002: PPSSPP allows 64, so only a real PSP showed it). The game's image files are then closed (the CD stream
+// opens what it reads again, cdstream_psp.cpp) and the open tried once more. Logged, the first 30, with the files
+// open then
+static SceUID OpenRefused(const char *file, int flags, SceMode mode, SceUID result)
+{
+    int open = pspFilesOpen;
+    int closed = CdStreamCloseFiles();
+    SceUID again = __real_sceIoOpen(file, flags, mode);
+    static int logged;
+    if (logged < 30 && !strstr(file, "_log.txt")) {
+        logged++;
+        pspLog("file: the PSP refused %s (%08x) with %d files open; %d of the streaming's closed, then %s (%08x)\n",
+               file, (unsigned)result, open, closed, again >= 0 ? "opened" : "refused again", (unsigned)again);
+    }
+    return again;
+}
+
 SceUID __wrap_sceIoOpen(const char *file, int flags, SceMode mode)
 {
-    SceUID r;
-    if (onDisc && file && IsDiscPath(file))
-        r = __real_sceIoOpen(DiscPath(file).c_str(), flags, mode);
-    else
-        r = __real_sceIoOpen(file, flags, mode);
+    std::string disc;
+    if (onDisc && file && IsDiscPath(file)) {
+        disc = DiscPath(file);
+        file = disc.c_str();
+    }
+    SceUID r = __real_sceIoOpen(file, flags, mode);
+    if (r < 0 && r != (SceUID)0x80010002 && file)
+        r = OpenRefused(file, flags, mode, r);
+    pspLastOpenResult = r;
+    if (r >= 0)
+        pspFilesOpen++;
     if (file && !strstr(file, "_log.txt"))
         LogOpen(file, flags, r);
+    return r;
+}
+int __wrap_sceIoClose(SceUID fd)
+{
+    int r = __real_sceIoClose(fd);
+    if (r >= 0)
+        pspFilesOpen--;
+    return r;
+}
+int __wrap_sceIoDclose(SceUID fd)
+{
+    int r = __real_sceIoDclose(fd);
+    if (r >= 0)
+        pspFilesOpen--;
     return r;
 }
 int __wrap_sceIoGetstat(const char *file, SceIoStat *stat)
@@ -193,9 +236,16 @@ int __wrap_sceIoGetstat(const char *file, SceIoStat *stat)
 }
 SceUID __wrap_sceIoDopen(const char *dirname)
 {
+    SceUID r;
     if (onDisc && dirname && IsDiscPath(dirname))
-        return __real_sceIoDopen(DiscPath(dirname).c_str());
-    return __real_sceIoDopen(dirname);
+        r = __real_sceIoDopen(DiscPath(dirname).c_str());
+    else
+        r = __real_sceIoDopen(dirname);
+    if (r < 0 && r != (SceUID)0x80010002 && dirname && CdStreamCloseFiles() > 0)
+        r = onDisc && IsDiscPath(dirname) ? __real_sceIoDopen(DiscPath(dirname).c_str()) : __real_sceIoDopen(dirname);
+    if (r >= 0)
+        pspFilesOpen++;
+    return r;
 }
 int __wrap_sceIoChdir(const char *path)
 {

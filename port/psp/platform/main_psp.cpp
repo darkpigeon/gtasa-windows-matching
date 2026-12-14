@@ -79,11 +79,13 @@ static void LogWriteOut(void)
     snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
     // (a log the PSP won't open now, as when the game has as many files open as it allows, keeps its lines for the
     // next write, unless the buffer is nearly full: they were lost, and with them what went on)
-    static int failedWrites, failedError;
+    // (errno isn't set when the PSP refuses: its answer, from sceIoOpen's wrap, and the files open then, paths_psp.cpp)
+    static int failedWrites, failedResult, failedOpen;
     FILE *f = fopen(path, logStarted ? "a" : "w");
     if (!f) {
         failedWrites++;
-        failedError = errno;
+        failedResult = pspLastOpenResult;
+        failedOpen = pspFilesOpen;
         if (logLength < (int)sizeof(logBuffer) - 2048)
             return;
         logLength = 0;
@@ -91,8 +93,9 @@ static void LogWriteOut(void)
     }
     logStarted = true;
     if (failedWrites) {
-        fprintf(f, "[log: %d writes of the log failed before this one (errno %d): the lines below were held]\n",
-                failedWrites, failedError);
+        fprintf(f, "[log: %d writes of the log failed before this one (the PSP's answer %08x, %d files open): the "
+                   "lines below were held]\n",
+                failedWrites, (unsigned)failedResult, failedOpen);
         failedWrites = 0;
     }
     fwrite(logBuffer, 1, logLength, f);

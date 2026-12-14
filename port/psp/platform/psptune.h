@@ -69,6 +69,14 @@ void pspLogText(const char *text, int n);
 // for the watchdog: a line straight to the file; the buffer written if nobody holds it
 void pspLogWriteNow(const char *text);
 void pspLogTryFlush(void);
+// The files the program has open (sceIoOpen and sceIoDopen against their closes, paths_psp.cpp), and what the last
+// open gave (a file, or the PSP's error code): a real PSP allows only a few at once
+extern volatile int pspFilesOpen;
+extern volatile int pspLastOpenResult;
+// The CD stream's image files closed, for a file the PSP refused to open (cdstream_psp.cpp): the number closed
+int CdStreamCloseFiles();
+// how many times the CD stream has opened an image's file (it keeps a few open; for the log)
+unsigned int CdStreamImageOpens();
 // the crash catcher and the freeze watchdog (pspcrash.cpp)
 void pspCrashStart(void);
 // turn off Allegrex FPU exception traps and flush denormals to zero (per thread, as reVC-psp does)

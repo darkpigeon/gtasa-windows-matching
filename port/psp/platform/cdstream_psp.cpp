@@ -3,6 +3,13 @@
 // PSP's kernel: its thread runs above the game's, so a read starts at once and the game runs while the Memory Stick
 // works). After the PSP's suspend the Memory Stick's files are closed under the game: a read that fails opens its
 // image again and tries once more.
+//
+// A real PSP lets a program have only a few files open at once (PPSSPP allows 64; ScummVM's PSP port found 8 to 16).
+// PC keeps every image open: the 9 sound packs from the audio's start, then gta3.img and gta_int.img, cutscene.img and
+// player.img, and on a real PSP the next file the game opened was refused (stream.ini: a crash in
+// CStreaming::ReadIniFile; the log's own writes, now and then). So an image is opened here only when the reader reads
+// from it, and at most kImageFilesOpen are kept open, the least recently read closed first; and a file the PSP refuses
+// to open anywhere else in the game has these closed for it (CdStreamCloseFiles, from paths_psp.cpp's sceIoOpen).
 #include "platform.h"
 #include "psptune.h"
 
@@ -33,8 +40,16 @@ struct Channel
     SceUID done;  // signalled when the read ends
 };
 
-SceUID imageFiles[MAX_CDIMAGES];
+// gta3.img, the sound pack being read and the one before it, and one more: the reader rarely opens a file again
+const int kImageFilesOpen = 4;
+
+bool imageUsed[MAX_CDIMAGES];      // a slot CdStreamOpen gave out
+SceUID imageFiles[MAX_CDIMAGES];   // open, or -1
 std::string imagePaths[MAX_CDIMAGES];
+unsigned int imageLastRead[MAX_CDIMAGES];
+unsigned int readClock;
+unsigned int imageOpens;           // for the log
+SceUID filesLock = -1;             // imageFiles: the reader's reads, CdStreamOpen, CdStreamCloseFiles
 int numChannels;
 Channel *channels;
 int lastPosnRead;
@@ -49,10 +64,62 @@ int queueFirst, queueLast;
 void Lock() { sceKernelWaitSema(lock, 1, NULL); }
 void Unlock() { sceKernelSignalSema(lock, 1); }
 
+// The PSP's "not found" (SCE_ERROR_ERRNO_ENOENT): anything else an open returns is taken as refused
+const SceUID kNotFound = (SceUID)0x80010002;
+
+void CloseImage(int image)
+{
+    if (imageFiles[image] >= 0)
+        sceIoClose(imageFiles[image]);
+    imageFiles[image] = -1;
+}
+
+// The image's file, opened if it isn't (the least recently read closed first while kImageFilesOpen are). With
+// filesLock held
+SceUID ImageFile(int image)
+{
+    imageLastRead[image] = ++readClock;
+    if (imageFiles[image] >= 0)
+        return imageFiles[image];
+    for (;;) {
+        int open = 0, oldest = -1;
+        for (int i = 0; i < MAX_CDIMAGES; i++)
+            if (imageFiles[i] >= 0) {
+                open++;
+                if (oldest < 0 || imageLastRead[i] < imageLastRead[oldest])
+                    oldest = i;
+            }
+        if (open < kImageFilesOpen)
+            break;
+        CloseImage(oldest);
+    }
+    SceUID file = sceIoOpen(imagePaths[image].c_str(), PSP_O_RDONLY, 0);
+    if (file < 0 && file != kNotFound) {
+        // refused (the PSP's open files all taken): the others closed, and once more
+        int closed = 0;
+        for (int i = 0; i < MAX_CDIMAGES; i++)
+            if (imageFiles[i] >= 0) {
+                CloseImage(i);
+                closed++;
+            }
+        file = sceIoOpen(imagePaths[image].c_str(), PSP_O_RDONLY, 0);
+        pspLog("cdstream: %s refused, %d images closed, then %s (%08x)\n", imagePaths[image].c_str(), closed,
+               file >= 0 ? "opened" : "refused again", (unsigned)file);
+    }
+    imageOpens++;
+    if (pspTune.logMode >= 2 && imageOpens <= 40)
+        pspLog("cdstream: %s opened (%u opens of the images so far)%s\n", imagePaths[image].c_str(), imageOpens,
+               imageOpens == 40 ? "; no more logged" : "");
+    imageFiles[image] = file >= 0 ? file : -1;
+    return file;
+}
+
 bool ReadAt(int image, void *buffer, unsigned int bytes, unsigned int offset)
 {
-    for (int attempt = 0; attempt < 2; attempt++) {
-        SceUID file = imageFiles[image];
+    sceKernelWaitSema(filesLock, 1, NULL);
+    bool ok = false;
+    for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+        SceUID file = ImageFile(image);
         if (file >= 0 && sceIoLseek32(file, offset, PSP_SEEK_SET) == (int)offset) {
             unsigned int total = 0;
             int got = 1;
@@ -63,24 +130,51 @@ bool ReadAt(int image, void *buffer, unsigned int bytes, unsigned int offset)
                 total += got;
             }
             if (total == bytes)
-                return true;
-            if (got == 0) {
+                ok = true;
+            else if (got == 0) {
                 // the file's end: a read that runs past it gets what's there and zeros, as PC's ReadFile gives a short
                 // read and no error (the sound banks' loader asks for two sectors more than a bank, the pack's last
                 // bank's included)
                 memset((char *)buffer + total, 0, bytes - total);
-                return true;
+                ok = true;
             }
         }
-        // the suspend closed it (or the read failed): open it again, once
-        if (file >= 0)
-            sceIoClose(file);
-        imageFiles[image] = sceIoOpen(imagePaths[image].c_str(), PSP_O_RDONLY, 0);
-        pspLog("cdstream: %s opened again after a failed read (%d)\n", imagePaths[image].c_str(),
-               (int)imageFiles[image]);
+        if (!ok) {
+            // the suspend closed it (or the read failed): opened again, once
+            CloseImage(image);
+            if (attempt == 0)
+                pspLog("cdstream: a read of %s failed (%d): opened again\n", imagePaths[image].c_str(), (int)file);
+        }
     }
-    return false;
+    sceKernelSignalSema(filesLock, 1);
+    return ok;
 }
+
+}  // namespace
+
+// For a file the PSP refused to open (paths_psp.cpp's sceIoOpen): the images' files closed, so it can be opened (the
+// reader opens what it needs again). Not from the reader, which holds filesLock while it reads; a read under way ends
+// first. The number closed
+int CdStreamCloseFiles()
+{
+    if (filesLock < 0 || (reader >= 0 && sceKernelGetThreadId() == reader))
+        return 0;
+    SceUInt timeout = 500000;
+    if (sceKernelWaitSema(filesLock, 1, &timeout) < 0)
+        return 0;
+    int closed = 0;
+    for (int i = 0; i < MAX_CDIMAGES; i++)
+        if (imageFiles[i] >= 0) {
+            CloseImage(i);
+            closed++;
+        }
+    sceKernelSignalSema(filesLock, 1);
+    return closed;
+}
+
+unsigned int CdStreamImageOpens() { return imageOpens; }
+
+namespace {
 
 int ReaderMain(SceSize, void *)
 {
@@ -121,7 +215,7 @@ int ReaderMain(SceSize, void *)
 
 int32 GetGTA3ImgSize()
 {
-    if (imageFiles[0] < 0)
+    if (!imageUsed[0])
         return 0;
     SceIoStat info;
     if (sceIoGetstat(imagePaths[0].c_str(), &info) < 0)
@@ -132,9 +226,12 @@ int32 GetGTA3ImgSize()
 void CdStreamInit(int count)
 {
     for (int i = 0; i < MAX_CDIMAGES; i++) {
+        imageUsed[i] = false;
         imageFiles[i] = -1;
         gCdImageNames[i][0] = '\0';
     }
+    if (filesLock < 0)
+        filesLock = sceKernelCreateSema("cdstream files", 0, 1, 1, NULL);
     numChannels = count;
     channels = new Channel[count];
     memset(channels, 0, sizeof(Channel) * count);
@@ -174,17 +271,24 @@ int CdStreamOpen(const char *pFilename, bool)
 {
     int i;
     for (i = 0; i < MAX_CDIMAGES; i++)
-        if (imageFiles[i] < 0)
+        if (!imageUsed[i])
             break;
     if (i == MAX_CDIMAGES)
         return 0;
-    imagePaths[i] = ResolvePath(pFilename);
-    imageFiles[i] = sceIoOpen(imagePaths[i].c_str(), PSP_O_RDONLY, 0);
-    if (imageFiles[i] < 0) {
-        pspLog("cdstream: no %s\n", imagePaths[i].c_str());
-        imageFiles[i] = -1;
+    // looked for, and closed: the reader opens it when it reads from it
+    std::string path = ResolvePath(pFilename);
+    SceUID file = sceIoOpen(path.c_str(), PSP_O_RDONLY, 0);
+    if (file < 0) {
+        pspLog("cdstream: no %s (%08x)\n", path.c_str(), (unsigned)file);
         return 0;
     }
+    sceIoClose(file);
+    sceKernelWaitSema(filesLock, 1, NULL);
+    imageUsed[i] = true;
+    imagePaths[i] = path;
+    imageFiles[i] = -1;
+    imageLastRead[i] = 0;
+    sceKernelSignalSema(filesLock, 1);
     strncpy(gCdImageNames[i], pFilename, sizeof(gCdImageNames[i]) - 1);
     gCdImageNames[i][sizeof(gCdImageNames[i]) - 1] = '\0';
     return i << CDSTREAM_IMAGE_SHIFT;
@@ -255,10 +359,11 @@ void CdStreamRemoveImages()
 {
     for (int i = 0; i < numChannels; i++)
         CdStreamSync(i);
+    sceKernelWaitSema(filesLock, 1, NULL);
     for (int i = 0; i < MAX_CDIMAGES; i++) {
-        if (imageFiles[i] >= 0)
-            sceIoClose(imageFiles[i]);
-        imageFiles[i] = -1;
+        CloseImage(i);
+        imageUsed[i] = false;
         gCdImageNames[i][0] = '\0';
     }
+    sceKernelSignalSema(filesLock, 1);
 }

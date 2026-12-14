@@ -126,6 +126,11 @@ s_native CFileMgr::OpenFileForAppending(const char *pFilename)
 
 int32 CFileMgr::Read(s_native id, char *pData, int32 size)
 {
+#if defined(PLATFORM_PSP)
+    // a file that wasn't opened (PC's loaders don't check; a real PSP refuses opens past its few files) reads nothing
+    if (!id)
+        return 0;
+#endif
     return (int32)fread(pData, 1, size, HANDLE_FILE(id));
 }
 
@@ -141,11 +146,19 @@ bool CFileMgr::Seek(s_native id, int32 offset, int32 origin)
 
 bool CFileMgr::ReadLine(s_native id, char *pLine, int32 maxLen)
 {
+#if defined(PLATFORM_PSP)
+    if (!id)
+        return false;
+#endif
     return fgets(pLine, maxLen, HANDLE_FILE(id));
 }
 
 int32 CFileMgr::CloseFile(s_native id)
 {
+#if defined(PLATFORM_PSP)
+    if (!id)
+        return -1;
+#endif
     return fclose(HANDLE_FILE(id));
 }
 

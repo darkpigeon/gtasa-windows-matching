@@ -242,7 +242,9 @@ As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platf
   distance and model detail follow the frame time), `osw_psp.cpp` (PC's `osw.cpp`: WinMain's state machine, the
   DirectInput pad code, the registry on `settings.ini`), `window_psp.cpp` (the screen's one mode, HOME and suspend,
   the pad mapping above), `cdstream_psp.cpp` (the CD stream on `sceIo` in a thread above the game's, reopening an
-  image the suspend closed), `paths_psp.cpp`, and the POSIX layer shared with sa_modern's Linux port.
+  image the suspend closed; a real PSP allows a program only a few open files, where PC keeps its 9 sound packs and
+  every IMG open, so an image is opened when it's read and at most 4 are kept open, and a file the PSP refuses to
+  open anywhere in the game has them closed and is tried again: the log's `files:` line counts both), `paths_psp.cpp`, and the POSIX layer shared with sa_modern's Linux port.
 - `renderer/`: RenderWare's device on the GE. `rwpsp_device.cpp` (the display list, the frame's flip, cameras, render
   states, Im2D), `rwpsp_raster.cpp` (rasters, the PSP's native textures, PC's read at run time when not converted,
   camera textures in VRAM), `rwpsp_pipes.cpp` (instancing, lighting, hardware skinning, CPU clipping, Im3D),

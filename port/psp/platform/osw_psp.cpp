@@ -1106,6 +1106,14 @@ static void PspLogHeartbeat()
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
            rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+    {
+        // the files open (a real PSP allows only a few) and the images' files the CD stream opened in these 10 s
+        static unsigned lastOpens;
+        unsigned opens = CdStreamImageOpens();
+        pspLog("files: %d open; the streaming opened its images' files %u times\n", (int)pspFilesOpen,
+               opens - lastOpens);
+        lastOpens = opens;
+    }
     if (pspHeapSamples) {
         pspLog("memory: least free %d KB in the last 10 s (at %.2f s), %d KB since play started; largest free block "
                "now %d KB; %u us a reading\n",
@@ -1398,9 +1406,9 @@ int PortMain(int argc, char **argv)
                 static unsigned stateSince;
                 unsigned now = pspTimeUs();
                 lastState = gGameState;
-                pspLog("game state %u (%s), heap free %d KB; the last state took %u ms\n", (unsigned)lastState,
-                       lastState < sizeof(names) / sizeof(names[0]) ? names[lastState] : "?", pspFreeHeapKB(),
-                       stateSince ? (now - stateSince) / 1000u : 0u);
+                pspLog("game state %u (%s), heap free %d KB, %d files open; the last state took %u ms\n",
+                       (unsigned)lastState, lastState < sizeof(names) / sizeof(names[0]) ? names[lastState] : "?",
+                       pspFreeHeapKB(), (int)pspFilesOpen, stateSince ? (now - stateSince) / 1000u : 0u);
                 stateSince = now;
                 pspLogFlush();
             }
