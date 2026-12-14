@@ -115,8 +115,14 @@ void rwPspSetVertexAlpha(bool on);
 void rwPspSetModel(const ScePspFMatrix4 &world);
 void rwPspSetWorldMatrix(const RwMatrix *matrix);
 void rwPspSetIdentityWorld();  // (vertices in world space)
+void rwPspSetBoneMatrix(int slot, const ScePspFMatrix4 *bone);
 // RwMatrix to the GE's 4x4
 void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in);
+// Direct GE primitive submission with stall updates batched every 16 draws (after reVC-psp's drawArray/kickGE)
+void rwPspDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices);
+void rwPspKickGe();
+void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext);
+void rwPspResetTexScaleCache();
 // memory in the frame's display list (sceGuGetMemory), for vertices drawn this frame
 // memory in this frame's display list. kind: what it's for (the log's breakdown, and its reserve: the 3D's
 // RWPSP_LIST_3D and RWPSP_LIST_CLIP stop well before the list's end, so the HUD and the 2D, drawn last, still fit)
@@ -190,11 +196,25 @@ void rwPspPipesClose();
 // the lights for an atomic or a sector (the world's ambient and directional lights, and the local ones near it): true
 // when it's lit
 bool rwPspSetupLights(RpAtomic *atomic, RpWorldSector *sector);
+void rwPspInvalidateLightCache();
+void rwPspDisableDiffuseLights();
 // the material's colour and the lights' maths on the GE (after reVC-psp's setMaterialLighting)
 void rwPspSetMaterial(const RwRGBA &colour, const RwSurfaceProperties &surface, RwUInt32 geometryFlags, bool prelit,
                       bool lit);
 // the GE's copy of a geometry: made at its first draw, again when the geometry was locked since
 // a geometry's GE copy
+
+struct RwPspTessCell
+{
+    float cx, cy, cz;
+    float hx, hy, hz;
+};
+
+struct RwPspTessChunk
+{
+    unsigned int first, count;
+    unsigned char cell;
+};
 
 struct RwPspMesh
 {
@@ -204,6 +224,8 @@ struct RwPspMesh
     unsigned char vertexAlpha;
     // a skinned mesh's batches
     unsigned short firstBatch, numBatches;
+    // 8x8 spatial clipping chunks (large rigid world meshes)
+    unsigned short firstChunk, numChunks;
 };
 
 struct RwPspBatch
@@ -234,9 +256,18 @@ struct RwPspInstance
     RwPspMesh *meshes;
     int numBatches;
     RwPspBatch *batches;
+    // 8x8 spatial clipping grid (built lazily on first near-plane/guard-band intersection)
+    bool chunksTried;
+    uint16_t *chunkIndices;  // non-NULL only when original meshes were strips
+    RwPspTessCell *cells;
+    RwPspTessChunk *chunks;
+    int numCells, numChunks;
 };
 
 RwPspInstance *rwPspInstanceGeometry(RpAtomic *atomic, RpGeometry *geometry, bool skinned);
+bool rwPspBeginAtomic(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *instance, bool lit);
+void rwPspDrawMesh(RwPspInstance *instance, int mesh, RwUInt32 flags, bool lit);
+void rwPspEndAtomic(RwPspInstance *instance);
 void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *instance, RwUInt32 flags, bool lit);
 // matfx and the car pipeline's second pass: the environment map over a mesh (reflections)
 void rwPspDrawEnvMapPass(RwPspInstance *instance, int mesh, RwTexture *envTexture, float coefficient);

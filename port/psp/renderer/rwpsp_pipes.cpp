@@ -58,6 +58,9 @@ void DestroyInstance(RwResEntry *entry)
     // the GE may still be drawing with them (this frame's list, or the last one's): freed once it's done
     rwPspDeferFree(inst->vertices);
     rwPspDeferFree(inst->indices);
+    rwPspDeferFree(inst->chunkIndices);
+    free(inst->cells);
+    free(inst->chunks);
     free(inst->meshes);
     free(inst->batches);
 }
@@ -712,13 +715,26 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
     return inst;
 }
 
-// ---- lights ----
+// ---- lights & material state cache (after reVC-psp's pspdevice.cpp) ----
 
 namespace {
 
 int numGeLights;
-bool lightingOn;
+int lightingState = -1;  // -1 unknown, 0 disabled, 1 enabled
 RwRGBAReal ambientLight;
+
+struct GeLightCache
+{
+    int n;  // -1 = invalid
+    float dir[4][3];
+    unsigned int col[4];
+};
+GeLightCache lightCache = {-1};
+
+unsigned int matCache[4];
+bool matCacheValid;
+unsigned int lastMatCol, lastMatPrelit;
+float lastSurfAmb, lastSurfDiff, lastAmbR, lastAmbG, lastAmbB;
 
 inline unsigned char ClampByte(float f)
 {
@@ -733,22 +749,41 @@ inline unsigned int RealToGe(const RwRGBAReal &c, float scale)
 
 void SetLighting(bool on)
 {
-    if (on == lightingOn)
+    int want = on ? 1 : 0;
+    if (want == lightingState)
         return;
     if (on)
         sceGuEnable(GU_LIGHTING);
     else
         sceGuDisable(GU_LIGHTING);
-    lightingOn = on;
+    lightingState = want;
 }
 
 }  // namespace
+
+void rwPspInvalidateLightCache()
+{
+    lightingState = -1;
+    lightCache.n = -1;
+    matCacheValid = false;
+}
+
+void rwPspDisableDiffuseLights()
+{
+    if (lightCache.n != 0) {
+        for (int i = 0; i < 4; i++)
+            sceGuDisable(GU_LIGHT0 + i);
+        lightCache.n = 0;
+    }
+    numGeLights = 0;
+}
 
 bool rwPspSetupLights(RpAtomic *, RpWorldSector *)
 {
     RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
     ambientLight.red = ambientLight.green = ambientLight.blue = 0.0f;
     ambientLight.alpha = 1.0f;
+    GeLightCache lc;
     int n = 0;
     bool any = false;
     if (world) {
@@ -763,10 +798,10 @@ bool rwPspSetupLights(RpAtomic *, RpWorldSector *)
                 if (n >= 4)
                     continue;
                 const RwV3d *at = &RwFrameGetLTM(RpLightGetFrame(light))->at;
-                ScePspFVector3 dir = {-at->x, -at->y, -at->z};
-                sceGuLight(n, GU_DIRECTIONAL, GU_DIFFUSE, &dir);
-                sceGuLightColor(n, GU_DIFFUSE, RealToGe(light->color, 1.0f));
-                sceGuEnable(GU_LIGHT0 + n);
+                lc.dir[n][0] = -at->x;
+                lc.dir[n][1] = -at->y;
+                lc.dir[n][2] = -at->z;
+                lc.col[n] = RealToGe(light->color, 1.0f);
                 n++;
             } else if (RpLightGetType(light) == rpLIGHTAMBIENT) {
                 ambientLight.red += light->color.red;
@@ -775,8 +810,32 @@ bool rwPspSetupLights(RpAtomic *, RpWorldSector *)
             }
         }
     }
-    for (int i = n; i < numGeLights; i++)
-        sceGuDisable(GU_LIGHT0 + i);
+    lc.n = n;
+    bool allSame = lightCache.n == n;
+    for (int i = 0; i < n; i++) {
+        bool same = lightCache.n >= 0 && i < lightCache.n && lightCache.col[i] == lc.col[i] &&
+                    lightCache.dir[i][0] == lc.dir[i][0] && lightCache.dir[i][1] == lc.dir[i][1] &&
+                    lightCache.dir[i][2] == lc.dir[i][2];
+        if (same)
+            continue;
+        allSame = false;
+        ScePspFVector3 dir = {lc.dir[i][0], lc.dir[i][1], lc.dir[i][2]};
+        sceGuLight(i, GU_DIRECTIONAL, GU_DIFFUSE, &dir);
+        sceGuLightColor(i, GU_DIFFUSE, lc.col[i]);
+    }
+    if (!allSame) {
+        for (int i = 0; i < 4; i++) {
+            bool was = lightCache.n >= 0 && i < lightCache.n;
+            bool now = i < n;
+            if (lightCache.n < 0 || was != now) {
+                if (now)
+                    sceGuEnable(GU_LIGHT0 + i);
+                else
+                    sceGuDisable(GU_LIGHT0 + i);
+            }
+        }
+        lightCache = lc;
+    }
     numGeLights = n;
     return any;
 }
@@ -792,44 +851,85 @@ void rwPspSetMaterial(const RwRGBA &colour, const RwSurfaceProperties &surface, 
         if (!prelit) {
             // no vertex colour: the GE draws in the material's colour
             SetLighting(false);
-            sceGuColor(matGe);
+            if (!matCacheValid || matCache[0] != 1u || matCache[1] != matGe) {
+                sceGuColor(matGe);
+                matCache[0] = 1u;
+                matCache[1] = matGe;
+                matCacheValid = true;
+            }
         } else if (matGe == 0xffffffffu) {
             SetLighting(false);
         } else {
             // the vertex colour times the material's: the ambient term, with no lights
             SetLighting(true);
-            for (int i = 0; i < numGeLights; i++)
-                sceGuDisable(GU_LIGHT0 + i);
-            numGeLights = 0;
-            sceGuColorMaterial(GU_AMBIENT);
-            sceGuAmbient(matGe);
-            sceGuModelColor(0, matGe, 0, 0);
+            rwPspDisableDiffuseLights();
+            if (!matCacheValid || matCache[0] != 2u || matCache[1] != matGe) {
+                sceGuColorMaterial(GU_AMBIENT);
+                sceGuAmbient(matGe);
+                sceGuModelColor(0, matGe, 0, 0);
+                matCache[0] = 2u;
+                matCache[1] = matGe;
+                matCacheValid = true;
+            }
         }
         return;
     }
 
     SetLighting(true);
+    unsigned int pbit = prelit ? 1u : 0u;
+    if (matCacheValid && matGe == lastMatCol && pbit == lastMatPrelit && surface.ambient == lastSurfAmb &&
+        surface.diffuse == lastSurfDiff && ambientLight.red == lastAmbR && ambientLight.green == lastAmbG &&
+        ambientLight.blue == lastAmbB && matCache[0] == (prelit ? 3u : 4u))
+        return;
+
+    lastMatCol = matGe;
+    lastMatPrelit = pbit;
+    lastSurfAmb = surface.ambient;
+    lastSurfDiff = surface.diffuse;
+    lastAmbR = ambientLight.red;
+    lastAmbG = ambientLight.green;
+    lastAmbB = ambientLight.blue;
+
     RwRGBA amb;
     amb.red = ClampByte(ambientLight.red * surface.ambient);
     amb.green = ClampByte(ambientLight.green * surface.ambient);
     amb.blue = ClampByte(ambientLight.blue * surface.ambient);
     amb.alpha = 255;
-    unsigned int diffuse = ClampByte(mat.red / 255.0f * surface.diffuse) | ClampByte(mat.green / 255.0f * surface.diffuse) << 8 |
-                           ClampByte(mat.blue / 255.0f * surface.diffuse) << 16 | (unsigned int)mat.alpha << 24;
+    unsigned int diffuse = ClampByte(mat.red * (1.0f / 255.0f) * surface.diffuse) |
+                           ClampByte(mat.green * (1.0f / 255.0f) * surface.diffuse) << 8 |
+                           ClampByte(mat.blue * (1.0f / 255.0f) * surface.diffuse) << 16 |
+                           (unsigned int)mat.alpha << 24;
     if (prelit) {
         // emissive: the ambient light times the material; the vertex colour times the material through the ambient
 #define DIV255(x) (((unsigned int)(x) * 0x8081u) >> 23)
         unsigned int emissive = DIV255(mat.red * amb.red) | DIV255(mat.green * amb.green) << 8 |
                                 DIV255(mat.blue * amb.blue) << 16;
 #undef DIV255
-        sceGuColorMaterial(GU_AMBIENT);
-        sceGuAmbient(matGe);
-        sceGuModelColor(emissive, matGe, diffuse, 0);
+        if (!matCacheValid || matCache[0] != 3u || matCache[1] != matGe || matCache[2] != emissive ||
+            matCache[3] != diffuse) {
+            sceGuColorMaterial(GU_AMBIENT);
+            sceGuAmbient(matGe);
+            sceGuModelColor(emissive, matGe, diffuse, 0);
+            matCache[0] = 3u;
+            matCache[1] = matGe;
+            matCache[2] = emissive;
+            matCache[3] = diffuse;
+            matCacheValid = true;
+        }
     } else {
-        sceGuColorMaterial(0);
-        sceGuAmbient(GeColour(amb));
-        sceGuModelColor(0, matGe, diffuse, 0);
-        sceGuAmbientColor(matGe);
+        unsigned int ambGe = GeColour(amb);
+        if (!matCacheValid || matCache[0] != 4u || matCache[1] != matGe || matCache[2] != ambGe ||
+            matCache[3] != diffuse) {
+            sceGuColorMaterial(0);
+            sceGuAmbient(ambGe);
+            sceGuModelColor(0, matGe, diffuse, 0);
+            sceGuAmbientColor(matGe);
+            matCache[0] = 4u;
+            matCache[1] = matGe;
+            matCache[2] = ambGe;
+            matCache[3] = diffuse;
+            matCacheValid = true;
+        }
     }
 }
 
@@ -1046,8 +1146,13 @@ struct Clipper
 };
 
 // does the atomic's bounding sphere reach behind the near plane or out of the guard band?
-bool NeedsClipping(RpAtomic *atomic)
+enum ClipCheck { CLIP_SAFE = 0, CLIP_NEEDED = 1, CLIP_SKIP = 2 };
+
+ClipCheck CheckAtomicClipping(RpAtomic *atomic)
 {
+    RwCamera *camera = rwPspCamera.camera;
+    if (!camera)
+        return CLIP_SAFE;
     const RwSphere *sphere = RpAtomicGetWorldBoundingSphere(atomic);
     const ScePspFMatrix4 &v = rwPspCamera.view;
     const RwV3d &c = sphere->center;
@@ -1055,16 +1160,17 @@ bool NeedsClipping(RpAtomic *atomic)
     float x = v.x.x * c.x + v.y.x * c.y + v.z.x * c.z + v.w.x;
     float y = v.x.y * c.x + v.y.y * c.y + v.z.y * c.z + v.w.y;
     float r = sphere->radius;
-    RwCamera *camera = rwPspCamera.camera;
-    if (!camera)
-        return false;
-    if (z - r < camera->nearPlane * 1.5f)
-        return true;
+    float nearZ = camera->nearPlane * 1.01f;
+    if (z + r < nearZ)
+        return CLIP_SKIP;
+    float fx = FRUSTUM_MARGIN * camera->viewWindow.x, fy = FRUSTUM_MARGIN * camera->viewWindow.y;
+    if (fabsf(x) - fx * z > r * sqrtf(1.0f + fx * fx) || fabsf(y) - fy * z > r * sqrtf(1.0f + fy * fy))
+        return CLIP_SKIP;
     float gx = GUARD_X * camera->viewWindow.x, gy = GUARD_Y * camera->viewWindow.y;
-    // the sphere against the guard band's planes (normalised roughly)
-    if (fabsf(x) + r * 1.2f > gx * (z - r) || fabsf(y) + r * 1.2f > gy * (z - r))
-        return true;
-    return false;
+    if (z - r >= nearZ && gx * z - fabsf(x) >= r * sqrtf(1.0f + gx * gx) &&
+        gy * z - fabsf(y) >= r * sqrtf(1.0f + gy * gy))
+        return CLIP_SAFE;
+    return CLIP_NEEDED;
 }
 
 void Multiply(ScePspFMatrix4 *out, const ScePspFMatrix4 &a, const ScePspFMatrix4 &b)
@@ -1087,110 +1193,348 @@ void SetupClipper(Clipper *clip, const RwPspInstance *inst, const ScePspFMatrix4
     clip->vwY = rwPspCamera.camera->viewWindow.y;
 }
 
-// each vertex's planes, worked out once a model (its meshes share the vertices and the matrix): the triangles' test
-// is then three lookups, where it took three vertices' transforms, a vertex's shared by up to six triangles (the
-// log's clipping took 6-12 ms a frame for about 20000 triangles); models with more vertices test each triangle
-const unsigned int MAX_CODED_VERTICES = 16384;
-uint16_t clipCodes[MAX_CODED_VERTICES];
-
-// the codes' last model: SA's buildings are drawn a mesh at a time (their custom pipelines), each mesh asking for the
-// whole model's codes; they're kept for the next ask with the same vertices, matrices and frame (the log had 30-77k
-// vertices tested a frame for 6-15k triangles: the cost of the clipping, 20-46 ms, when 10-70 triangles were cut)
-const uint8_t *codedVertices;
-unsigned int codedNum, codedFrame;
-ScePspFMatrix4 codedModelView;
-
-const uint16_t *ComputeClipCodes(const RwPspInstance *inst, const ScePspFMatrix4 &world, bool keep = true)
+// Raw vertex position in the coordinate space expected by world/modelView (q / 32768 for compactPos, floats otherwise)
+inline void RawVertexPos(const RwPspInstance *inst, unsigned int i, float *out)
 {
-    if (inst->numVertices > MAX_CODED_VERTICES)
-        return NULL;
-    unsigned int start = pspTimeUs();
-    Clipper clip;
-    SetupClipper(&clip, inst, world);
-    if (keep && inst->vertices == codedVertices && inst->numVertices == codedNum && pspFramesDone == codedFrame &&
-        memcmp(&clip.modelView, &codedModelView, sizeof(codedModelView)) == 0) {
-        pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
-        return clipCodes;
+    const uint8_t *v = inst->vertices + i * inst->stride + inst->offPos;
+    if (inst->compactPos) {
+        const int16_t *q = (const int16_t *)v;
+        out[0] = q[0] * (1.0f / 32768.0f);
+        out[1] = q[1] * (1.0f / 32768.0f);
+        out[2] = q[2] * (1.0f / 32768.0f);
+    } else {
+        const float *f = (const float *)v;
+        out[0] = f[0];
+        out[1] = f[1];
+        out[2] = f[2];
     }
-    codedVertices = keep ? inst->vertices : NULL;
-    codedNum = inst->numVertices;
-    codedFrame = pspFramesDone;
-    codedModelView = clip.modelView;
-    // Code's planes written out (the same sums as ToView and Distance, so the clipper agrees at the planes)
-    const ScePspFMatrix4 &m = clip.modelView;
-    const float nearZ = clip.nearZ, gx = GUARD_X * clip.vwX, gy = GUARD_Y * clip.vwY;
-    const float fx = FRUSTUM_MARGIN * clip.vwX, fy = FRUSTUM_MARGIN * clip.vwY;
-    const uint8_t *v = inst->vertices + inst->offPos;
-    const unsigned int stride = inst->stride, n = inst->numVertices;
-    const bool compact = inst->compactPos;
-    for (unsigned int i = 0; i < n; i++, v += stride) {
-        float p0, p1, p2;
-        if (compact) {
-            const int16_t *q = (const int16_t *)v;
-            p0 = q[0] * (1.0f / 32768.0f);
-            p1 = q[1] * (1.0f / 32768.0f);
-            p2 = q[2] * (1.0f / 32768.0f);
-        } else {
-            const float *f = (const float *)v;
-            p0 = f[0];
-            p1 = f[1];
-            p2 = f[2];
-        }
-        const float x = m.x.x * p0 + m.y.x * p1 + m.z.x * p2 + m.w.x;
-        const float y = m.x.y * p0 + m.y.y * p1 + m.z.y * p2 + m.w.y;
-        const float z = m.x.z * p0 + m.y.z * p1 + m.z.z * p2 + m.w.z;
-        const float gxz = gx * z, gyz = gy * z, fxz = fx * z, fyz = fy * z;
-        unsigned int code = z - nearZ < 0.0f ? 1u : 0u;
-        if (gxz - x < 0.0f) code |= 2u;
-        if (gxz + x < 0.0f) code |= 4u;
-        if (gyz - y < 0.0f) code |= 8u;
-        if (gyz + y < 0.0f) code |= 16u;
-        if (fxz - x < 0.0f) code |= 32u;
-        if (fxz + x < 0.0f) code |= 64u;
-        if (fyz - y < 0.0f) code |= 128u;
-        if (fyz + y < 0.0f) code |= 256u;
-        clipCodes[i] = (uint16_t)code;
-    }
-    pspCount[PSPCOUNT_CLIP_VERTICES] += n;
-    pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
-    return clipCodes;
 }
 
-// a mesh's triangles: the ones the GE would drop clipped here, the others drawn as they are
-void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
-                     const uint16_t *codes);
-
-void DrawClipped(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
-                 const uint16_t *codes)
+// 8x8 spatial triangle grid (from reVC-psp's buildChunks): built lazily the first time a large rigid world model
+// (>= 48 tris, >= 10 m XY extent) intersects the near plane or guard band, so off-screen cells cull by AABB, safe
+// cells go straight to the GE in merged runs, and only the 1-2 cells touching the camera transform vertices on the CPU.
+void BuildChunks(RwPspInstance *inst)
 {
-    // (the log's: the CPU's clipping, its meshes and their triangles, each one tested)
-    unsigned int start = pspTimeUs();
-    DrawClippedBody(inst, mesh, world, codes);
-    pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
-    pspCount[PSPCOUNT_CLIP_MESHES]++;
-    pspCount[PSPCOUNT_CLIP_TRIANGLES] +=
-        mesh.primitive == GU_TRIANGLE_STRIP ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
-}
-
-void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const ScePspFMatrix4 &world,
-                     const uint16_t *codes)
-{
-    Clipper clip;
-    SetupClipper(&clip, inst, world);
-    const uint16_t *idx = inst->indices + mesh.firstIndex;
-    bool strip = mesh.primitive == GU_TRIANGLE_STRIP;
-    unsigned int numTris = strip ? (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0) : mesh.numIndices / 3;
-    // the triangles kept as they are, as a list of indices; the clipped ones as vertices of their own
-    uint16_t *keep = (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_CLIP);
-    if (!keep)
+    if (inst->chunksTried)
         return;
-    unsigned int numKeep = 0;
-    const unsigned int MAX_CLIPPED = 512;  // vertices of clipped triangles a mesh
-    // (taken at the first triangle that needs clipping: most meshes here have none, and it's up to 512 vertices of
-    // the list's memory, which ran the list out looking down at the ground)
-    uint8_t *clipped = NULL;
-    bool clippedTaken = false;
-    unsigned int numClipped = 0;
+    inst->chunksTried = true;
+    if (inst->skinned || inst->numMeshes <= 0 || inst->numVertices == 0)
+        return;
+    bool strip = inst->meshes[0].primitive == GU_TRIANGLE_STRIP;
+    unsigned int totalTris = 0;
+    for (int m = 0; m < inst->numMeshes; m++) {
+        const RwPspMesh &mesh = inst->meshes[m];
+        if (mesh.primitive == GU_TRIANGLE_STRIP) {
+            const uint16_t *ind = inst->indices + mesh.firstIndex;
+            for (unsigned int t = 0; t + 2 < mesh.numIndices; t++)
+                if (ind[t] != ind[t + 1] && ind[t + 1] != ind[t + 2] && ind[t] != ind[t + 2])
+                    totalTris++;
+        } else {
+            totalTris += mesh.numIndices / 3;
+        }
+    }
+    if (totalTris < 48 || totalTris > 30000)
+        return;
+
+    float minx = 1e30f, miny = 1e30f, maxx = -1e30f, maxy = -1e30f;
+    for (unsigned int i = 0; i < inst->numVertices; i++) {
+        float p[3];
+        RawVertexPos(inst, i, p);
+        if (p[0] < minx) minx = p[0];
+        if (p[0] > maxx) maxx = p[0];
+        if (p[1] < miny) miny = p[1];
+        if (p[1] > maxy) maxy = p[1];
+    }
+    float posScale = inst->compactPos ? (inst->posStep * 32768.0f) : 1.0f;
+    float extRaw = (maxx - minx) > (maxy - miny) ? (maxx - minx) : (maxy - miny);
+    if (extRaw * posScale < 10.0f)
+        return;
+
+    float minCellRaw = 5.0f / (posScale > 0.0f ? posScale : 1.0f);
+    float cell = extRaw * 0.125f;
+    if (cell < minCellRaw)
+        cell = minCellRaw;
+    int w = (int)((maxx - minx) / cell) + 1, h = (int)((maxy - miny) / cell) + 1;
+    if (w > 8) w = 8;
+    if (h > 8) h = 8;
+
+    uint16_t *list = (uint16_t *)rwPspMalloc16(totalTris * 3 * sizeof(uint16_t) + 16);
+    uint16_t *sorted = (uint16_t *)malloc(totalTris * 3 * sizeof(uint16_t) + 16);
+    uint8_t *cellOf = (uint8_t *)malloc(totalTris + 4);
+    RwPspTessChunk *tmpChunks = (RwPspTessChunk *)malloc(inst->numMeshes * 64 * sizeof(RwPspTessChunk));
+    if (!list || !sorted || !cellOf || !tmpChunks) {
+        rwPspFree16(list);
+        free(sorted);
+        free(cellOf);
+        free(tmpChunks);
+        return;
+    }
+
+    float lo[64][3], hi[64][3];
+    for (int c = 0; c < 64; c++) {
+        lo[c][0] = lo[c][1] = lo[c][2] = 1e30f;
+        hi[c][0] = hi[c][1] = hi[c][2] = -1e30f;
+    }
+
+    unsigned int listPos = 0, numChunks = 0;
+    for (int m = 0; m < inst->numMeshes; m++) {
+        RwPspMesh &mesh = inst->meshes[m];
+        const uint16_t *ind = inst->indices + mesh.firstIndex;
+        unsigned int i0 = listPos;
+        if (mesh.primitive == GU_TRIANGLE_STRIP) {
+            for (unsigned int t = 0; t + 2 < mesh.numIndices; t++) {
+                uint16_t a = ind[t], b = ind[t + 1], c = ind[t + 2];
+                if (a == b || b == c || a == c)
+                    continue;
+                if (t & 1) {
+                    uint16_t s = a; a = b; b = s;
+                }
+                list[listPos++] = a;
+                list[listPos++] = b;
+                list[listPos++] = c;
+            }
+        } else {
+            unsigned int nIdx = (mesh.numIndices / 3) * 3;
+            memcpy(list + listPos, ind, nIdx * sizeof(uint16_t));
+            listPos += nIdx;
+        }
+        unsigned int nt = (listPos - i0) / 3;
+        mesh.firstChunk = (unsigned short)numChunks;
+        mesh.numChunks = 0;
+        if (nt == 0)
+            continue;
+
+        unsigned int count[64];
+        memset(count, 0, sizeof(count));
+        for (unsigned int t = 0; t < nt; t++) {
+            const uint16_t *tri = &list[i0 + t * 3];
+            float a[3], b[3], c[3];
+            RawVertexPos(inst, tri[0], a);
+            RawVertexPos(inst, tri[1], b);
+            RawVertexPos(inst, tri[2], c);
+            float cx = (a[0] + b[0] + c[0]) * (1.0f / 3.0f);
+            float cy = (a[1] + b[1] + c[1]) * (1.0f / 3.0f);
+            int gx = (int)((cx - minx) / cell), gy = (int)((cy - miny) / cell);
+            if (gx < 0) gx = 0;
+            if (gx >= w) gx = w - 1;
+            if (gy < 0) gy = 0;
+            if (gy >= h) gy = h - 1;
+            unsigned int k = (unsigned int)(gy * 8 + gx);
+            cellOf[t] = (uint8_t)k;
+            count[k]++;
+            const float *pts[3] = {a, b, c};
+            for (int v = 0; v < 3; v++)
+                for (int j = 0; j < 3; j++) {
+                    if (pts[v][j] < lo[k][j]) lo[k][j] = pts[v][j];
+                    if (pts[v][j] > hi[k][j]) hi[k][j] = pts[v][j];
+                }
+        }
+
+        unsigned int start[64], fill[64], pos = 0;
+        for (int c = 0; c < 64; c++) {
+            start[c] = fill[c] = pos;
+            pos += count[c];
+        }
+        for (unsigned int t = 0; t < nt; t++) {
+            unsigned int d = (fill[cellOf[t]]++) * 3;
+            sorted[d] = list[i0 + t * 3];
+            sorted[d + 1] = list[i0 + t * 3 + 1];
+            sorted[d + 2] = list[i0 + t * 3 + 2];
+        }
+        memcpy(&list[i0], sorted, nt * 3 * sizeof(uint16_t));
+        for (int c = 0; c < 64; c++) {
+            if (count[c] == 0)
+                continue;
+            RwPspTessChunk &ch = tmpChunks[numChunks++];
+            ch.first = i0 + start[c] * 3;
+            ch.count = count[c] * 3;
+            ch.cell = (unsigned char)c;
+            mesh.numChunks++;
+        }
+    }
+
+    uint8_t cellIdx[64];
+    int numCells = 0;
+    for (int c = 0; c < 64; c++)
+        cellIdx[c] = lo[c][0] <= hi[c][0] ? (uint8_t)(numCells++) : 0xffu;
+
+    RwPspTessCell *cells = numCells ? (RwPspTessCell *)malloc(numCells * sizeof(RwPspTessCell)) : NULL;
+    RwPspTessChunk *chunks = numChunks ? (RwPspTessChunk *)malloc(numChunks * sizeof(RwPspTessChunk)) : NULL;
+    if (cells && chunks) {
+        for (int c = 0; c < 64; c++) {
+            if (cellIdx[c] == 0xffu)
+                continue;
+            RwPspTessCell &tc = cells[cellIdx[c]];
+            tc.cx = (lo[c][0] + hi[c][0]) * 0.5f; tc.hx = (hi[c][0] - lo[c][0]) * 0.5f;
+            tc.cy = (lo[c][1] + hi[c][1]) * 0.5f; tc.hy = (hi[c][1] - lo[c][1]) * 0.5f;
+            tc.cz = (lo[c][2] + hi[c][2]) * 0.5f; tc.hz = (hi[c][2] - lo[c][2]) * 0.5f;
+        }
+        for (unsigned int k = 0; k < numChunks; k++) {
+            chunks[k] = tmpChunks[k];
+            chunks[k].cell = cellIdx[tmpChunks[k].cell];
+        }
+        sceKernelDcacheWritebackRange(list, listPos * sizeof(uint16_t));
+        if (!strip) {
+            // GU_TRIANGLES meshes keep identical firstIndex/numIndices: replace indices with zero steady-state RAM cost
+            rwPspDeferFree(inst->indices);
+            inst->indices = list;
+            inst->chunkIndices = NULL;
+        } else {
+            inst->chunkIndices = list;
+        }
+        inst->cells = cells;
+        inst->chunks = chunks;
+        inst->numCells = numCells;
+        inst->numChunks = (int)numChunks;
+    } else {
+        free(cells);
+        free(chunks);
+        rwPspFree16(list);
+        for (int m = 0; m < inst->numMeshes; m++)
+            inst->meshes[m].firstChunk = inst->meshes[m].numChunks = 0;
+    }
+    free(sorted);
+    free(cellOf);
+    free(tmpChunks);
+}
+
+// Per-atomic lazy vertex clip cache & cell state (after reVC-psp's clipCache / cellTest)
+const unsigned int MAX_CODED_VERTICES = 16384;
+struct LazyClipVert
+{
+    uint16_t stamp;
+    uint16_t code;
+};
+LazyClipVert lazyVerts[MAX_CODED_VERTICES];
+uint16_t lazyStamp = 1;
+
+struct ActiveClipContext
+{
+    bool active;
+    Clipper clipper;
+    float gx, gy, fx, fy;
+    float absM[9];
+    uint8_t cellRes[64];
+    uint8_t cellDone[64];
+} activeClip;
+
+void BeginClipContext(const RwPspInstance *inst, const ScePspFMatrix4 &world)
+{
+    SetupClipper(&activeClip.clipper, inst, world);
+    activeClip.gx = GUARD_X * activeClip.clipper.vwX;
+    activeClip.gy = GUARD_Y * activeClip.clipper.vwY;
+    activeClip.fx = FRUSTUM_MARGIN * activeClip.clipper.vwX;
+    activeClip.fy = FRUSTUM_MARGIN * activeClip.clipper.vwY;
+    const ScePspFMatrix4 &m = activeClip.clipper.modelView;
+    activeClip.absM[0] = fabsf(m.x.x); activeClip.absM[1] = fabsf(m.x.y); activeClip.absM[2] = fabsf(m.x.z);
+    activeClip.absM[3] = fabsf(m.y.x); activeClip.absM[4] = fabsf(m.y.y); activeClip.absM[5] = fabsf(m.y.z);
+    activeClip.absM[6] = fabsf(m.z.x); activeClip.absM[7] = fabsf(m.z.y); activeClip.absM[8] = fabsf(m.z.z);
+    memset(activeClip.cellDone, 0, sizeof(activeClip.cellDone));
+    if (++lazyStamp == 0) {
+        memset(lazyVerts, 0, sizeof(lazyVerts));
+        lazyStamp = 1;
+    }
+}
+
+// 0 = completely inside nearZ & guard band (draw directly on GE), 1 = straddles (clip), 2 = completely outside view
+int TestCellBox(const RwPspTessCell &ch)
+{
+    const ScePspFMatrix4 &m = activeClip.clipper.modelView;
+    const float *am = activeClip.absM;
+    float vx = m.x.x * ch.cx + m.y.x * ch.cy + m.z.x * ch.cz + m.w.x;
+    float vy = m.x.y * ch.cx + m.y.y * ch.cy + m.z.y * ch.cz + m.w.y;
+    float vz = m.x.z * ch.cx + m.y.z * ch.cy + m.z.z * ch.cz + m.w.z;
+    float ex = am[0] * ch.hx + am[3] * ch.hy + am[6] * ch.hz;
+    float ey = am[1] * ch.hx + am[4] * ch.hy + am[7] * ch.hz;
+    float ez = am[2] * ch.hx + am[5] * ch.hy + am[8] * ch.hz;
+    float nearZ = activeClip.clipper.nearZ;
+    if (vz + ez < nearZ)
+        return 2;
+    if (fabsf(vx) - activeClip.fx * vz > ex + activeClip.fx * ez ||
+        fabsf(vy) - activeClip.fy * vz > ey + activeClip.fy * ez)
+        return 2;
+    if (vz - ez >= nearZ && activeClip.gx * vz - fabsf(vx) >= ex + activeClip.gx * ez &&
+        activeClip.gy * vz - fabsf(vy) >= ey + activeClip.gy * ez)
+        return 0;
+    return 1;
+}
+
+inline unsigned int LazyVertexCode(const RwPspInstance *inst, unsigned int idx)
+{
+    if (idx >= MAX_CODED_VERTICES)
+        return activeClip.clipper.Code(inst->vertices + idx * inst->stride);
+    LazyClipVert &lv = lazyVerts[idx];
+    if (lv.stamp != lazyStamp) {
+        float p[3];
+        RawVertexPos(inst, idx, p);
+        const ScePspFMatrix4 &m = activeClip.clipper.modelView;
+        float x = m.x.x * p[0] + m.y.x * p[1] + m.z.x * p[2] + m.w.x;
+        float y = m.x.y * p[0] + m.y.y * p[1] + m.z.y * p[2] + m.w.y;
+        float z = m.x.z * p[0] + m.y.z * p[1] + m.z.z * p[2] + m.w.z;
+        float gxz = activeClip.gx * z, gyz = activeClip.gy * z;
+        float fxz = activeClip.fx * z, fyz = activeClip.fy * z;
+        unsigned int code = z < activeClip.clipper.nearZ ? 1u : 0u;
+        if (gxz < x) code |= 2u;
+        if (gxz < -x) code |= 4u;
+        if (gyz < y) code |= 8u;
+        if (gyz < -y) code |= 16u;
+        if (fxz < x) code |= 32u;
+        if (fxz < -x) code |= 64u;
+        if (fyz < y) code |= 128u;
+        if (fyz < -y) code |= 256u;
+        lv.code = (uint16_t)code;
+        lv.stamp = lazyStamp;
+        pspCount[PSPCOUNT_CLIP_VERTICES]++;
+    }
+    return lv.code;
+}
+
+void DrawClippedRange(const RwPspInstance *inst, const uint16_t *idx, unsigned int numIndices, bool strip)
+{
+    unsigned int numTris = strip ? (numIndices > 2 ? numIndices - 2 : 0) : numIndices / 3;
+    if (numTris == 0)
+        return;
+    pspCount[PSPCOUNT_CLIP_TRIANGLES] += numTris;
+
+    // First pass: count kept vs cut triangles. Most tested ranges have cut == 0 and go straight to the GE zero-copy!
+    unsigned int wantKeep = 0, wantCut = 0;
+    for (unsigned int t = 0; t < numTris; t++) {
+        uint16_t i0, i1, i2;
+        if (strip) {
+            i0 = idx[t]; i1 = idx[t + 1]; i2 = idx[t + 2];
+            if (i0 == i1 || i1 == i2 || i0 == i2)
+                continue;
+        } else {
+            i0 = idx[t * 3]; i1 = idx[t * 3 + 1]; i2 = idx[t * 3 + 2];
+        }
+        unsigned int c0 = LazyVertexCode(inst, i0), c1 = LazyVertexCode(inst, i1), c2 = LazyVertexCode(inst, i2);
+        if ((c0 & c1 & c2) != 0)
+            continue;
+        if (((c0 | c1 | c2) & CLIP_PLANES) == 0)
+            wantKeep++;
+        else
+            wantCut++;
+    }
+
+    if (wantCut == 0) {
+        if (wantKeep > 0) {
+            rwPspDrawArray(strip ? GU_TRIANGLE_STRIP : GU_TRIANGLES, inst->vtype, (int)numIndices, idx, inst->vertices);
+            rwPspTriangles += wantKeep;
+        }
+        return;
+    }
+
+    uint16_t *keep = wantKeep
+                         ? (uint16_t *)rwPspFrameMemory(wantKeep * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_CLIP)
+                         : NULL;
+    unsigned int maxClipVerts = wantCut * 18 < 512 ? wantCut * 18 : 512;
+    if (maxClipVerts < 30)
+        maxClipVerts = 30;
+    uint8_t *clipped = (uint8_t *)rwPspFrameMemory(maxClipVerts * inst->stride, RWPSP_LIST_CLIP);
+    if (!clipped || (wantKeep && !keep))
+        return;
+
+    unsigned int numKeep = 0, numClipped = 0;
     for (unsigned int t = 0; t < numTris; t++) {
         uint16_t i0, i1, i2;
         if (strip) {
@@ -1203,40 +1547,71 @@ void DrawClippedBody(const RwPspInstance *inst, const RwPspMesh &mesh, const Sce
         } else {
             i0 = idx[t * 3]; i1 = idx[t * 3 + 1]; i2 = idx[t * 3 + 2];
         }
-        const uint8_t *v0 = inst->vertices + i0 * inst->stride, *v1 = inst->vertices + i1 * inst->stride,
-                      *v2 = inst->vertices + i2 * inst->stride;
-        bool visible, needs;
-        unsigned int planes = 0x1f;
-        if (codes) {
-            unsigned int c0 = codes[i0], c1 = codes[i1], c2 = codes[i2];
-            visible = (c0 & c1 & c2) == 0;  // all outside one plane (or the screen's side): nothing to draw
-            planes = (c0 | c1 | c2) & CLIP_PLANES;
-            needs = visible && planes != 0;
-        } else
-            needs = clip.Needs(v0, v1, v2, &visible);
-        if (!needs) {
-            if (visible) {
-                keep[numKeep++] = i0;
-                keep[numKeep++] = i1;
-                keep[numKeep++] = i2;
-            }
+        unsigned int c0 = LazyVertexCode(inst, i0), c1 = LazyVertexCode(inst, i1), c2 = LazyVertexCode(inst, i2);
+        if ((c0 & c1 & c2) != 0)
             continue;
+        unsigned int planes = (c0 | c1 | c2) & CLIP_PLANES;
+        if (planes == 0) {
+            keep[numKeep++] = i0;
+            keep[numKeep++] = i1;
+            keep[numKeep++] = i2;
+        } else if (numClipped + 30 <= maxClipVerts) {
+            const uint8_t *v0 = inst->vertices + i0 * inst->stride;
+            const uint8_t *v1 = inst->vertices + i1 * inst->stride;
+            const uint8_t *v2 = inst->vertices + i2 * inst->stride;
+            numClipped += activeClip.clipper.ClipTriangle(v0, v1, v2, clipped + numClipped * inst->stride, planes);
         }
-        if (!clippedTaken) {
-            clippedTaken = true;
-            clipped = (uint8_t *)rwPspFrameMemory(MAX_CLIPPED * inst->stride, RWPSP_LIST_CLIP);
-        }
-        if (clipped && numClipped + 30 <= MAX_CLIPPED)
-            numClipped += clip.ClipTriangle(v0, v1, v2, clipped + numClipped * inst->stride, planes);
     }
     if (numKeep) {
-        sceGuDrawArray(GU_TRIANGLES, inst->vtype, numKeep, keep, inst->vertices);
-        rwPspDrawCalls++;
+        rwPspDrawArray(GU_TRIANGLES, inst->vtype, (int)numKeep, keep, inst->vertices);
+        rwPspTriangles += numKeep / 3;
     }
     if (numClipped) {
-        sceGuDrawArray(GU_TRIANGLES, inst->vtype & ~GU_INDEX_BITS, numClipped, NULL, clipped);
-        rwPspDrawCalls++;
+        rwPspDrawArray(GU_TRIANGLES, inst->vtype & ~GU_INDEX_BITS, (int)numClipped, NULL, clipped);
+        rwPspTriangles += numClipped / 3;
     }
+}
+
+void DrawClippedMesh(const RwPspInstance *inst, const RwPspMesh &mesh)
+{
+    unsigned int start = pspTimeUs();
+    pspCount[PSPCOUNT_CLIP_MESHES]++;
+    if (mesh.numChunks == 0 || !inst->chunks || !inst->cells) {
+        DrawClippedRange(inst, inst->indices + mesh.firstIndex, mesh.numIndices, mesh.primitive == GU_TRIANGLE_STRIP);
+        pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
+        return;
+    }
+    const uint16_t *ind = inst->chunkIndices ? inst->chunkIndices : inst->indices;
+    const RwPspTessChunk *ch = inst->chunks + mesh.firstChunk;
+    unsigned int runFirst = 0, runCount = 0;
+    for (unsigned int k = 0; k < mesh.numChunks; k++, ch++) {
+        unsigned int c = ch->cell;
+        if (!activeClip.cellDone[c]) {
+            activeClip.cellRes[c] = (uint8_t)TestCellBox(inst->cells[c]);
+            activeClip.cellDone[c] = 1;
+        }
+        int r = activeClip.cellRes[c];
+        if (r == 0 && runCount && runFirst + runCount == ch->first) {
+            runCount += ch->count;
+            continue;
+        }
+        if (runCount) {
+            rwPspDrawArray(GU_TRIANGLES, inst->vtype, (int)runCount, ind + runFirst, inst->vertices);
+            rwPspTriangles += runCount / 3;
+            runCount = 0;
+        }
+        if (r == 0) {
+            runFirst = ch->first;
+            runCount = ch->count;
+        } else if (r == 1) {
+            DrawClippedRange(inst, ind + ch->first, ch->count, false);
+        }
+    }
+    if (runCount) {
+        rwPspDrawArray(GU_TRIANGLES, inst->vtype, (int)runCount, ind + runFirst, inst->vertices);
+        rwPspTriangles += runCount / 3;
+    }
+    pspProf[PSPPROF_CLIP] += pspTimeUs() - start;
 }
 
 // ---- a skinned model's bone matrices ----
@@ -1300,12 +1675,16 @@ const ScePspFMatrix4 *SkinBone(int bone)
 
 }  // namespace
 
-// ---- drawing an instance ----
+// ---- drawing an instance (hoisted per-atomic setup + per-mesh draw) ----
 
-void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *inst, RwUInt32 flags, bool lit)
+bool rwPspBeginAtomic(RpAtomic *atomic, RpGeometry *, RwPspInstance *inst, bool lit)
 {
     if (!rwPspListRoomForModel())
-        return;
+        return false;
+    ClipCheck clipMode = inst->skinned ? CLIP_SAFE : CheckAtomicClipping(atomic);
+    if (clipMode == CLIP_SKIP)
+        return false;
+
     const RwMatrix *ltm = RwFrameGetLTM(RpAtomicGetFrame(atomic));
     ScePspFMatrix4 world;
     rwPspMatrix(&world, ltm);
@@ -1320,60 +1699,82 @@ void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *in
         world.y.x *= scale; world.y.y *= scale; world.y.z *= scale;
         world.z.x *= scale; world.z.y *= scale; world.z.z *= scale;
     }
-    rwPspFlushState();
     if (inst->skinned && skinPose.identityModel) {
         ScePspFMatrix4 move = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0},
                                {skinPose.origin.x, skinPose.origin.y, skinPose.origin.z, 1}};
         rwPspSetModel(move);
-    } else
+    } else {
         rwPspSetModel(world);
+    }
     if (inst->compactUV)
         rwPspSetUVTransform(inst->uvRange[0] * (32768.0f / 32767.0f), inst->uvRange[1] * (32768.0f / 32767.0f),
                             inst->uvOffset[0], inst->uvOffset[1]);
-    if (lit && inst->offNormal == NONE) {
-        // no normals: the ambient only, as on PC where a missing normal is zero and the directional lights add nothing
-        for (int i = 0; i < numGeLights; i++)
-            sceGuDisable(GU_LIGHT0 + i);
-        numGeLights = 0;
+    if (lit && inst->offNormal == NONE)
+        rwPspDisableDiffuseLights();
+
+    activeClip.active = (clipMode == CLIP_NEEDED);
+    if (activeClip.active) {
+        unsigned int clipStart = pspTimeUs();
+        if (!inst->chunksTried)
+            BuildChunks(inst);
+        BeginClipContext(inst, world);
+        pspProf[PSPPROF_CLIP] += pspTimeUs() - clipStart;
     }
+    return true;
+}
+
+void rwPspDrawMesh(RwPspInstance *inst, int m, RwUInt32 flags, bool lit)
+{
+    const RwPspMesh &mesh = inst->meshes[m];
+    if (!mesh.numIndices && !inst->skinned)
+        return;
+    RpMaterial *material = mesh.material;
     bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
-    bool clip = !inst->skinned && NeedsClipping(atomic);
-    const uint16_t *codes = clip ? ComputeClipCodes(inst, world) : NULL;
-    for (int m = 0; m < inst->numMeshes; m++) {
-        const RwPspMesh &mesh = inst->meshes[m];
-        RpMaterial *material = mesh.material;
-        rwPspSetMaterial(material->color, material->surfaceProps, flags, prelit, lit);
-        RwTexture *texture = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) ? material->texture : NULL;
-        if (texture)
-            rwPspSetTexture(texture->raster, RwTextureGetAddressingU(texture), RwTextureGetAddressingV(texture),
-                            RwTextureGetFilterMode(texture));
-        else
-            rwPspSetTextureRaster(NULL);
-        rwPspSetVertexAlpha(mesh.vertexAlpha || material->color.alpha != 255);
-        rwPspFlushState();
-        if (inst->skinned) {
-            for (int b = mesh.firstBatch; b < mesh.firstBatch + mesh.numBatches; b++) {
-                const RwPspBatch &batch = inst->batches[b];
-                if (!batch.numIndices)
-                    continue;
-                for (int k = 0; k < batch.numBones; k++)
-                    sceGuBoneMatrix(k, SkinBone(batch.bones[k]));
-                sceGuDrawArray(GU_TRIANGLES, batch.vtype, batch.numIndices, inst->indices + batch.firstIndex,
-                               inst->vertices + batch.vertexOffset);
-                rwPspDrawCalls++;
-                rwPspTriangles += batch.numIndices / 3;
-            }
-        } else if (clip) {
-            DrawClipped(inst, mesh, world, codes);
-        } else {
-            sceGuDrawArray(mesh.primitive, inst->vtype, mesh.numIndices, inst->indices + mesh.firstIndex,
-                           inst->vertices);
-            rwPspDrawCalls++;
-            rwPspTriangles += mesh.primitive == GU_TRIANGLES ? mesh.numIndices / 3 : mesh.numIndices - 2;
+    rwPspSetMaterial(material->color, material->surfaceProps, flags, prelit, lit);
+    RwTexture *texture = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) ? material->texture : NULL;
+    if (texture)
+        rwPspSetTexture(texture->raster, RwTextureGetAddressingU(texture), RwTextureGetAddressingV(texture),
+                        RwTextureGetFilterMode(texture));
+    else
+        rwPspSetTextureRaster(NULL);
+    rwPspSetVertexAlpha(mesh.vertexAlpha || material->color.alpha != 255);
+    rwPspFlushState();
+
+    if (inst->skinned) {
+        for (int b = mesh.firstBatch; b < mesh.firstBatch + mesh.numBatches; b++) {
+            const RwPspBatch &batch = inst->batches[b];
+            if (!batch.numIndices)
+                continue;
+            for (int k = 0; k < batch.numBones; k++)
+                rwPspSetBoneMatrix(k, SkinBone(batch.bones[k]));
+            rwPspDrawArray(GU_TRIANGLES, batch.vtype, (int)batch.numIndices, inst->indices + batch.firstIndex,
+                           inst->vertices + batch.vertexOffset);
+            rwPspTriangles += batch.numIndices / 3;
         }
+    } else if (activeClip.active) {
+        DrawClippedMesh(inst, mesh);
+    } else {
+        rwPspDrawArray(mesh.primitive, inst->vtype, (int)mesh.numIndices, inst->indices + mesh.firstIndex,
+                       inst->vertices);
+        rwPspTriangles += mesh.primitive == GU_TRIANGLES ? mesh.numIndices / 3
+                                                         : (mesh.numIndices > 2 ? mesh.numIndices - 2 : 0);
     }
+}
+
+void rwPspEndAtomic(RwPspInstance *inst)
+{
+    activeClip.active = false;
     if (inst->compactUV)
         rwPspSetUVTransform(1.0f, 1.0f, 0.0f, 0.0f);
+}
+
+void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *inst, RwUInt32 flags, bool lit)
+{
+    if (!rwPspBeginAtomic(atomic, geometry, inst, lit))
+        return;
+    for (int m = 0; m < inst->numMeshes; m++)
+        rwPspDrawMesh(inst, m, flags, lit);
+    rwPspEndAtomic(inst);
 }
 
 // The environment map over a mesh (matfx's, the cars' shine): a second pass of the mesh with the GE's texture
@@ -1401,16 +1802,14 @@ void rwPspDrawEnvMapPass(RwPspInstance *inst, int m, RwTexture *envTexture, floa
     ScePspFVector3 up = {rwPspCamera.view.x.y, rwPspCamera.view.y.y, rwPspCamera.view.z.y};
     sceGuLight(1, GU_DIRECTIONAL, GU_DIFFUSE, &right);
     sceGuLight(2, GU_DIRECTIONAL, GU_DIFFUSE, &up);
-    sceGuDrawArray(mesh.primitive, inst->vtype & ~GU_COLOR_BITS, mesh.numIndices, inst->indices + mesh.firstIndex,
+    rwPspDrawArray(mesh.primitive, inst->vtype & ~GU_COLOR_BITS, (int)mesh.numIndices, inst->indices + mesh.firstIndex,
                    inst->vertices);
     sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
-    rwPspDrawCalls++;
     rwPspState.srcBlend = src;
     rwPspState.destBlend = dst;
     rwPspState.zWrite = zWrite;
     rwPspSetVertexAlpha(false);
-    lightingOn = false;
-    numGeLights = 4;  // the next lights' setup turns off what it doesn't use
+    rwPspInvalidateLightCache();
 }
 
 // ---- the nodes ----
@@ -1503,14 +1902,25 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
         RwV3d eye = {0.0f, 0.0f, 0.0f};
         if (!stash->ltm)
             eye = rwPspCamera.position;
+        float minX = 1e30f, minY = 1e30f, minZ = 1e30f;
+        float maxX = -1e30f, maxY = -1e30f, maxZ = -1e30f;
         for (unsigned int i = 0; i < count; i++) {
             const RwIm3DVertex &v = vertices[stash->indices ? stash->indices[i] : i];
+            float vx = v.objVertex.x - eye.x;
+            float vy = v.objVertex.y - eye.y;
+            float vz = v.objVertex.z - eye.z;
             out[i].u = v.u;
             out[i].v = v.v;
             out[i].colour = (v.color & 0xff00ff00u) | ((v.color >> 16) & 0xffu) | ((v.color & 0xffu) << 16);
-            out[i].x = v.objVertex.x - eye.x;
-            out[i].y = v.objVertex.y - eye.y;
-            out[i].z = v.objVertex.z - eye.z;
+            out[i].x = vx;
+            out[i].y = vy;
+            out[i].z = vz;
+            if (vx < minX) minX = vx;
+            if (vx > maxX) maxX = vx;
+            if (vy < minY) minY = vy;
+            if (vy > maxY) maxY = vy;
+            if (vz < minZ) minZ = vz;
+            if (vz > maxZ) maxZ = vz;
         }
         // vertices in world space are made camera relative here, in full floats, and drawn with the identity (the
         // world matrix is then the camera's position: rwPspSetModel takes it off exactly)
@@ -1525,32 +1935,15 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
             world.w.z = eye.z;
         }
         rwPspSetModel(world);
-        sceGuDisable(GU_LIGHTING);
-        lightingOn = false;
+        SetLighting(false);
         const unsigned int vtype = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
         bool triangles = prim == GU_TRIANGLES || prim == GU_TRIANGLE_STRIP || prim == GU_TRIANGLE_FAN;
         unsigned int numTris = !triangles || count < 3 ? 0 : prim == GU_TRIANGLES ? count / 3 : count - 2;
-        uint16_t *list = numTris && rwPspCamera.camera
-                             ? (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_3D)
-                             : NULL;
-        if (list) {
-            // the triangles through the models' clipper: the GE drops a triangle with a corner behind the near plane
-            // or outside its guard band, and big immediate ones are common (the sky's polys reach 30 units round the
-            // camera, behind it too; the shadows and road marks under the camera)
-            for (unsigned int t = 0; t < numTris; t++) {
-                uint16_t *o = list + t * 3;
-                if (prim == GU_TRIANGLES) {
-                    o[0] = t * 3; o[1] = t * 3 + 1; o[2] = t * 3 + 2;
-                } else if (prim == GU_TRIANGLE_FAN) {
-                    o[0] = 0; o[1] = t + 1; o[2] = t + 2;
-                } else {
-                    o[0] = t; o[1] = (t & 1) ? t + 2 : t + 1; o[2] = (t & 1) ? t + 1 : t + 2;
-                }
-            }
-            RwPspInstance flat;
+        int boxRes = 0;
+        RwPspInstance flat;
+        if (numTris && rwPspCamera.camera) {
             memset(&flat, 0, sizeof(flat));
             flat.vertices = (uint8_t *)out;
-            flat.indices = list;
             flat.numVertices = count;
             flat.stride = sizeof(Im3DVertex);
             flat.vtype = vtype | GU_INDEX_16BIT;
@@ -1558,14 +1951,38 @@ RwBool Im3DSubmitNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *)
             flat.offColour = 8;
             flat.offNormal = NONE;
             flat.offPos = 12;
-            RwPspMesh mesh;
-            memset(&mesh, 0, sizeof(mesh));
-            mesh.numIndices = numTris * 3;
-            mesh.primitive = GU_TRIANGLES;
-            DrawClipped(&flat, mesh, world, ComputeClipCodes(&flat, world, false));
+            BeginClipContext(&flat, world);
+            RwPspTessCell box = {(minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f,
+                                 (maxX - minX) * 0.5f, (maxY - minY) * 0.5f, (maxZ - minZ) * 0.5f};
+            boxRes = TestCellBox(box);
+        }
+        if (boxRes == 2) {
+            // completely outside the frustum or behind nearZ
+        } else if (boxRes == 0) {
+            rwPspDrawArray(prim, vtype, (int)count, NULL, out);
+            if (numTris)
+                rwPspTriangles += numTris;
         } else {
-            sceGuDrawArray(prim, vtype, count, NULL, out);
-            rwPspDrawCalls++;
+            unsigned int clipStart = pspTimeUs();
+            uint16_t *list = (uint16_t *)rwPspFrameMemory(numTris * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_3D);
+            if (list) {
+                for (unsigned int t = 0; t < numTris; t++) {
+                    uint16_t *o = list + t * 3;
+                    if (prim == GU_TRIANGLES) {
+                        o[0] = (uint16_t)(t * 3); o[1] = (uint16_t)(t * 3 + 1); o[2] = (uint16_t)(t * 3 + 2);
+                    } else if (prim == GU_TRIANGLE_FAN) {
+                        o[0] = 0; o[1] = (uint16_t)(t + 1); o[2] = (uint16_t)(t + 2);
+                    } else {
+                        o[0] = (uint16_t)t;
+                        o[1] = (uint16_t)((t & 1) ? t + 2 : t + 1);
+                        o[2] = (uint16_t)((t & 1) ? t + 1 : t + 2);
+                    }
+                }
+                flat.indices = list;
+                pspCount[PSPCOUNT_CLIP_MESHES]++;
+                DrawClippedRange(&flat, list, numTris * 3, false);
+            }
+            pspProf[PSPPROF_CLIP] += pspTimeUs() - clipStart;
         }
     }
     if (!(stash->flags & rwIM3D_VERTEXUV))

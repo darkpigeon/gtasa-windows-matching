@@ -52,11 +52,15 @@ RwBool CustomNodeBody(RxPipelineNodeInstance *self, const RxPipelineNodeParam *p
     currentAtomic = atomic;
     currentInstance = inst;
     currentLit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
-    rwPspSetWorldMatrix(RwFrameGetLTM(RpAtomicGetFrame(atomic)));
-    if (pipe && pipe->render)
-        pipe->render(geometry->repEntry, atomic, rpATOMIC, geometry->flags);
-    else
-        rwPspDrawInstance(atomic, geometry, inst, geometry->flags, currentLit);
+    if (rwPspBeginAtomic(atomic, geometry, inst, currentLit)) {
+        if (pipe && pipe->render)
+            pipe->render(geometry->repEntry, atomic, rpATOMIC, geometry->flags);
+        else {
+            for (int m = 0; m < inst->numMeshes; m++)
+                rwPspDrawMesh(inst, m, geometry->flags, currentLit);
+        }
+        rwPspEndAtomic(inst);
+    }
     currentAtomic = NULL;
     currentInstance = NULL;
     return TRUE;
@@ -121,26 +125,15 @@ void PortPipeDrawMesh(RwResEntry *repEntry, RwInt32 mesh, RwUInt32 flags)
     RwPspInstance *inst = InstanceOf(repEntry);
     if (!inst || mesh < 0 || mesh >= inst->numMeshes || !currentAtomic)
         return;
-    const RwPspMesh &m = inst->meshes[mesh];
-    RpMaterial *material = m.material;
-    bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
-    rwPspSetMaterial(material->color, material->surfaceProps, flags, prelit, currentLit);
-    RwTexture *texture = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) ? material->texture : NULL;
-    if (texture)
-        rwPspSetTexture(texture->raster, RwTextureGetAddressingU(texture), RwTextureGetAddressingV(texture),
-                        RwTextureGetFilterMode(texture));
-    else
-        rwPspSetTextureRaster(NULL);
-    rwPspSetVertexAlpha(m.vertexAlpha || material->color.alpha != 255);
-    rwPspFlushState();
-    // the mesh alone: the instance's draw with its other meshes skipped would clip and light the same way, so a
-    // one-mesh view of it is drawn
-    RwPspInstance one = *inst;
-    one.numMeshes = 1;
-    one.meshes = &inst->meshes[mesh];
-    rwPspDrawInstance(currentAtomic, RpAtomicGetGeometry(currentAtomic), &one, flags, currentLit);
-    if (envMap.on && envMap.texture && pspTune.carReflections)
+    rwPspDrawMesh(inst, mesh, flags, currentLit);
+    if (envMap.on && envMap.texture && pspTune.carReflections) {
         rwPspDrawEnvMapPass(inst, mesh, envMap.texture, envMap.coefficient);
+        if (currentLit) {
+            rwPspSetupLights(currentAtomic, NULL);
+            if (inst->offNormal == 0xffffffffu)
+                rwPspDisableDiffuseLights();
+        }
+    }
 }
 
 void PortPipeSetEnvMap(RwTexture *texture, RwBool, const RwReal *, const RwReal *, const RwReal *, RwReal coefficient,

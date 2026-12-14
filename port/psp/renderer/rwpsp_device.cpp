@@ -100,6 +100,8 @@ bool stateDirty = true;
 bool listFull;
 unsigned int frameUse[RWPSP_LIST_KINDS];  // this frame's list by kind
 bool frameDropped;                        // something didn't fit this frame
+unsigned int *stallSent;                  // last stall address sent to the GE
+int drawsSinceStall;                      // draws queued since the last stall update
 
 // the room each kind leaves at the list's end: the 3D stops 160 KB short, the 2D (the HUD, the menus, the post
 // effects) 16 KB, so a frame that runs out still gets its HUD
@@ -177,6 +179,8 @@ void SetDefaultGeState()
     sceGuAmbientColor(0xffffffff);
     sceGuColor(0xffffffff);
     ResetGeCache();
+    rwPspResetTexScaleCache();
+    rwPspInvalidateLightCache();
     stateDirty = true;
 }
 
@@ -223,6 +227,8 @@ void EnsureFrame()
     sceGuStart(GU_DIRECT, displayList);
     CacheTheList();
     SetDefaultGeState();
+    stallSent = gu_list->current;
+    drawsSinceStall = 0;
     frameOpen = true;
     listFull = false;
     frameDropped = false;
@@ -252,6 +258,9 @@ void FinishFrame()
         rwPspListFullSeq++;
     }
     sceGuFinish();
+    wbHold = 0;
+    stallSent = NULL;
+    drawsSinceStall = 0;
     listCached = false;
     frameOpen = false;
     flipPending = true;
@@ -562,7 +571,127 @@ void rwPspFlushState()
     }
 }
 
-// ---- matrices ----
+// ---- direct GE submission & matrices (from reVC-psp's pspdevice.cpp) ----
+
+namespace {
+
+inline uint32_t GeFloat(float f)
+{
+    union {
+        float f;
+        uint32_t u;
+    } v;
+    v.f = f;
+    return v.u >> 8;
+}
+
+inline unsigned int *WriteMatrix43(unsigned int *p, uint32_t cmd, const ScePspFMatrix4 &m, float wx, float wy, float wz)
+{
+    *p++ = cmd | GeFloat(m.x.x);
+    *p++ = cmd | GeFloat(m.x.y);
+    *p++ = cmd | GeFloat(m.x.z);
+    *p++ = cmd | GeFloat(m.y.x);
+    *p++ = cmd | GeFloat(m.y.y);
+    *p++ = cmd | GeFloat(m.y.z);
+    *p++ = cmd | GeFloat(m.z.x);
+    *p++ = cmd | GeFloat(m.z.y);
+    *p++ = cmd | GeFloat(m.z.z);
+    *p++ = cmd | GeFloat(wx);
+    *p++ = cmd | GeFloat(wy);
+    *p++ = cmd | GeFloat(wz);
+    return p;
+}
+
+inline uint32_t Log2Exp(uint32_t v)
+{
+    uint32_t e = 0;
+    while ((1u << e) < v)
+        e++;
+    return e;
+}
+
+}  // namespace
+
+void rwPspKickGe()
+{
+    if (!frameOpen)
+        return;
+    unsigned int *cur = gu_list->current;
+    if (cur == stallSent)
+        return;
+    __wrap_sceGeListUpdateStallAddr(ge_list_executed[0], cur);
+    wbHold = 0;
+    stallSent = cur;
+    drawsSinceStall = 0;
+}
+
+void rwPspDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices)
+{
+    if (count <= 0)
+        return;
+    EnsureFrame();
+    unsigned int *p = gu_list->current;
+    if ((uint32_t)(uintptr_t)(p + 16) > listEndAddr) {
+        listFull = true;
+        frameDropped = true;
+        return;
+    }
+    if (vtype)
+        *p++ = (18u << 24) | ((unsigned int)vtype & 0xffffffu);
+    if (indices) {
+        uint32_t a = (uint32_t)(uintptr_t)indices;
+        *p++ = (16u << 24) | ((a >> 8) & 0xf0000u);
+        *p++ = (2u << 24) | (a & 0xffffffu);
+    }
+    if (vertices) {
+        uint32_t a = (uint32_t)(uintptr_t)vertices;
+        *p++ = (16u << 24) | ((a >> 8) & 0xf0000u);
+        *p++ = (1u << 24) | (a & 0xffffffu);
+    }
+    *p++ = (4u << 24) | (((unsigned int)prim & 7u) << 16) | ((unsigned int)count & 0xffffu);
+    gu_list->current = p;
+    rwPspDrawCalls++;
+    if (++drawsSinceStall >= 16)
+        rwPspKickGe();
+}
+
+void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext)
+{
+    EnsureFrame();
+    unsigned int *p = gu_list->current;
+    if ((uint32_t)(uintptr_t)(p + 48) > listEndAddr)
+        return;
+    int levels = ext->numLevels ? ext->numLevels : 1;
+    if (top->cType == rwRASTERTYPECAMERA) {
+        uint32_t tbp = (uint32_t)((uintptr_t)sceGeEdramGetAddr() + (uintptr_t)rwPspDrawBuffer);
+        *p++ = (0xC2u << 24);
+        *p++ = (0xC3u << 24) | GU_PSM_5650;
+        *p++ = (0xA0u << 24) | (tbp & 0xffffffu);
+        *p++ = (0xA8u << 24) | ((tbp >> 8) & 0xf0000u) | RWPSP_BUFFER_WIDTH;
+        *p++ = (0xB8u << 24) | (9u << 8) | 9u;  // 512x512
+        *p++ = 0xCBu << 24;                     // single TEX_FLUSH
+        gu_list->current = p;
+        return;
+    }
+    *p++ = (0xC2u << 24) | ((unsigned int)(levels - 1) << 16) | (ext->swizzled ? 1u : 0u);
+    *p++ = (0xC3u << 24) | ext->psm;
+    if (ext->psm == RWPSP_PSM_T4 || ext->psm == RWPSP_PSM_T8) {
+        uint32_t cbp = (uint32_t)(uintptr_t)ext->palette;
+        uint32_t mask = ext->psm == RWPSP_PSM_T4 ? 0x0fu : 0xffu;
+        *p++ = (0xC5u << 24) | GU_PSM_8888 | (mask << 8);
+        *p++ = (0xB0u << 24) | (cbp & 0xffffffu);
+        *p++ = (0xB1u << 24) | ((cbp >> 8) & 0xf0000u);
+        *p++ = (0xC4u << 24) | (ext->psm == RWPSP_PSM_T4 ? 2u : 32u);
+    }
+    for (int i = 0; i < levels; i++) {
+        uint32_t tbp = (uint32_t)(uintptr_t)(ext->data + ext->levelOffset[i]);
+        *p++ = ((0xA0u + i) << 24) | (tbp & 0xffffffu);
+        *p++ = ((0xA8u + i) << 24) | ((tbp >> 8) & 0xf0000u) | ext->levelBufWidth[i];
+        *p++ = ((0xB8u + i) << 24) | (Log2Exp(ext->levelHeight[i]) << 8) | Log2Exp(ext->levelWidth[i]);
+    }
+    *p++ = 0xCBu << 24;  // single TEX_FLUSH instead of sceGuTexMode + N * sceGuTexImage flushes
+    gu_list->current = p;
+}
 
 void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in)
 {
@@ -574,12 +703,25 @@ void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in)
 
 void rwPspSetModel(const ScePspFMatrix4 &world)
 {
-    ScePspFMatrix4 m = world;
+    EnsureFrame();
+    unsigned int *p = gu_list->current;
+    if ((uint32_t)(uintptr_t)(p + 16) > listEndAddr)
+        return;
     const RwV3d &eye = rwPspCamera.position;
-    m.w.x -= eye.x * m.w.w;
-    m.w.y -= eye.y * m.w.w;
-    m.w.z -= eye.z * m.w.w;
-    sceGuSetMatrix(GU_MODEL, &m);
+    *p++ = 0x3au << 24;
+    p = WriteMatrix43(p, 0x3bu << 24, world, world.w.x - eye.x * world.w.w, world.w.y - eye.y * world.w.w,
+                      world.w.z - eye.z * world.w.w);
+    gu_list->current = p;
+}
+
+void rwPspSetBoneMatrix(int slot, const ScePspFMatrix4 *bone)
+{
+    unsigned int *p = gu_list->current;
+    if ((uint32_t)(uintptr_t)(p + 16) > listEndAddr)
+        return;
+    *p++ = (0x2au << 24) | (unsigned int)(slot * 12);
+    p = WriteMatrix43(p, 0x2bu << 24, *bone, bone->w.x, bone->w.y, bone->w.z);
+    gu_list->current = p;
 }
 
 void rwPspSetWorldMatrix(const RwMatrix *matrix)
@@ -718,8 +860,11 @@ RwBool CameraClear(void *cameraIn, void *colourIn, RwInt32 flags)
         sceGuClearDepth(0);
         bits |= GU_DEPTH_BUFFER_BIT;
     }
-    if (bits)
+    if (bits) {
+        if (!wbHold)
+            wbHold = CachedAddr(gu_list->current);
         sceGuClear(bits | GU_FAST_CLEAR_BIT);
+    }
     // the target stays the one being drawn, when this camera isn't it
     if (RWSRCGLOBAL(curCamera) && RWSRCGLOBAL(curCamera) != camera)
         SetCameraTarget((RwCamera *)RWSRCGLOBAL(curCamera));
@@ -783,6 +928,8 @@ RwBool RasterClear(void *, void *, RwInt32 pixel)
 {
     EnsureFrame();
     sceGuClearColor(RwToGeColour((RwUInt32)pixel));
+    if (!wbHold)
+        wbHold = CachedAddr(gu_list->current);
     sceGuClear(GU_COLOR_BUFFER_BIT | GU_FAST_CLEAR_BIT);
     return TRUE;
 }
@@ -793,6 +940,8 @@ RwBool RasterClearRect(void *, void *rectIn, RwInt32 pixel)
     EnsureFrame();
     sceGuScissor(rect->x, rect->y, rect->x + rect->w, rect->y + rect->h);
     sceGuClearColor(RwToGeColour((RwUInt32)pixel));
+    if (!wbHold)
+        wbHold = CachedAddr(gu_list->current);
     sceGuClear(GU_COLOR_BUFFER_BIT | GU_FAST_CLEAR_BIT);
     sceGuScissor(0, 0, RWPSP_SCREEN_WIDTH, RWPSP_SCREEN_HEIGHT);
     return TRUE;
@@ -1114,11 +1263,10 @@ RwBool Im2DDraw(int prim, const RwIm2DVertex *vertices, const RwImVertexIndex *i
         rwPspRasterSize(rwPspState.textureRaster, &texWidth, &texHeight);
     for (RwInt32 i = 0; i < count; i++)
         Im2DConvert(&out[i], &vertices[indices ? indices[i] : i], texWidth, texHeight);
-    sceGuDisable(GU_CULL_FACE);
-    ge.cull = 0;
-    sceGuDrawArray(prim, IM2D_VTYPE, count, NULL, out);
-    rwPspDrawCalls++;
-    stateDirty = true;
+    Toggle(GU_CULL_FACE, ge.cull, false);
+    if (rwPspState.cull != rwCULLMODECULLNONE)
+        stateDirty = true;
+    rwPspDrawArray(prim, IM2D_VTYPE, count, NULL, out);
     return TRUE;
 }
 

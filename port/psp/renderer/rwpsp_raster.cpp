@@ -637,14 +637,40 @@ bool RgbaIsCutout(const uint8_t *rgba, unsigned int count)
 
 float rasterScale[2] = {1.0f, 1.0f};
 float uvTransform[4] = {1.0f, 1.0f, 0.0f, 0.0f};
+float sentTexScale[2] = {1.0f, 1.0f};
+float sentTexOffset[2] = {0.0f, 0.0f};
+bool texScaleValid;
 
 void EmitTexScale()
 {
-    sceGuTexScale(rasterScale[0] * uvTransform[0], rasterScale[1] * uvTransform[1]);
-    sceGuTexOffset(rasterScale[0] * uvTransform[2], rasterScale[1] * uvTransform[3]);
+    float su = rasterScale[0] * uvTransform[0], sv = rasterScale[1] * uvTransform[1];
+    float ou = rasterScale[0] * uvTransform[2], ov = rasterScale[1] * uvTransform[3];
+    if (!texScaleValid || sentTexScale[0] != su || sentTexScale[1] != sv) {
+        sceGuTexScale(su, sv);
+        sentTexScale[0] = su;
+        sentTexScale[1] = sv;
+    }
+    if (!texScaleValid || sentTexOffset[0] != ou || sentTexOffset[1] != ov) {
+        sceGuTexOffset(ou, ov);
+        sentTexOffset[0] = ou;
+        sentTexOffset[1] = ov;
+    }
+    texScaleValid = true;
 }
 
 }  // namespace
+
+void rwPspResetTexScaleCache()
+{
+    sentTexScale[0] = sentTexScale[1] = 1.0f;
+    sentTexOffset[0] = sentTexOffset[1] = 0.0f;
+    texScaleValid = true;
+    if (rasterScale[0] * uvTransform[0] != 1.0f || rasterScale[1] * uvTransform[1] != 1.0f ||
+        rasterScale[0] * uvTransform[2] != 0.0f || rasterScale[1] * uvTransform[3] != 0.0f) {
+        texScaleValid = false;
+        EmitTexScale();
+    }
+}
 
 // ---- the raster plugin ----
 
@@ -1094,26 +1120,14 @@ void rwPspBindRaster(RwRaster *raster)
         sceGuDisable(GU_TEXTURE_2D);
         return;
     }
-    if (ext->psm == RWPSP_PSM_T4 || ext->psm == RWPSP_PSM_T8) {
-        sceGuClutMode(GU_PSM_8888, 0, ext->psm == RWPSP_PSM_T4 ? 0x0f : 0xff, 0);
-        sceGuClutLoad(ext->psm == RWPSP_PSM_T4 ? 2 : 32, ext->palette);
-    }
-    int levels = ext->numLevels ? ext->numLevels : 1;
-    sceGuTexMode(ext->psm, levels - 1, 0, ext->swizzled);
+    rwPspEmitBindRaster(top, ext);
     if (top->cType == rwRASTERTYPECAMERA) {
-        // the frame buffer as a texture
-        sceGuTexImage(0, 512, 512, RWPSP_BUFFER_WIDTH,
-                      (void *)((uintptr_t)sceGeEdramGetAddr() + (uintptr_t)rwPspDrawBuffer));
         rasterScale[0] = (float)top->width / 512.0f;
         rasterScale[1] = (float)top->height / 512.0f;
-        EmitTexScale();
-        return;
+    } else {
+        rasterScale[0] = (float)top->width / ext->levelWidth[0];
+        rasterScale[1] = (float)top->height / ext->levelHeight[0];
     }
-    for (int i = 0; i < levels; i++)
-        sceGuTexImage(i, ext->levelWidth[i], ext->levelHeight[i], ext->levelBufWidth[i], ext->data + ext->levelOffset[i]);
-    // a raster smaller than its power of two (a camera texture, an image's): its UVs reach its own edge
-    rasterScale[0] = (float)top->width / ext->levelWidth[0];
-    rasterScale[1] = (float)top->height / ext->levelHeight[0];
     EmitTexScale();
 }
 
