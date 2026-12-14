@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "../custompipes.h"
+#include "../../platform/psptune.h"
 
 // name ours, not the original's (unconfirmed): the geometry's day and night colour tables
 #define DNGEOMEXTENSION(_geometry) \
@@ -82,7 +83,7 @@ void CCustomBuildingDNPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *o
         RpMaterial *material = PortPipeGetMeshMaterial(repEntry, mesh);
         CustomEnvMapPipeMaterialData *pEnvMatData = ENVMAPPIPEDATAPTR(material);
         const uint32 matPassMask = CBMATFX_GET_PASS_CFG(material);
-        const bool envMap = matPassMask & CBMATFX_ENVMAP_PASS_BIT;
+        const bool envMap = pspTune.carReflections && (matPassMask & CBMATFX_ENVMAP_PASS_BIT);
 
         if (envMap)
         {
@@ -137,14 +138,26 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance)
     else if (fBalance > 1.0f)
         fBalance = 1.0f;
 
-    float fInverse = 1.0f - fBalance;
+    const uint32 bal = (uint32)(fBalance * 256.0f + 0.5f);
+    const uint32 inv = 256 - bal;
 
-    for (int32 i = 0; i < numVertices; i++)
+    if (bal == 0)
     {
-        pPrelit[i].red = (pDayTable[i].red * fInverse) + (pNightTable[i].red * fBalance);
-        pPrelit[i].blue = (pDayTable[i].blue * fInverse) + (pNightTable[i].blue * fBalance);
-        pPrelit[i].green = (pDayTable[i].green * fInverse) + (pNightTable[i].green * fBalance);
-        pPrelit[i].alpha = (pDayTable[i].alpha * fInverse) + (pNightTable[i].alpha * fBalance);
+        memcpy(pPrelit, pDayTable, numVertices * sizeof(RwRGBA));
+    }
+    else if (bal >= 256)
+    {
+        memcpy(pPrelit, pNightTable, numVertices * sizeof(RwRGBA));
+    }
+    else
+    {
+        for (int32 i = 0; i < numVertices; i++)
+        {
+            pPrelit[i].red = (uint8)((pDayTable[i].red * inv + pNightTable[i].red * bal) >> 8);
+            pPrelit[i].green = (uint8)((pDayTable[i].green * inv + pNightTable[i].green * bal) >> 8);
+            pPrelit[i].blue = (uint8)((pDayTable[i].blue * inv + pNightTable[i].blue * bal) >> 8);
+            pPrelit[i].alpha = (uint8)((pDayTable[i].alpha * inv + pNightTable[i].alpha * bal) >> 8);
+        }
     }
 
     RpGeometryUnlock(pLocked);
@@ -439,7 +452,8 @@ void nvc(RpAtomic *pAtomic, RwBool bForce)
     float fCurrent = DNGEOMEXTENSION(RpAtomicGetGeometry(pAtomic))->m_fCurrentDNValue;
     float fDifference = fabs(fCurrent - CCustomBuildingDNPipeline::m_fDNBalanceParam);
 
-    if (fDifference > 0.01f || bForce)
+    // 25 steps across the 1-hour dawn/dusk fade (<1 LSB on the 5650 frame buffer) instead of 100
+    if (fDifference > 0.04f || bForce)
     {
         if ((((uint32)(uintptr_t)pAtomic / sizeof(RpAtomic)) & 0xF) == CCustomBuildingDNPipeline::m_bCameraChange ||
             CCustomBuildingDNPipeline::m_AtmDNWorkingIndex || bForce || fDifference > 0.3f)

@@ -444,7 +444,10 @@ gColourBottom.alpha = 255;
 
     CRenderer::RenderRoads();
 
-    CCoronas::RenderReflections();
+#if defined(PLATFORM_PSP)
+    if (pspTune.particles)
+#endif
+        CCoronas::RenderReflections();
 
     DefinedState();
 
@@ -580,7 +583,10 @@ void RenderScene()
 
     CRenderer::RenderRoads();
 
-    CCoronas::RenderReflections();
+#if defined(PLATFORM_PSP)
+    if (pspTune.particles)
+#endif
+        CCoronas::RenderReflections();
 
     CRenderer::RenderEverythingBarRoads();
 
@@ -599,31 +605,48 @@ void RenderScene()
 
     if (!CMirrors::bRenderingReflection)
     {
-        float zFix = smallestZUnit * gBufferFixAmount;
-        float clipNearOld = RwCameraGetNearClipPlane(Scene.camera);
-        float lookDownAmount = TheCamera.Cams[TheCamera.ActiveCam].Front.z;
-        lookDownAmount = lookDownAmount > 0.0f ? 0.0f : -lookDownAmount;
-        float n = (zFix + (zFix * 0.25f - zFix) * lookDownAmount) * (RwCameraGetFarClipPlane(Scene.camera) - clipNearOld);
+#if defined(PLATFORM_PSP)
+        bool hasShadows = pspTune.shadows > 0 || CShadows::ShadowsStoredToBeRendered > 0;
+        if (!hasShadows)
+        {
+            for (int32 i = 0; i < MAX_STATIC_SHADOWS; i++)
+            {
+                if (CShadows::aStaticShadows[i].pFirstBunch != NULL)
+                {
+                    hasShadows = true;
+                    break;
+                }
+            }
+        }
+        if (hasShadows)
+#endif
+        {
+            float zFix = smallestZUnit * gBufferFixAmount;
+            float clipNearOld = RwCameraGetNearClipPlane(Scene.camera);
+            float lookDownAmount = TheCamera.Cams[TheCamera.ActiveCam].Front.z;
+            lookDownAmount = lookDownAmount > 0.0f ? 0.0f : -lookDownAmount;
+            float n = (zFix + (zFix * 0.25f - zFix) * lookDownAmount) * (RwCameraGetFarClipPlane(Scene.camera) - clipNearOld);
 
-        RwCameraEndUpdate(Scene.camera);
-        RwCameraSetNearClipPlane(Scene.camera, clipNearOld + n);
-        RwCameraBeginUpdate(Scene.camera);
+            RwCameraEndUpdate(Scene.camera);
+            RwCameraSetNearClipPlane(Scene.camera, clipNearOld + n);
+            RwCameraBeginUpdate(Scene.camera);
 
-        CShadows::UpdateStaticShadows();
-        // Fix from SilentPatch (MIT, by Silent): the static and stored shadows are drawn with the alpha test off. PC
-        // leaves it on, and the shadow functions set its reference to 0, so a pixel needs some alpha: the light patches
-        // the fires and the pickups store (SHAD_TYPE_ADDITIVE) carry their light in the colour, with a brightness, the
-        // vertices' alpha, of 0, so every pixel of them was thrown away and the glow on the ground never showed
-        void *alphaTestFunction;
-        RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTION, &alphaTestFunction);
-        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONALWAYS);
-        CShadows::RenderStaticShadows();
-        CShadows::RenderStoredShadows();
-        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, alphaTestFunction);
+            CShadows::UpdateStaticShadows();
+            // Fix from SilentPatch (MIT, by Silent): the static and stored shadows are drawn with the alpha test off. PC
+            // leaves it on, and the shadow functions set its reference to 0, so a pixel needs some alpha: the light patches
+            // the fires and the pickups store (SHAD_TYPE_ADDITIVE) carry their light in the colour, with a brightness, the
+            // vertices' alpha, of 0, so every pixel of them was thrown away and the glow on the ground never showed
+            void *alphaTestFunction;
+            RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTION, &alphaTestFunction);
+            RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONALWAYS);
+            CShadows::RenderStaticShadows();
+            CShadows::RenderStoredShadows();
+            RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, alphaTestFunction);
 
-        RwCameraEndUpdate(Scene.camera);
-        RwCameraSetNearClipPlane(Scene.camera, clipNearOld);
-        RwCameraBeginUpdate(Scene.camera);
+            RwCameraEndUpdate(Scene.camera);
+            RwCameraSetNearClipPlane(Scene.camera, clipNearOld);
+            RwCameraBeginUpdate(Scene.camera);
+        }
     }
 
     g_breakMan.Render(true);
@@ -634,9 +657,17 @@ void RenderScene()
 
     if (CMirrors::TypeOfMirror == CMirrors::MIRTYPE_NONE)
     {
+#if defined(PLATFORM_PSP)
+        if (pspTune.particles)
+            CClouds::RenderBottomFromHeight();
+        CWeather::RenderRainStreaks();
+        if (pspTune.particles)
+            CCoronas::RenderSunReflection();
+#else
         CClouds::RenderBottomFromHeight();
         CWeather::RenderRainStreaks();
         CCoronas::RenderSunReflection();
+#endif
     }
 
     if (bUnderWater)
@@ -646,7 +677,9 @@ void RenderScene()
         RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
     }
 
+#if !defined(PLATFORM_PSP)
     RenderStencilShadows();
+#endif
 }
 
 void RenderDebugShit()
@@ -655,7 +688,10 @@ void RenderDebugShit()
 
 void RenderEffects()
 {
-    CBirds::Render();
+#if defined(PLATFORM_PSP)
+    if (pspTune.particles)
+#endif
+        CBirds::Render();
 
     CSkidmarks::Render();
 
@@ -673,10 +709,19 @@ void RenderEffects()
 
     CWaterCannons::Render();
 
+#if defined(PLATFORM_PSP)
+    if (pspTune.particles)
+    {
+        CWaterLevel::RenderWaterFog();
+        CClouds::MovingFogRender();
+        CClouds::VolumetricCloudsRender();
+    }
+#else
     CWaterLevel::RenderWaterFog();
 
     CClouds::MovingFogRender();
     CClouds::VolumetricCloudsRender();
+#endif
 
     if (CHeli::GetNumberOfHeliSearchLights() || CTheScripts::GetNumberOfSearchLights())
     {
@@ -694,7 +739,10 @@ void RenderEffects()
     CSpecialFX::Render();
     CVehicleRecording::Render();
 
-    CPointLights::RenderFogEffect();
+#if defined(PLATFORM_PSP)
+    if (pspTune.particles)
+#endif
+        CPointLights::RenderFogEffect();
 
     CRenderer::RenderFirstPersonVehicle();
 

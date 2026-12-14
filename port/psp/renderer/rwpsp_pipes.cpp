@@ -617,11 +617,39 @@ bool InstanceRigid(RwPspInstance *inst, RpGeometry *geometry)
 }
 
 // a geometry locked since its instance: its vertices written again (the night colours' blend, mostly)
-void Reinstance(RwPspInstance *inst, RpGeometry *geometry)
+void Reinstance(RwPspInstance *inst, RpGeometry *geometry, RwInt32 lockedFlags)
 {
     if (inst->skinned)
         return;
-    for (int i = 0; i < (int)inst->numVertices && i < geometry->numVertices; i++)
+    const int n = (int)inst->numVertices < geometry->numVertices ? (int)inst->numVertices : geometry->numVertices;
+    // Fast path for CCustomBuildingDNPipeline's day/night colour updates: only patch the 4-byte GE colour slot instead
+    // of re-packing 16-bit positions and UVs (5 floorf + float divides per vertex), and skip scanning mesh indices for
+    // vertex alpha when every vertex is opaque.
+    if ((lockedFlags & ~rpGEOMETRYLOCKPRELIGHT) == 0) {
+        if (inst->offColour != NONE && geometry->preLitLum) {
+            const RwRGBA *prelit = geometry->preLitLum;
+            uint8_t *dst = inst->vertices + inst->offColour;
+            const unsigned int stride = inst->stride;
+            bool anyAlpha = false;
+            for (int i = 0; i < n; i++, dst += stride) {
+                const RwRGBA &c = prelit[i];
+                *(unsigned int *)dst = GeColour(c);
+                if (c.alpha != 255)
+                    anyAlpha = true;
+            }
+            sceKernelDcacheWritebackRange(inst->vertices, inst->numVertices * inst->stride);
+            if (!anyAlpha) {
+                for (int m = 0; m < inst->numMeshes; m++)
+                    inst->meshes[m].vertexAlpha = 0;
+                return;
+            }
+            for (int m = 0; m < inst->numMeshes; m++)
+                inst->meshes[m].vertexAlpha =
+                    MeshVertexAlpha(geometry, inst->indices + inst->meshes[m].firstIndex, inst->meshes[m].numIndices);
+        }
+        return;
+    }
+    for (int i = 0; i < n; i++)
         WriteVertex(inst, inst->vertices + i * inst->stride, geometry, i);
     sceKernelDcacheWritebackRange(inst->vertices, inst->numVertices * inst->stride);
     for (int m = 0; m < inst->numMeshes; m++)
@@ -650,7 +678,7 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
             if (geometry->lockedSinceLastInst) {
                 // (the vertices again: its colours changed, the night's mixed in)
                 unsigned int start = pspTimeUs();
-                Reinstance(inst, geometry);
+                Reinstance(inst, geometry, geometry->lockedSinceLastInst);
                 geometry->lockedSinceLastInst = 0;
                 pspProf[PSPPROF_INSTANCE] += pspTimeUs() - start;
                 pspCount[PSPCOUNT_REINSTANCED]++;

@@ -778,10 +778,16 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
             return ENTITY_INVISIBLE;
         if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
         {
+#if defined(PLATFORM_PSP)
+            // no 2-pass distance alpha fade on PSP (as reVC-psp): draw immediately opaque and suppress parent LOD
+            pModelInfo->SetAlpha(MI_ALPHA_OPAQUE);
+            pEntity->m_nFlags.bDistanceFade = false;
+#else
             if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
                 pEntity->m_nFlags.bDistanceFade = true;
             else
                 pEntity->m_nFlags.bDistanceFade = false;
+#endif
             if (pLod)
             {
                 if (pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
@@ -806,6 +812,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     if (pEntity->m_nFlags.bDontStream)
         return ENTITY_INVISIBLE;
 
+#if !defined(PLATFORM_PSP)
     if (pRwObject && dist - LOD_FADE_LENGTH < lodDist)
     {
         if (pEntity->GetRwObject() == NULL)
@@ -835,6 +842,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
             return ENTITY_INVISIBLE;
         }
     }
+#endif
 
     if (dist - (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) < lodDist && doStream && pEntity->m_nFlags.bIsVisible)
     {

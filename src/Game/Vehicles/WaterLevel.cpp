@@ -1,4 +1,7 @@
 // Partial: the rendering functions and WaterLevelInitialise are still in asm
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "WaterLevel.h"
 #include "../Collision/ColPoint.h"
 #include "../Core/Camera.h"
@@ -2294,6 +2297,15 @@ void CWaterLevel::RenderFlatWaterRectangle_OneLayer(Int32 MinX, Int32 MaxX, Int3
 
 void CWaterLevel::SetCameraRange()
 {
+#if defined(PLATFORM_PSP)
+    // flat water everywhere on PSP (as reVC-psp's detail_water 0): inverted high-detail range sends every water
+    // triangle and rectangle straight to RenderFlatWater* without splitting or deforming a wavy mesh
+    CameraRangeMinX = 100000;
+    CameraRangeMaxX = -100000;
+    CameraRangeMinY = 100000;
+    CameraRangeMaxY = -100000;
+    return;
+#endif
     CameraRangeMinX = 2 * (Int32)CMaths::Floor((TheCamera.GetPosition().x - DETAILEDWATERDIST) * 0.5f);
     CameraRangeMaxX = 2 * (Int32)CMaths::Ceil((TheCamera.GetPosition().x + DETAILEDWATERDIST) * 0.5f);
     CameraRangeMinY = 2 * (Int32)CMaths::Floor((TheCamera.GetPosition().y - DETAILEDWATERDIST) * 0.5f);
@@ -2378,7 +2390,10 @@ void CWaterLevel::RenderWaterRectangle(Int32 MinX, Int32 MaxX, Int32 Y1, Int32 Y
     if (MinX >= CameraRangeMaxX || MaxX <= CameraRangeMinX)
     {
         RenderFlatWaterRectangle(MinX, MaxX, Y1, Y2, P1, P2, P3, P4);
-        SetUpWaterFog(MinX, MinY, MaxX, MaxY);
+#if defined(PLATFORM_PSP)
+        if (pspTune.particles)
+#endif
+            SetUpWaterFog(MinX, MinY, MaxX, MaxY);
         return;
     }
 

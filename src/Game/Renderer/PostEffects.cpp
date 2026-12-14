@@ -243,7 +243,21 @@ void CPostEffects::SetupBackBufferVertex()
         pRasterFrontBuffer = NULL;
     }
 
+#if defined(PLATFORM_PSP)
+    // the 512x512 front-buffer copy takes 512 KB of VRAM: only heat haze and water ripples need it now that the
+    // colour filter and script overlays blend straight onto the frame buffer
+    if (!pspTune.heatHaze)
+    {
+        if (pRasterFrontBuffer)
+        {
+            RwRasterDestroy(pRasterFrontBuffer);
+            pRasterFrontBuffer = NULL;
+        }
+    }
+    else if (!pRasterFrontBuffer)
+#else
     if (!pRasterFrontBuffer)
+#endif
     {
         rect.x = 0;
         rect.y = 0;
@@ -293,11 +307,17 @@ void CPostEffects::SetupBackBufferVertex()
     RwIm2DVertexSetU(&pe_vertex[3], U, 1.0f / RwCameraGetNearClipPlane(Scene.camera));
     RwIm2DVertexSetV(&pe_vertex[3], v, 1.0f / RwCameraGetNearClipPlane(Scene.camera));
 
+#if defined(PLATFORM_PSP)
+    ImmediateModeFilterStuffInitialize();
+    if (pRasterFrontBuffer)
+        HeatHazeFXInit();
+#else
     if (pRasterFrontBuffer)
     {
         ImmediateModeFilterStuffInitialize();
         HeatHazeFXInit();
     }
+#endif
 }
 
 void CPostEffects::Initialise()
@@ -318,13 +338,21 @@ void CPostEffects::Initialise()
 void CPostEffects::Update()
 {
     m_bRainEnable = CWeather::Rain > 0.0f;
+#if defined(PLATFORM_PSP)
+    if (!pRasterFrontBuffer && pspTune.heatHaze)
+        SetupBackBufferVertex();
+#else
     if (!pRasterFrontBuffer)
         SetupBackBufferVertex();
+#endif
 }
 
 void CPostEffects::DoScreenModeDependentInitializations()
 {
     ImmediateModeFilterStuffInitialize();
+#if defined(PLATFORM_PSP)
+    if (pRasterFrontBuffer)
+#endif
     HeatHazeFXInit();
 }
 
@@ -340,8 +368,13 @@ void CPostEffects::ImmediateModeFilterStuffInitialize()
     ms_imf.vMinTri = 0.0f;
     ms_imf.vMaxTri = 2.0f;
     ms_imf.pRasterDrawBuffer = pRasterFrontBuffer;
+#if defined(PLATFORM_PSP)
+    ms_imf.sizeDrawBufferX = ms_imf.pRasterDrawBuffer ? RwRasterGetWidth(ms_imf.pRasterDrawBuffer) : RsGlobal.screenWidth;
+    ms_imf.sizeDrawBufferY = ms_imf.pRasterDrawBuffer ? RwRasterGetHeight(ms_imf.pRasterDrawBuffer) : RsGlobal.screenHeight;
+#else
     ms_imf.sizeDrawBufferX = RwRasterGetWidth(ms_imf.pRasterDrawBuffer);
     ms_imf.sizeDrawBufferY = RwRasterGetHeight(ms_imf.pRasterDrawBuffer);
+#endif
 
     RwReal fScreenSizeX = (RwReal)ms_imf.sizeDrawBufferX;
     RwReal fScreenSizeY = (RwReal)ms_imf.sizeDrawBufferY;
@@ -593,18 +626,21 @@ void CPostEffects::Render()
     if (m_bDisableAllPostEffect)
         return;
 #if defined(PLATFORM_PSP)
-    // the PSP's: the post effects start with a copy of the screen and each is one or more full-screen passes of the
-    // GE's fill rate; with the colour filter off (psp_settings.txt) only the scripts' visions and filters are drawn
-    if (!pspTune.colourFilter && !m_bNightVision && !m_bInfraredVision && !m_bCCTV && !m_bDarknessFilter)
+    // the colour filter blends straight onto the frame buffer with GU_DST_COLOR; only copy the screen when heat_haze
+    // is enabled and pRasterFrontBuffer exists
+    if (!pspTune.colourFilter && !pspTune.heatHaze && !m_bNightVision && !m_bInfraredVision && !m_bCCTV &&
+        !m_bDarknessFilter && !m_bFog && !m_bGrainEnable && !CWeapon::ms_bTakePhoto)
         return;
+    if (pRasterFrontBuffer)
 #endif
-
-    RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
-    RwCameraEndUpdate(Scene.camera);
-    RwRasterPushContext(pRasterFrontBuffer);
-    RwRasterRenderFast(RwCameraGetRaster(Scene.camera), 0, 0);
-    RwRasterPopContext();
-    RsCameraBeginUpdate(Scene.camera);
+    {
+        RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
+        RwCameraEndUpdate(Scene.camera);
+        RwRasterPushContext(pRasterFrontBuffer);
+        RwRasterRenderFast(RwCameraGetRaster(Scene.camera), 0, 0);
+        RwRasterPopContext();
+        RsCameraBeginUpdate(Scene.camera);
+    }
 
     static float extraMultiplierLocal = SCREEN_EXTRA_MULT_BASE_CAP;
     static Int32 currentStrength;
@@ -686,7 +722,11 @@ void CPostEffects::Render()
     col2.green = MAX(MIN(col2.green, 255.0f), 0.0f);
     col2.blue = MAX(MIN(col2.blue, 255.0f), 0.0f);
 
+#if defined(PLATFORM_PSP)
+    if (m_bColorEnable && (pspTune.colourFilter || m_bNightVision || m_bInfraredVision))
+#else
     if (m_bColorEnable)
+#endif
         ColourFilter(col, col2);
 
     if (m_bDarknessFilter && !m_bNightVision && !m_bInfraredVision)
@@ -970,6 +1010,9 @@ void CPostEffects::InfraredVision(RwRGBA colour, RwRGBA colourMain)
     b = colour.blue;
     a = 255;
 
+#if defined(PLATFORM_PSP)
+    if (ms_imf.pRasterDrawBuffer)
+#endif
     for (Int32 i = 0; i < 4; i++)
     {
         DrawQuadSetUVs(ms_imf.fFrontBufferU1, ms_imf.fFrontBufferV1, ms_imf.fFrontBufferU2, ms_imf.fFrontBufferV1,
@@ -1589,6 +1632,26 @@ void CPostEffects::CCTV()
 {
     Int32 lineY;
 
+#if defined(PLATFORM_PSP)
+    if (!pRasterFrontBuffer)
+    {
+        lineY = 0;
+        Int32 lineHeight = SCALE_HUD_Y(2.0f);
+        Int32 numLines = RsGlobal.screenHeight / (lineHeight * 2);
+        ImmediateModeRenderStatesStore();
+        ImmediateModeRenderStatesSet();
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDZERO);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDSRCCOLOR);
+        for (Int32 i = 0; i < numLines; i++)
+        {
+            DrawQuad(0.0f, lineY, RsGlobal.screenWidth, lineHeight, m_CCTVcol.red, m_CCTVcol.green, m_CCTVcol.blue,
+                     255, NULL);
+            lineY += lineHeight * 2;
+        }
+        ImmediateModeRenderStatesReStore();
+        return;
+    }
+#endif
     RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
     RwCameraEndUpdate(Scene.camera);
     RwRasterPushContext(pRasterFrontBuffer);
@@ -1682,6 +1745,10 @@ void CPostEffects::Fog()
 
 void CPostEffects::SpeedFX(float speed)
 {
+#if defined(PLATFORM_PSP)
+    if (!pspTune.heatHaze || !pRasterFrontBuffer)
+        return;
+#endif
     bool bDrawFXAsStrips = true;  // unused: libGTASA's DWARF (5923, const 1)
     bool bLeftView = false;
     bool bRightView = false;
@@ -1819,6 +1886,19 @@ bool CPostEffects::IsVisionFXActive()
 
 void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour)
 {
+#if defined(PLATFORM_PSP)
+    if (!pRasterFrontBuffer)
+    {
+        ImmediateModeRenderStatesStore();
+        ImmediateModeRenderStatesSet();
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+        DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, colour.red, colour.green, colour.blue, 255,
+                 NULL);
+        ImmediateModeRenderStatesReStore();
+        return;
+    }
+#endif
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
@@ -1856,6 +1936,32 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
     pspColourFilterColours[0] = col1;
     pspColourFilterColours[1] = col2;
     pspColourFilterFrames++;
+    // Both passes add (fb * col * alpha) onto the frame buffer: the GE's GU_DST_COLOR + ONE blends the sum onto the
+    // screen in place with one untextured quad (two only when a channel exceeds 255), saving the 512 KB VRAM copy and
+    // two 512x512 texture passes every frame.
+    int addR = ((int)col1.red * (int)col1.alpha + (int)col2.red * (int)col2.alpha + 127) / 255;
+    int addG = ((int)col1.green * (int)col1.alpha + (int)col2.green * (int)col2.alpha + 127) / 255;
+    int addB = ((int)col1.blue * (int)col1.alpha + (int)col2.blue * (int)col2.alpha + 127) / 255;
+    if (addR <= 0 && addG <= 0 && addB <= 0)
+        return;
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight,
+             (RwUInt8)(addR > 255 ? 255 : addR),
+             (RwUInt8)(addG > 255 ? 255 : addG),
+             (RwUInt8)(addB > 255 ? 255 : addB), 255, NULL);
+    if (addR > 255 || addG > 255 || addB > 255)
+    {
+        int remR = addR > 255 ? (addR > 510 ? 255 : addR - 255) : 0;
+        int remG = addG > 255 ? (addG > 510 ? 255 : addG - 255) : 0;
+        int remB = addB > 255 ? (addB > 510 ? 255 : addB - 255) : 0;
+        DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, (RwUInt8)remR, (RwUInt8)remG, (RwUInt8)remB,
+                 255, NULL);
+    }
+    ImmediateModeRenderStatesReStore();
+    return;
 #endif
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);

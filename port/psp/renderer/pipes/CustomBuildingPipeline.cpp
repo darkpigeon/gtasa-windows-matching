@@ -9,6 +9,7 @@
 #include "plugin/matfx/effectPipes.h"
 
 #include "../custompipes.h"
+#include "../../platform/psptune.h"
 
 RxPipeline *CCustomBuildingPipeline::ObjPipeline;
 
@@ -80,7 +81,7 @@ void CCustomBuildingPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *obj
         RpMaterial *material = PortPipeGetMeshMaterial(repEntry, mesh);
         CustomEnvMapPipeMaterialData *pData = ENVMAPPIPEDATAPTR(material);
         const uint32 matPassMask = CBMATFX_GET_PASS_CFG(material);
-        const bool envMap = matPassMask & CBMATFX_ENVMAP_PASS_BIT;
+        const bool envMap = pspTune.carReflections && (matPassMask & CBMATFX_ENVMAP_PASS_BIT);
 
         if (envMap)
         {

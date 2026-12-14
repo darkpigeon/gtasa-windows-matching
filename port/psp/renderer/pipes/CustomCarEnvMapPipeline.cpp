@@ -17,6 +17,7 @@
 #include "RwStuff/VisibilityPlugins.h"
 
 #include "../custompipes.h"
+#include "../../platform/psptune.h"
 
 
 // name ours, not the original's (unconfirmed): a material's slot in the specular map plugin (the env map plugin's
@@ -248,19 +249,23 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
         RpMaterial *pMaterial = PortPipeGetMeshMaterial(repEntry, mesh);
         uint32 passMask = CARFX_GET_PASS_CFG(pMaterial);
         CustomEnvMapPipeMaterialData *pEnvMatData = ENVMAPPIPEDATAPTR(pMaterial);
-        bool bEnvMap1 = (passMask & CARFX_ENVMAP1_PASS_BIT) && !bNoExtraPasses;
-        bool bEnvMap2 = (passMask & CARFX_ENVMAP2_PASS_BIT) && !bNoExtraPasses &&
+        const bool allowRefl = pspTune.carReflections != 0 && !bNoExtraPasses;
+        bool bEnvMap1 = allowRefl && (passMask & CARFX_ENVMAP1_PASS_BIT) != 0;
+        bool bEnvMap2 = allowRefl && (passMask & CARFX_ENVMAP2_PASS_BIT) != 0 &&
                         ((geometryFlags & rpGEOMETRYTEXTURED2) ? true : false);
-        bool bSpecMap;
+        bool bSpecMap = false;
         float fSpecular;
         float fPower;
 
-        if (g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
-            bSpecMap = (passMask >> 2) & 1;
-        else
-            bSpecMap = (passMask & CARFX_SPECMAP_PASS_BIT) && !bNoExtraPasses;
-        if (bScorched)
-            bSpecMap = false;
+        if (pspTune.carReflections)
+        {
+            if (g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
+                bSpecMap = (passMask >> 2) & 1;
+            else
+                bSpecMap = (passMask & CARFX_SPECMAP_PASS_BIT) && !bNoExtraPasses;
+            if (bScorched)
+                bSpecMap = false;
+        }
 
         if (bSpecMap && lighting)
         {

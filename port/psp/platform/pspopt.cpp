@@ -15,12 +15,11 @@ namespace {
 int movedTextures, keptTextures;
 unsigned int movedBytes;
 
-RwTexture *MoveTexture(RwTexture *texture, void *)
+RwTexture *MoveTexture(RwTexture *texture, void *reservePtr)
 {
     RwRaster *raster = RwTextureGetRaster(texture);
-    // (a quarter of the VRAM that was free stays free: the post effects' and shadows' camera textures, made later
-    // when the settings change, need it)
-    if (raster && rwPspRasterToVram(raster, 192 * 1024)) {
+    unsigned int reserve = *(const unsigned int *)reservePtr;
+    if (raster && rwPspRasterToVram(raster, reserve)) {
         movedTextures++;
         movedBytes += RWPSPRASTER(raster)->dataSize;
     } else
@@ -32,15 +31,17 @@ RwTexture *MoveTexture(RwTexture *texture, void *)
 
 // (reVC-psp's dca3-optimizations, a56b272) The VRAM holds the frame buffers, the depth buffer and the camera textures
 // of the post effects and shadows; the rest of it was never used. The texture dictionaries loaded for the whole game -
-// the fonts, the HUD and radar's, the particles' - are moved there once loaded: their main memory goes back to the heap
-// (the streaming's), and the GE reads VRAM faster than main memory. One that doesn't fit stays where it is.
+// the fonts, the HUD and radar's, the particles' and generic's - are moved there once loaded: their main memory goes
+// back to the heap (the streaming's), and the GE reads VRAM faster than main memory. One that doesn't fit stays where
+// it is.
 void pspTexturesToVram(void)
 {
     static bool done;
     if (done || !pspTune.vramTextures)
         return;
     done = true;
-    static const char *const names[] = {"fonts", "hud", "particle"};
+    static const char *const names[] = {"fonts", "hud", "particle", "generic", "ps2btns"};
+    unsigned int reserve = (pspTune.shadows < 2 && !pspTune.heatHaze) ? 64 * 1024 : 192 * 1024;
     unsigned int before = rwPspVramFreeBytes();
     for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         int32 slot = CTxdStore::FindTxdSlot(names[i]);
@@ -48,7 +49,7 @@ void pspTexturesToVram(void)
             continue;
         RwTexDictionary *txd = CTxdStore::GetTxd(slot);
         if (txd)
-            RwTexDictionaryForAllTextures(txd, MoveTexture, NULL);
+            RwTexDictionaryForAllTextures(txd, MoveTexture, &reserve);
     }
     pspLog("VRAM: %d textures (%u KB) moved there, %d kept in main memory; VRAM free %u KB -> %u KB\n", movedTextures,
            movedBytes / 1024, keptTextures, before / 1024, rwPspVramFreeBytes() / 1024);

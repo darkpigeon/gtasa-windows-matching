@@ -1,3 +1,6 @@
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "Shadows.h"
 
 #include <rwcore.h>
@@ -137,6 +140,11 @@ void CShadows::AddPermanentShadow(UInt8 Type, RwTexture *pTexture, CVector *pCoo
                                   float SideX, float SideY, Int16 Brightness, UInt8 Red, UInt8 Green, UInt8 Blue,
                                   float ShadowDepth, UInt32 Duration, float TextureScale)
 {
+#if defined(PLATFORM_PSP)
+    // shadows 0: keep oil slicks so gunfire can still ignite them, skip cosmetic blood/scorch ground decals
+    if (pspTune.shadows < 1 && Type != SHAD_TYPE_OIL && Type != SHAD_TYPE_SCRIPT_OIL)
+        return;
+#endif
     int32 C;
     for (C = 0; C < MAX_PERMANENT_SHADOWS; C++)
     {
@@ -188,6 +196,12 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture, C
                                  UInt8 Blue, float ShadowDepth, float TextureScale, float MaxDist, bool bFromTree,
                                  float Margin)
 {
+#if defined(PLATFORM_PSP)
+    // shadows 0: skip projecting static light pools and pole/car decals onto world collision triangles
+    if (pspTune.shadows < 1 && Type != SHAD_TYPE_OIL && Type != SHAD_TYPE_SCRIPT_OIL &&
+        Type != SHAD_TYPE_OIL_BURNING && Type != SHAD_TYPE_OIL_DONE_BURNING)
+        return true;
+#endif
     Int16 ShadowNum;
     float DistSqr, Dist, ShadowStrength;
 
@@ -281,6 +295,10 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture, C
 void CShadows::StoreShadowToBeRendered(UInt8 Type, CVector *pCoors, float ForwardX, float ForwardY, float SideX,
                                        float SideY, Int16 Brightness, UInt8 Red, UInt8 Green, UInt8 Blue)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 1)
+        return;
+#endif
     switch (Type)
     {
     case 0:
@@ -320,6 +338,10 @@ void CShadows::StoreShadowToBeRendered(UInt8 Type, RwTexture *pTexture, CVector 
                                        float ShadowDepth, bool OnWater, float TextureScale,
                                        CRealTimeShadow *pRealTimeShadow, bool bIsPlayer)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 1)
+        return;
+#endif
     if (ShadowsStoredToBeRendered < MAX_STORED_SHADOWS)
     {
         CStoredShadow *pStoredShadow = &asShadowsStored[ShadowsStoredToBeRendered];
@@ -354,6 +376,10 @@ void CShadows::StoreShadowToBeRendered(UInt8 Type, RwTexture *pTexture, CVector 
 // parentheses at each site.
 void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleShadowType)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 1)
+        return;
+#endif
     if (AreStencilShadowsEnabled())
         return;
 
@@ -605,6 +631,10 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID, RwTexture *pText
                                    float ForwardY, float SideX, float SideY, UInt8 Red, UInt8 Green, UInt8 Blue,
                                    float Radius)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 1 || (pspTune.shadows == 1 && pCar != FindPlayerVehicle()))
+        return;
+#endif
     CVector CamPos = TheCamera.GetPosition();
     float DistSqr = (pShadowPos->x - CamPos.x) * (pShadowPos->x - CamPos.x) +
                     (pShadowPos->y - CamPos.y) * (pShadowPos->y - CamPos.y);
@@ -653,6 +683,10 @@ float MAX_DISTANCE_PED_SHADOWS_SQR = MAX_DISTANCE_PED_SHADOWS * MAX_DISTANCE_PED
 void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX, float ShadowDisplacementY,
                                        float ShadowFrontX, float ShadowFrontY, float ShadowSideX, float ShadowSideY)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 1 || (pspTune.shadows == 1 && pPed != FindPlayerPed()))
+        return;
+#endif
     CVector ShadowPos;
     ((CPed *)pPed)->GetBonePosition(ShadowPos, BONETAG_ROOT, false);
     float DistSqr = (ShadowPos.x - TheCamera.GetPosition().x) * (ShadowPos.x - TheCamera.GetPosition().x) +
@@ -691,6 +725,10 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
 void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacementX, float ShadowDisplacementY,
                                    float ShadowFrontX, float ShadowFrontY, float ShadowSideX, float ShadowSideY)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 2)
+        return;
+#endif
     CRealTimeShadow *pRealTimeShadow = pPhysical->m_pRealTimeShadow;
     if (!pRealTimeShadow)
         return;
@@ -761,6 +799,10 @@ void CShadows::StoreShadowForTree(CEntity *pTree)
 void CShadows::StoreShadowForPole(CEntity *pPole, float OffsetX, float OffsetY, float ShiftUp, float Length,
                                   float Width, UInt32 Number)
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 2)
+        return;
+#endif
     if (AreStencilShadowsEnabled())
         return;
 
@@ -2240,6 +2282,10 @@ void CShadows::CalcPedShadowValues(CVector UnitVecToLight, float *pShadowFrontX,
 
 void CShadows::RenderExtraPlayerShadows()
 {
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows < 2)
+        return;
+#endif
     if (CTimeCycle::GetLightShadowStrength() == 0)
         return;
 

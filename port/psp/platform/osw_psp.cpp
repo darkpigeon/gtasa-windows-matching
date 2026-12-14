@@ -1004,8 +1004,7 @@ struct PspPools {
     void Read() { n = CPools::PspPoolUsage(names, used, sizes, 24, slotBytes); }
 };
 
-// the least free memory, read every 2nd frame of play (mallinfo walks malloc's free lists: its cost is logged too):
-// cutscenes and mission starts take what the streaming budget can't, so its size wants the least, not a sample
+// the least free memory, read once a second of play (mallinfo walks malloc's free lists: ~500 us once fragmented)
 float pspLogSeconds(void);
 static int pspLeastFreeWindowKB = 1 << 30, pspLeastFreeEverKB = 1 << 30;
 static unsigned pspHeapSampleUs, pspHeapSamples;
@@ -1013,7 +1012,7 @@ static float pspLeastFreeAt;
 static void PspSampleHeap()
 {
     static unsigned frames;
-    if (frames++ & 1)
+    if (frames++ % 30)
         return;
     unsigned start = pspTimeUs();
     int kb = pspFreeHeapKB();

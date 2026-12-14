@@ -1,3 +1,6 @@
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "RealTimeShadow.h"
 #include "color.h"
 #include "Shadows.h"
@@ -980,6 +983,11 @@ void CRealTimeShadowManager::Init()
 {
     if (m_initialised)
         return;
+#if defined(PLATFORM_PSP)
+    // the 34 shadow camera rasters take 656 KB of VRAM: only create them when real-time shadows are enabled
+    if (pspTune.shadows < 2)
+        return;
+#endif
 
     for (int32 i = 0; i < MAX_NUM_REALTIME_SHADOWS; i++)
     {
@@ -1012,6 +1020,10 @@ void CRealTimeShadowManager::Exit()
 
 void CRealTimeShadowManager::Update()
 {
+#if defined(PLATFORM_PSP)
+    if (!m_initialised)
+        return;
+#endif
     if (m_initialised && m_needReinit)
     {
         ReInit();
@@ -1059,6 +1071,10 @@ void CRealTimeShadowManager::Update()
 
 void CRealTimeShadowManager::ReInit()
 {
+#if defined(PLATFORM_PSP)
+    if (!m_initialised)
+        return;
+#endif
     for (int32 i = 0; i < MAX_NUM_REALTIME_SHADOWS; i++)
     {
         m_pRealTimeShadows[i]->m_ShadowCamera.ReInitRasters();

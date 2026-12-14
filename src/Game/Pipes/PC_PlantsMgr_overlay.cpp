@@ -413,10 +413,18 @@ bool8 CPlantMgr::ReloadConfig()
     return true;
 }
 
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 bool8 CPlantMgr::Initialise()
 {
     if (!ReloadConfig())
         return false;
+#if defined(PLATFORM_PSP)
+    // particles 0 (FX_QUALITY_LOW) never draws 3D grass: keep plant1.txd and the 8 grass DFF clumps out of RAM
+    if (!pspTune.particles)
+        return true;
+#endif
 
     CStreaming::MakeSpaceFor(0x8800);
     CStreaming::ImGonnaUseStreamingMemory();

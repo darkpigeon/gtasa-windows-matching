@@ -124,6 +124,10 @@ void CPlantMgr::Shutdown()
 
 bool8 CPlantMgr::PreUpdateOnceForNewCameraPos(const CVector &newCameraPos)
 {
+#if defined(PLATFORM_PSP)
+    if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
+        return true;
+#endif
     float bending;
 
     AdvanceCurrentScanCode();
@@ -145,6 +149,11 @@ bool8 CPlantMgr::PreUpdateOnceForNewCameraPos(const CVector &newCameraPos)
 
 bool8 CPlantMgr::Update(const CVector &cameraPos)
 {
+#if defined(PLATFORM_PSP)
+    // Render() exits at FX_QUALITY_LOW (particles 0): skip scanning sectors and collision triangles every frame too
+    if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
+        return true;
+#endif
     static uint8 nUpdateEntCache = 0;
     static uint8 nLocTriSkipCounter = 0;
     float bending;
