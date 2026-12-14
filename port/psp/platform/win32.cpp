@@ -31,6 +31,7 @@
 
 #if defined(PLATFORM_PSP)
 #include "psptune.h"
+#include <pspiofilemgr.h>
 // pthreads-embedded's pthread.h declares its cleanup functions outside its extern "C" block: a C++ unit calls them by
 // their C++ names, which are passed on to the library's C ones here
 extern "C" pte_cleanup_t *pte_pop_cleanup_c(int execute) __asm__("pte_pop_cleanup");
@@ -991,7 +992,46 @@ FILE *gtasa_fopen(const char *name, const char *mode)
     }
     return text;
 }
+#if defined(PLATFORM_PSP)
+// libcglue's chdir tests the folder by opening it (sceIoDopen) and keeps the old folder when that fails. On a real PSP
+// it failed while the game had many files open (the IMG archives, the sound packs, the file a caller had just opened:
+// CFileMgr::SetDir("DATA"), OpenFile, SetDir("") is the game's way), so the current folder stayed DATA, every file
+// after was looked for in DATA (models\grass\plant1.txd as DATA/models/grass/plant1.txd) and CTxdStore::LoadTxd's
+// endless retry froze the game. When chdir fails the folder is tested with sceIoGetstat, which takes no descriptor,
+// and the folder set as libcglue's chdir would (sceIoChdir, its __cwd); the first failures are logged with the codes
+extern "C" char __cwd[];
+extern "C" int __path_absolute(const char *in, char *out, int len);
+int gtasa_chdir(const char *path)
+{
+    std::string resolved = ResolvePath(path);
+    if (chdir(resolved.c_str()) == 0)
+        return 0;
+    char dest[256];
+    if (__path_absolute(resolved.c_str(), dest, 255) < 0)
+        return -1;
+    SceIoStat st;
+    memset(&st, 0, sizeof(st));
+    int stat = sceIoGetstat(dest, &st);
+    static int logged;
+    if (logged < 8) {
+        logged++;
+        SceUID dir = sceIoDopen(dest);
+        if (dir >= 0)
+            sceIoDclose(dir);
+        pspLog("file: chdir %s: opening the folder failed (%08x now), its stat %08x%s\n", dest, (unsigned)dir,
+               (unsigned)stat, stat >= 0 && FIO_S_ISDIR(st.st_mode) ? ": set without it" : "");
+    }
+    if (stat < 0 || !FIO_S_ISDIR(st.st_mode)) {
+        errno = ENOTDIR;
+        return -1;
+    }
+    sceIoChdir(dest);
+    strcpy(__cwd, dest);
+    return 0;
+}
+#else
 int gtasa_chdir(const char *path) { return chdir(ResolvePath(path).c_str()); }
+#endif
 int gtasa_mkdir(const char *path, mode_t mode) { return mkdir(ResolvePath(path).c_str(), mode); }
 
 }  // extern "C"
