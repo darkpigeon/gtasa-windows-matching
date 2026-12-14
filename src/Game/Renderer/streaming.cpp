@@ -2497,6 +2497,9 @@ int32 CStreaming::PspModelsLoaded()
 
 bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
 {
+    // (the memory guard can be called before CStreaming::Init has set the lists up: nothing to let go of yet)
+    if (ms_pStartLoadedList == NULL || ms_pEndLoadedList == NULL)
+        return false;
     PspRoomScope pspRoom;
     for (CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev(); pInfo != ms_pStartLoadedList; pInfo = pInfo->GetPrev())
     {
@@ -2517,6 +2520,9 @@ bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
 bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
 {
 #ifdef PLATFORM_PSP
+    // (the memory guard can be called before CStreaming::Init has set the lists up: nothing to let go of yet)
+    if (ms_pStartLoadedList == NULL || ms_pEndLoadedList == NULL)
+        return false;
     PspRoomScope pspRoom;
 #endif
     CStreamingInfo *pToDelete;
