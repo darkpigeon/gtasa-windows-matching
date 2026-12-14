@@ -9,6 +9,9 @@
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/handy.h"
 #include "../RwStuff/setup.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../skeleton/skeleton.h"
 #include "../Core/Pad.h"
 #include "../win/osw.h"
@@ -114,6 +117,55 @@ void CLoadingScreen::NewChunkLoaded()
     }
 }
 
+#if defined(PLATFORM_PSP)
+// loading_pictures 0 (psp_settings.txt): the splashes let go of, drawn black (a sprite with no texture would be white)
+static void DrawSplash(CSprite2d &Splash, const CRect &Rect, const CRGBA &Colour)
+{
+    if (Splash.mpTexture)
+        Splash.Draw(Rect, Colour);
+    else
+        CSprite2d::DrawRect(Rect, CRGBA(0, 0, 0, Colour.alpha));
+}
+
+// The loading screens' pictures, loadscs.txd (about 1 MB on the PSP), are kept from the start to the end on PC, and
+// still held when the streaming's budget is worked out (from the memory free then, while the game loads). With
+// loading_pictures 0, LoadSplashes keeps only the title, for the start; this lets go of it and the dictionary as the
+// game starts loading (osw_psp.cpp), and the loading screens are black with their bar
+void CLoadingScreen::PspDropPictures()
+{
+    for (int32 i = 0; i < NUM_LOADING_SPLASHES; i++)
+    {
+        if (m_aSplashes[i].mpTexture)
+            m_aSplashes[i].Delete();
+    }
+    Int32 txdId = CTxdStore::FindTxdSlot("loadscs");
+    if (txdId != -1)
+    {
+        CTxdStore::RemoveTxd(txdId);
+        CTxdStore::RemoveTxdSlot(txdId);
+    }
+}
+
+// the dictionary's textures but the title's, collected to be destroyed
+static RwTexture *PspCollectUnused(RwTexture *pTexture, void *pData)
+{
+    RwTexture **pList = (RwTexture **)pData;
+    if (CGeneral::faststricmp(RwTextureGetName(pTexture), "title_pc_US"))
+    {
+        for (int32 i = 0; i < 32; i++)
+            if (!pList[i])
+            {
+                pList[i] = pTexture;
+                break;
+            }
+    }
+    return pTexture;
+}
+#define m_aSplashes_Draw(i, Rect, Colour) DrawSplash(m_aSplashes[i], Rect, Colour)
+#else
+#define m_aSplashes_Draw(i, Rect, Colour) m_aSplashes[i].Draw(Rect, Colour)
+#endif
+
 void CLoadingScreen::RenderSplash()
 {
     CSprite2d::InitPerFrame();
@@ -136,12 +188,12 @@ void CLoadingScreen::RenderSplash()
     if (!m_bFading)
     {
         if (!m_bReadyToDelete)
-            m_aSplashes[m_currDisplayedSplash].Draw(ScreenRect, ScreenColor);
+            m_aSplashes_Draw(m_currDisplayedSplash, ScreenRect, ScreenColor);
         CSprite2d::EndCentred43();
         return;
     }
 
-    m_aSplashes[m_currDisplayedSplash].Draw(ScreenRect, ScreenColor);
+    m_aSplashes_Draw(m_currDisplayedSplash, ScreenRect, ScreenColor);
 
     if (m_bFadeInNextSplashFromBlack || m_bFadeOutCurrSplashToBlack)
     {
@@ -157,7 +209,7 @@ void CLoadingScreen::RenderSplash()
     else
     {
         ScreenColor.alpha = 255 - m_FadeAlpha;
-        m_aSplashes[m_currDisplayedSplash - 1].Draw(ScreenRect, ScreenColor);
+        m_aSplashes_Draw(m_currDisplayedSplash - 1, ScreenRect, ScreenColor);
     }
 
     CSprite2d::EndCentred43();
@@ -216,6 +268,25 @@ void CLoadingScreen::LoadSplashes()
 
         m_aSplashes[i].SetTexture(texName);
     }
+
+#if defined(PLATFORM_PSP)
+    // loading_pictures 0: only the title kept (for the start; PspDropPictures lets go of it as the game loads)
+    if (!pspTune.loadingPictures)
+    {
+        for (i = 1; i < NUM_LOADING_SPLASHES; i++)
+        {
+            if (m_aSplashes[i].mpTexture)
+                m_aSplashes[i].Delete();
+        }
+        RwTexture *unused[32] = {};
+        RwTexDictionaryForAllTextures(CTxdStore::GetTxd(txdId), PspCollectUnused, unused);
+        for (i = 0; i < 32 && unused[i]; i++)
+        {
+            RwTexDictionaryRemoveTexture(unused[i]);
+            RwTextureDestroy(unused[i]);
+        }
+    }
+#endif
 
     CTxdStore::PopCurrentTxd();
 

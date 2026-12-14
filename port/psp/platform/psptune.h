@@ -43,6 +43,7 @@ struct PspTune
     int lodFirst;           // the memory guard lets go of unused LOD models first
     // the controls
     int logMode;            // gta_sa_log.txt: 0 none, 1 buffered, 2 every line at once
+    int loadingPictures;    // 1 the loading screens' pictures (loadscs.txd), 0 black with the bar
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
                             // looks behind
 };

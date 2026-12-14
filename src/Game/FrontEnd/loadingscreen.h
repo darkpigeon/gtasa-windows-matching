@@ -74,6 +74,9 @@ public:
     static void LoadSplashes();
     static void Init(bool bLegalScreen);
     static void Shutdown(bool bForce);
+#if defined(PLATFORM_PSP)
+    static void PspDropPictures();
+#endif
     static void Pause();
     static void Continue();
     static void SetLoadingBarMsg(const char *pMsg, const char *pMsg2);

@@ -1503,6 +1503,10 @@ int PortMain(int argc, char **argv)
                     break;
                 // fall through, as osw.cpp's does
             case GS_INIT_PLAYING_GAME:
+                // loading_pictures 0: the title and the loading pictures let go of before the game loads (the
+                // streaming's budget is worked out from the memory free while it loads)
+                if (!pspTune.loadingPictures)
+                    CLoadingScreen::PspDropPictures();
                 AudioEngine.StartLoadingTune();
                 InitialiseGame();
                 gGameState = GS_PLAYING_GAME;
