@@ -17,6 +17,8 @@
 // the compat header's renames: this file works on real paths
 #undef fopen
 
+extern "C" int PortRenameReplacing(const char *source, const char *target);  // (win32.cpp)
+
 namespace {
 
 typedef std::map<std::string, std::string> Section;
@@ -76,7 +78,8 @@ void Save()
             fprintf(file, "%s=%s\n", value->first.c_str(), value->second.c_str());
     }
     fclose(file);
-    rename(temporary.c_str(), path.c_str());
+    // (the PSP's rename won't replace settings.ini: win32.cpp's PortRenameReplacing moves the old one aside first)
+    PortRenameReplacing(temporary.c_str(), path.c_str());
 }
 
 }  // namespace

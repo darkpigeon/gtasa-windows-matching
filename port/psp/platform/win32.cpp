@@ -524,7 +524,32 @@ DWORD WINAPI GetFileSize(HANDLE file, LPDWORD sizeHigh)
 
 BOOL WINAPI DeleteFileA(LPCSTR name) { return unlink(ResolvePath(name).c_str()) == 0; }
 
-// rename() replaces the file at the new name at once: a reader sees the old file or the new one, never a part of it.
+// The PSP's rename (sceIoRename) won't replace a file: it fails when the new name is taken, so a save over a slot that
+// had one failed ("Save failed!"). The slot's old file is moved aside first (name.old), the new one put in its place,
+// then the old one deleted; if the new one can't be put in place, the old one goes back. Only between the two renames
+// is the slot's file missing, and its old save is then still there as name.old. (settings.cpp's settings.ini too)
+extern "C" int PortRenameReplacing(const char *sourcePath, const char *targetPath)
+{
+    std::string source = sourcePath, target = targetPath;
+    if (rename(source.c_str(), target.c_str()) == 0)
+        return 1;
+    if (access(target.c_str(), F_OK) != 0)
+        return 0;  // (not taken: the rename failed for another reason)
+    std::string aside = target + ".old";
+    unlink(aside.c_str());
+    if (rename(target.c_str(), aside.c_str()) != 0)
+        return 0;
+    if (rename(source.c_str(), target.c_str()) != 0) {
+        int err = errno;
+        rename(aside.c_str(), target.c_str());
+        errno = err;
+        return 0;
+    }
+    unlink(aside.c_str());
+    return 1;
+}
+
+// rename() replaces the file at the new name: a reader sees the old file or the new one, never a part of it.
 // MOVEFILE_WRITE_THROUGH: the file's data on the disk before the rename, as Windows' returns only once the move is
 // flushed (the saves, GenericGameStorage_overlap.cpp's FinishSaveFile)
 BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags)
@@ -541,7 +566,7 @@ BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags)
         lastError = FromErrno(EEXIST);
         return FALSE;
     }
-    if (rename(source.c_str(), target.c_str()) != 0) {
+    if (!PortRenameReplacing(source.c_str(), target.c_str())) {
         lastError = FromErrno(errno);
         return FALSE;
     }
