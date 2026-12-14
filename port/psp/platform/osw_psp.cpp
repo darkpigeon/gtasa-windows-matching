@@ -1507,7 +1507,8 @@ int PortMain(int argc, char **argv)
                 // streaming's budget is worked out from the memory free while it loads)
                 if (!pspTune.loadingPictures)
                     CLoadingScreen::PspDropPictures();
-                AudioEngine.StartLoadingTune();
+                if (pspTune.loadingMusic)
+                    AudioEngine.StartLoadingTune();
                 InitialiseGame();
                 gGameState = GS_PLAYING_GAME;
                 FrontEndMenuManager.m_MainMenu = false;

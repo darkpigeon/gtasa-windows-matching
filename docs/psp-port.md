@@ -344,8 +344,8 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **No loading pictures** (`loading_pictures 0`, the default): PC keeps `loadscs.txd`'s pictures (about 1 MB on the
   PSP) from the start to the end, so they were still held when the streaming's budget is worked out while the game
   loads. Only the title is kept, for the start, and let go of as the game starts loading; the loading screens are
-  black with their bar. `loading_pictures 1` brings PC's back. (The loading tune costs nothing: it plays from the
-  sound banks' fixed slots.)
+  black with their bar. `loading_pictures 1` brings PC's back. The loading tune is off too (`loading_music 0`; 1 brings it back): it costs
+  no memory (it plays from the sound banks' fixed slots), but its two halves aren't read from the Memory Stick.
 - **No replays** (`Control/replay.cpp`): PC's replay (F1-F3: the last 30 seconds recorded and played back, saved to
   `replay.rep`) is gone on the PSP. CReplay::Update, the triggers and the recording of deleted cars and peds return
   at once, and the eight 100,000-byte buffers are four bytes each: 781 KB of fixed memory back.

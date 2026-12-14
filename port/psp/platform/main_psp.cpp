@@ -313,6 +313,7 @@ static void TuneDefaults(PspTune *t)
     t->lodFirst = 1;
     t->aimButtons = 1;
     t->loadingPictures = 0;
+    t->loadingMusic = 0;
     t->logMode = 1;
 }
 
@@ -361,6 +362,7 @@ static const TuneKey tuneKeys[] = {
     {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds (every line while starting and loading), 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
     {"loading_pictures", NULL, &pspTune.loadingPictures, "0 the loading screen is black with its bar, and its pictures' memory (about 1 MB, kept all game on PC) goes to the streaming; 1 PC's pictures"},
+    {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/cross/square/circle aim (the right stick up/down/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; L tapped twice is L1 (the camera behind, held: the stats); 0 the buttons stay themselves with R and L, and one tap of L is L1"},
 };

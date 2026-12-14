@@ -1,3 +1,6 @@
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include <windows.h>
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (8502c0-850360, #383)
 #include "../Core/Camera.h"
@@ -391,6 +394,11 @@ void CAEFrontendAudioEntity::Initialise()
     AEAudioHardware.LoadSoundBank(SND_BANK_GENRL_BULLET_PASS_1, SND_BANK_SLOT_BULLET_PASS);
 
     m_nLoadingTrackIndex = CAEAudioUtility::GetRandomNumberInRange(0, 3);
+#if defined(PLATFORM_PSP)
+    // loading_music 0 (psp_settings.txt): no loading tune, its halves not read (osw_psp.cpp doesn't start it)
+    if (!pspTune.loadingMusic)
+        return;
+#endif
     // the loading screen music borrows the collision and weapon slots
     AEAudioHardware.LoadSound(SND_BANK_GENRL_LOADING, m_nLoadingTrackIndex * 2, SND_BANK_SLOT_COLLISIONS);
     AEAudioHardware.LoadSound(SND_BANK_GENRL_LOADING, 2 * m_nLoadingTrackIndex + 1, SND_BANK_SLOT_WEAPON_GEN);
