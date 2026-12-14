@@ -295,6 +295,18 @@ bool KeptStillHolds(const std::string &text, const std::string &kept)
 // isn't there, and one beside another of the same letters in another case ("Saves" and "saves") was taken as
 // whichever came first in its parent's listing: a new file (a save, a gallery photo, sa-ufiles.dat) went to the wrong
 // folder or failed. The game's names are matched as before, as its spellings aren't on disk
+#if defined(PLATFORM_PSP)
+// the game's current folder (gtasa_chdir)
+static char portCwd[256];
+// the current folder relative paths are made absolute with (ResolvePath): the game's, once it has set one
+static std::string PortCurrentFolder()
+{
+    if (portCwd[0])
+        return portCwd;
+    char cwd[256];
+    return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string();
+}
+#endif
 std::string ResolvePath(const char *path)
 {
     std::string text(path ? path : "");
@@ -326,10 +338,9 @@ std::string ResolvePath(const char *path)
         // is each thread's own, and a thread other than the one that changed it (the CD stream's, opening a sound
         // pack again) had none (PPSSPP: SCE_KERNEL_ERROR_NOCWD)
         if (out.find(':') == std::string::npos) {
-            char cwd[256];
-            if (getcwd(cwd, sizeof(cwd))) {
-                std::string base(cwd);
-                if (!base.empty() && base[base.size() - 1] != '/')
+            std::string base = PortCurrentFolder();
+            if (!base.empty()) {
+                if (base[base.size() - 1] != '/')
                     base += '/';
                 out = base + (out[0] == '/' ? out.substr(1) : out);
             }
@@ -993,42 +1004,53 @@ FILE *gtasa_fopen(const char *name, const char *mode)
     return text;
 }
 #if defined(PLATFORM_PSP)
-// libcglue's chdir tests the folder by opening it (sceIoDopen) and keeps the old folder when that fails. On a real PSP
-// it failed while the game had many files open (the IMG archives, the sound packs, the file a caller had just opened:
-// CFileMgr::SetDir("DATA"), OpenFile, SetDir("") is the game's way), so the current folder stayed DATA, every file
-// after was looked for in DATA (models\grass\plant1.txd as DATA/models/grass/plant1.txd) and CTxdStore::LoadTxd's
-// endless retry froze the game. When chdir fails the folder is tested with sceIoGetstat, which takes no descriptor,
-// and the folder set as libcglue's chdir would (sceIoChdir, its __cwd); the first failures are logged with the codes
+// The game's current folder (CFileMgr::SetDir, ChangeDir) is kept here, and relative paths are made absolute with it
+// (ResolvePath), rather than with libcglue's __cwd: on a real PSP a file the game opened after SetDir("DATA"), OpenFile,
+// SetDir("") was still looked for in DATA (models\grass\plant1.txd as DATA/models/grass/plant1.txd, and
+// CTxdStore::LoadTxd's endless retry froze the game), with no chdir failure to be seen. Each chdir is logged (the
+// first 200, with log 2) with what it left current. libcglue's chdir is still called, for whatever else uses its cwd;
+// when it fails (it tests the folder with sceIoDopen, which needs a free descriptor) its __cwd is set here instead
 extern "C" char __cwd[];
 extern "C" int __path_absolute(const char *in, char *out, int len);
+static int ChdirLogged;
+
 int gtasa_chdir(const char *path)
 {
     std::string resolved = ResolvePath(path);
-    if (chdir(resolved.c_str()) == 0)
-        return 0;
     char dest[256];
-    if (__path_absolute(resolved.c_str(), dest, 255) < 0)
+    if (__path_absolute(resolved.c_str(), dest, 255) < 0) {
+        errno = ENAMETOOLONG;
         return -1;
-    SceIoStat st;
-    memset(&st, 0, sizeof(st));
-    int stat = sceIoGetstat(dest, &st);
-    static int logged;
-    if (logged < 8) {
-        logged++;
-        SceUID dir = sceIoDopen(dest);
-        if (dir >= 0)
-            sceIoDclose(dir);
-        pspLog("file: chdir %s: opening the folder failed (%08x now), its stat %08x%s\n", dest, (unsigned)dir,
-               (unsigned)stat, stat >= 0 && FIO_S_ISDIR(st.st_mode) ? ": set without it" : "");
     }
-    if (stat < 0 || !FIO_S_ISDIR(st.st_mode)) {
+    // a folder when libcglue's chdir takes it, or (when that fails) sceIoGetstat says it is one
+    int libc = chdir(dest);
+    bool folder = libc == 0;
+    if (!folder) {
+        SceIoStat st;
+        memset(&st, 0, sizeof(st));
+        folder = sceIoGetstat(dest, &st) >= 0 && FIO_S_ISDIR(st.st_mode);
+    }
+    if (folder && libc != 0) {
+        sceIoChdir(dest);
+        strcpy(__cwd, dest);
+    }
+    if (folder) {
+        strncpy(portCwd, dest, sizeof(portCwd) - 1);
+        portCwd[sizeof(portCwd) - 1] = 0;
+    }
+    if ((pspTune.logMode >= 2 && ChdirLogged < 200) || (!folder && ChdirLogged < 8) ||
+        (folder && libc != 0 && ChdirLogged < 8)) {
+        ChdirLogged++;
+        pspLog("file: chdir %s: %s%s; current %s (libc's %s)\n", path, folder ? "a folder" : "not a folder",
+               folder && libc != 0 ? ", libc's chdir failed" : "", portCwd, __cwd);
+    }
+    if (!folder) {
         errno = ENOTDIR;
         return -1;
     }
-    sceIoChdir(dest);
-    strcpy(__cwd, dest);
     return 0;
 }
+
 #else
 int gtasa_chdir(const char *path) { return chdir(ResolvePath(path).c_str()); }
 #endif
