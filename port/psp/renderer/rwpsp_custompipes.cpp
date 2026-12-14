@@ -52,13 +52,27 @@ RwBool CustomNodeBody(RxPipelineNodeInstance *self, const RxPipelineNodeParam *p
     currentAtomic = atomic;
     currentInstance = inst;
     currentLit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
-    if (rwPspBeginAtomic(atomic, geometry, inst, currentLit)) {
-        if (pipe && pipe->render)
-            pipe->render(geometry->repEntry, atomic, rpATOMIC, geometry->flags);
-        else {
-            for (int m = 0; m < inst->numMeshes; m++)
-                rwPspDrawMesh(inst, m, geometry->flags, currentLit);
+
+    // Static building pipelines (CCustomBuildingPipeline 0x53F2009C, CCustomBuildingDNPipeline 0x53F20098) only loop
+    // over PortPipeDrawMesh unless a mesh has an active env-map pass: route directly through rwPspDrawInstance so
+    // they record and replay baked GE CALL display-list subroutines.
+    bool canDirectDraw = !pipe || !pipe->render;
+    if (!canDirectDraw && (pipe->pluginId == 0x53F2009Cu || pipe->pluginId == 0x53F20098u)) {
+        canDirectDraw = true;
+        if (pspTune.carReflections) {
+            for (int m = 0; m < inst->numMeshes; m++) {
+                const uint32_t passMask = *(const uint32_t *)&inst->meshes[m].material->surfaceProps.specular;
+                if (passMask & 1u) {
+                    canDirectDraw = false;
+                    break;
+                }
+            }
         }
+    }
+    if (canDirectDraw) {
+        rwPspDrawInstance(atomic, geometry, inst, geometry->flags, currentLit);
+    } else if (rwPspBeginAtomic(atomic, geometry, inst, currentLit)) {
+        pipe->render(geometry->repEntry, atomic, rpATOMIC, geometry->flags);
         rwPspEndAtomic(inst);
     }
     currentAtomic = NULL;

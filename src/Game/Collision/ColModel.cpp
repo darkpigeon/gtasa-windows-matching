@@ -269,14 +269,140 @@ CCollisionData &CCollisionData::Copy(const CCollisionData &cCol)
 
 void CCollisionData::CalculateTrianglePlanes()
 {
+#if defined(PLATFORM_PSP)
+    // Reserve 16 bytes in front of m_pTrianglePlaneArray for the CColGrid pointer (keeping SetLinkPtr at the end intact)
+    uint8 *base = (uint8 *)CMemoryMgr::Malloc(
+        16 + m_nNoOfTriangles * sizeof(CColTrianglePlane) + sizeof(CColTrianglePlane) + sizeof(void *), 0);
+    *(CColGrid **)base = NULL;
+    m_pTrianglePlaneArray = (CColTrianglePlane *)(base + 16);
+#else
     // room for the link pointer after the planes (SetLinkPtr)
     m_pTrianglePlaneArray = (CColTrianglePlane *)CMemoryMgr::Malloc(
         // the ports' (#4421): room for an 8-byte link pointer at an 8-byte boundary too
         m_nNoOfTriangles * sizeof(CColTrianglePlane) + sizeof(CColTrianglePlane) + sizeof(void *), 0);
+#endif
 
     for (int32 i = 0; i < m_nNoOfTriangles; i++)
         m_pTrianglePlaneArray[i].Set(m_pTriCompressedVectorArray, m_pTriangleArray[i]);
+
+#if defined(PLATFORM_PSP)
+    *(CColGrid **)((uint8 *)m_pTrianglePlaneArray - 16) = PspBuildGrid();
+#endif
 }
+
+#if defined(PLATFORM_PSP)
+CColGrid *CCollisionData::PspBuildGrid()
+{
+    if (m_nNoOfTriangles < 48 || !m_pTriangleArray || !m_pTriCompressedVectorArray)
+        return NULL;
+
+    const float s = 1.0f / COMPRESSED_TRANSLATION_SCALE;
+    float minx = 1.0e30f, miny = 1.0e30f, maxx = -1.0e30f, maxy = -1.0e30f;
+    for (int32 i = 0; i < m_nNoOfTriangles; i++)
+    {
+        const CColTriangle &t = m_pTriangleArray[i];
+        const CollisionVector &va = m_pTriCompressedVectorArray[t.m_nIndex1];
+        const CollisionVector &vb = m_pTriCompressedVectorArray[t.m_nIndex2];
+        const CollisionVector &vc = m_pTriCompressedVectorArray[t.m_nIndex3];
+        float ax = va.x * s, bx = vb.x * s, cx = vc.x * s;
+        float ay = va.y * s, by = vb.y * s, cy = vc.y * s;
+        if (ax < minx) minx = ax;
+        if (bx < minx) minx = bx;
+        if (cx < minx) minx = cx;
+        if (ax > maxx) maxx = ax;
+        if (bx > maxx) maxx = bx;
+        if (cx > maxx) maxx = cx;
+        if (ay < miny) miny = ay;
+        if (by < miny) miny = by;
+        if (cy < miny) miny = cy;
+        if (ay > maxy) maxy = ay;
+        if (by > maxy) maxy = by;
+        if (cy > maxy) maxy = cy;
+    }
+
+    float ex = maxx - minx, ey = maxy - miny;
+    float cell = (ex > ey ? ex : ey) * (1.0f / COLGRID_MAX);
+    if (cell < 6.0f)
+        cell = 6.0f;
+    int32 w = (int32)(ex / cell) + 1;
+    int32 h = (int32)(ey / cell) + 1;
+    if (w > COLGRID_MAX) w = COLGRID_MAX;
+    if (h > COLGRID_MAX) h = COLGRID_MAX;
+    if (w * h < 2)
+        return NULL;
+
+    CColGrid *g = (CColGrid *)CMemoryMgr::Malloc(sizeof(CColGrid) + m_nNoOfTriangles * sizeof(uint16), 0);
+    if (!g)
+        return NULL;
+    uint8 *cellOf = (uint8 *)CMemoryMgr::Malloc(m_nNoOfTriangles, 0);
+    if (!cellOf)
+    {
+        CMemoryMgr::Free(g);
+        return NULL;
+    }
+
+    g->numCells = w * h;
+    g->numTris = m_nNoOfTriangles;
+    g->triangles = m_pTriangleArray;
+
+    int32 count[COLGRID_MAX * COLGRID_MAX];
+    for (int32 c = 0; c < w * h; c++)
+    {
+        count[c] = 0;
+        g->cellBox[c][0] = g->cellBox[c][1] = 1.0e30f;
+        g->cellBox[c][2] = g->cellBox[c][3] = -1.0e30f;
+    }
+
+    for (int32 i = 0; i < m_nNoOfTriangles; i++)
+    {
+        const CColTriangle &t = m_pTriangleArray[i];
+        const CollisionVector &va = m_pTriCompressedVectorArray[t.m_nIndex1];
+        const CollisionVector &vb = m_pTriCompressedVectorArray[t.m_nIndex2];
+        const CollisionVector &vc = m_pTriCompressedVectorArray[t.m_nIndex3];
+        float ax = va.x * s, bx = vb.x * s, cx = vc.x * s;
+        float ay = va.y * s, by = vb.y * s, cy = vc.y * s;
+        float midx = (ax + bx + cx) * (1.0f / 3.0f);
+        float midy = (ay + by + cy) * (1.0f / 3.0f);
+        int32 gx = (int32)((midx - minx) / cell);
+        int32 gy = (int32)((midy - miny) / cell);
+        if (gx < 0) gx = 0;
+        if (gx >= w) gx = w - 1;
+        if (gy < 0) gy = 0;
+        if (gy >= h) gy = h - 1;
+        int32 k = gy * w + gx;
+        cellOf[i] = (uint8)k;
+        count[k]++;
+        float *cb = g->cellBox[k];
+        if (ax < cb[0]) cb[0] = ax;
+        if (bx < cb[0]) cb[0] = bx;
+        if (cx < cb[0]) cb[0] = cx;
+        if (ay < cb[1]) cb[1] = ay;
+        if (by < cb[1]) cb[1] = by;
+        if (cy < cb[1]) cb[1] = cy;
+        if (ax > cb[2]) cb[2] = ax;
+        if (bx > cb[2]) cb[2] = bx;
+        if (cx > cb[2]) cb[2] = cx;
+        if (ay > cb[3]) cb[3] = ay;
+        if (by > cb[3]) cb[3] = by;
+        if (cy > cb[3]) cb[3] = cy;
+    }
+
+    uint16 pos = 0;
+    uint16 fill[COLGRID_MAX * COLGRID_MAX];
+    for (int32 c = 0; c < w * h; c++)
+    {
+        g->start[c] = fill[c] = pos;
+        pos = (uint16)(pos + count[c]);
+    }
+    g->start[w * h] = pos;
+
+    for (int32 i = 0; i < m_nNoOfTriangles; i++)
+        g->tris[fill[cellOf[i]]++] = (uint16)i;
+
+    CMemoryMgr::Free(cellOf);
+    return g;
+}
+#endif
 
 // the vectors are compressed here, 1/128 to a unit (CompressedFloat.h)
 void CCollisionData::GetTrianglePoint(CVector &pt, int32 index) const
@@ -295,8 +421,19 @@ void CCollisionData::GetShadTrianglePoint(CVector &pt, int32 index) const
 
 void CCollisionData::RemoveTrianglePlanes()
 {
+#if defined(PLATFORM_PSP)
+    if (m_pTrianglePlaneArray)
+    {
+        uint8 *base = (uint8 *)m_pTrianglePlaneArray - 16;
+        CColGrid *g = *(CColGrid **)base;
+        if (g)
+            CMemoryMgr::Free(g);
+        CMemoryMgr::Free(base);
+    }
+#else
     if (m_pTrianglePlaneArray)
         CMemoryMgr::Free(m_pTrianglePlaneArray);
+#endif
     m_pTrianglePlaneArray = NULL;
 }
 

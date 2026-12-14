@@ -29,6 +29,42 @@ float CSprite::m_f2DNearScreenZ;
 float CSprite::m_f2DFarScreenZ;
 float CSprite::m_fRecipNearClipPlane;
 
+#if defined(PLATFORM_PSP)
+static RwIm2DVertex *pspSpriteCapture;
+static bool pspSpriteCaptured;
+
+void CSprite::PspCaptureNext(RwIm2DVertex *dst)
+{
+    pspSpriteCapture = dst;
+    pspSpriteCaptured = false;
+}
+
+bool CSprite::PspCaptured()
+{
+    bool c = pspSpriteCaptured;
+    pspSpriteCapture = NULL;
+    pspSpriteCaptured = false;
+    return c;
+}
+
+static void PspDrawOrCaptureSpriteFan()
+{
+    if (pspSpriteCapture)
+    {
+        pspSpriteCapture[0] = verts[0];
+        pspSpriteCapture[1] = verts[1];
+        pspSpriteCapture[2] = verts[2];
+        pspSpriteCapture[3] = verts[0];
+        pspSpriteCapture[4] = verts[2];
+        pspSpriteCapture[5] = verts[3];
+        pspSpriteCapture = NULL;
+        pspSpriteCaptured = true;
+        return;
+    }
+    RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, verts, SPRITE_NUM_VERTICES);
+}
+#endif
+
 void CSprite::Initialise()
 {
 }
@@ -339,7 +375,11 @@ void CSprite::RenderOneXLUSprite(float ScreenX, float ScreenY, float ScreenZ, fl
     RwIm2DVertexSetU(&verts[3], u[3], RecipZ);
     RwIm2DVertexSetV(&verts[3], v[3], RecipZ);
 
+#if defined(PLATFORM_PSP)
+    PspDrawOrCaptureSpriteFan();
+#else
     RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, verts, SPRITE_NUM_VERTICES);
+#endif
 }
 
 void CSprite::RenderBufferedOneXLUSprite_Rotate_Aspect(float ScreenX, float ScreenY, float ScreenZ, float SizeX,
@@ -577,7 +617,11 @@ void CSprite::RenderOneXLUSprite_Rotate_Aspect(float ScreenX, float ScreenY, flo
     RwIm2DVertexSetU(&verts[3], u[3], RecipZ);
     RwIm2DVertexSetV(&verts[3], v[3], RecipZ);
 
+#if defined(PLATFORM_PSP)
+    PspDrawOrCaptureSpriteFan();
+#else
     RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, verts, SPRITE_NUM_VERTICES);
+#endif
 }
 
 void CSprite::RenderBufferedOneXLUSprite_Rotate_Dimension(float ScreenX, float ScreenY, float ScreenZ, float SizeX,
@@ -751,7 +795,11 @@ void CSprite::RenderOneXLUSprite_Rotate_Dimension(float ScreenX, float ScreenY, 
     RwIm2DVertexSetU(&verts[3], u[3], RecipZ);
     RwIm2DVertexSetV(&verts[3], v[3], RecipZ);
 
+#if defined(PLATFORM_PSP)
+    PspDrawOrCaptureSpriteFan();
+#else
     RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, verts, SPRITE_NUM_VERTICES);
+#endif
 }
 
 void CSprite::RenderBufferedOneXLUSprite_Rotate_2Colours(float ScreenX, float ScreenY, float ScreenZ, float SizeX,
@@ -979,7 +1027,11 @@ void CSprite::RenderOneXLUSprite_Rotate_2Colours(float ScreenX, float ScreenY, f
     RwIm2DVertexSetU(&verts[3], u[3], RecipZ);
     RwIm2DVertexSetV(&verts[3], v[3], RecipZ);
 
+#if defined(PLATFORM_PSP)
+    PspDrawOrCaptureSpriteFan();
+#else
     RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, verts, SPRITE_NUM_VERTICES);
+#endif
 }
 
 void CSprite::RenderBufferedOneXLUSprite2D(float ScreenX, float ScreenY, float SizeX, float SizeY,

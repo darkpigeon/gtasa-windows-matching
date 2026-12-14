@@ -605,6 +605,7 @@ bool Unshare(RwRaster *raster, RwPspRaster *ext)
     ext->palette = palette;
     ext->ownsData = 1;
     rwPspForgetRaster(raster);  // (the device's texture cache had the shared address)
+    rwPspBakeInvalidate();
     return true;
 }
 
@@ -671,6 +672,8 @@ void rwPspResetTexScaleCache()
         EmitTexScale();
     }
 }
+
+void rwPspInvalidateTexScaleCache() { texScaleValid = false; }
 
 // ---- the raster plugin ----
 
@@ -1168,6 +1171,7 @@ bool rwPspRasterToVram(RwRaster *raster, unsigned int reserveBytes)
     ext->vram = 1;
     ext->ownsData = 1;
     rwPspForgetRaster(raster);
+    rwPspBakeInvalidate();
     return true;
 }
 

@@ -1646,6 +1646,68 @@ bool CCollision::TestLineOfSight(const CColLine &line, const CMatrix &mat, CColM
 
     CalculateTrianglePlanes(pColData);
 
+#if defined(PLATFORM_PSP)
+    {
+        const CColTrianglePlane *pl = pColData->m_pTrianglePlaneArray;
+        const CColTriangle *tris = pColData->m_pTriangleArray;
+        const CollisionVector *verts = pColData->m_pTriCompressedVectorArray;
+        const CVector &l0 = lineTransform.m_vecStart, &l1 = lineTransform.m_vecEnd;
+        const float lminx = MIN(l0.x, l1.x) - 1.0e-4f, lmaxx = MAX(l0.x, l1.x) + 1.0e-4f;
+        const float lminy = MIN(l0.y, l1.y) - 1.0e-4f, lmaxy = MAX(l0.y, l1.y) + 1.0e-4f;
+        const float s = 1.0f / COMPRESSED_TRANSLATION_SCALE;
+        const CColGrid *g = pColData->PspGetGrid();
+        int32 cell = 0, k = 0, kEnd = 0;
+        for (;;)
+        {
+            int32 i;
+            if (g)
+            {
+                if (k >= kEnd)
+                {
+                    for (; cell < g->numCells; cell++)
+                    {
+                        const float *b = g->cellBox[cell];
+                        if (lmaxx < b[0] || lminx > b[2] || lmaxy < b[1] || lminy > b[3])
+                            continue;
+                        if (g->start[cell] < g->start[cell + 1])
+                            break;
+                    }
+                    if (cell >= g->numCells)
+                        break;
+                    k = g->start[cell];
+                    kEnd = g->start[cell + 1];
+                    cell++;
+                }
+                i = g->tris[k++];
+            }
+            else
+            {
+                if (k >= pColData->m_nNoOfTriangles)
+                    break;
+                i = k++;
+            }
+
+            float d0 = pl[i].CalcPoint(l0);
+            float d1 = pl[i].CalcPoint(l1);
+            if (d0 * d1 > 0.0f)
+                continue;
+            const CColTriangle &t = tris[i];
+            float ax = verts[t.m_nIndex1].x * s, bx = verts[t.m_nIndex2].x * s, cx = verts[t.m_nIndex3].x * s;
+            if (lminx > ax && lminx > bx && lminx > cx) continue;
+            if (lmaxx < ax && lmaxx < bx && lmaxx < cx) continue;
+            float ay = verts[t.m_nIndex1].y * s, by = verts[t.m_nIndex2].y * s, cy = verts[t.m_nIndex3].y * s;
+            if (lminy > ay && lminy > by && lminy > cy) continue;
+            if (lmaxy < ay && lmaxy < by && lmaxy < cy) continue;
+
+            if ((bSeeThroughStuff && g_surfaceInfos.IsSeeThrough(t.m_nSurfaceType)) ||
+                (bShootThroughStuff && g_surfaceInfos.IsShootThrough(t.m_nSurfaceType)))
+                continue;
+
+            if (TestLineTriangle(lineTransform, verts, t, pl[i]))
+                return true;
+        }
+    }
+#else
     for (int32 i = 0; i < pColData->m_nNoOfTriangles; i++)
     {
         if ((bSeeThroughStuff && g_surfaceInfos.IsSeeThrough(pColData->m_pTriangleArray[i].m_nSurfaceType)) ||
@@ -1656,6 +1718,7 @@ bool CCollision::TestLineOfSight(const CColLine &line, const CMatrix &mat, CColM
                              pColData->m_pTrianglePlaneArray[i]))
             return true;
     }
+#endif
     return false;
 }
 
@@ -1699,6 +1762,69 @@ bool CCollision::ProcessLineOfSight(const CColLine &line, const CMatrix &mat, CC
 
     CalculateTrianglePlanes(pColData);
 
+#if defined(PLATFORM_PSP)
+    {
+        const CColTrianglePlane *pl = pColData->m_pTrianglePlaneArray;
+        const CColTriangle *tris = pColData->m_pTriangleArray;
+        const CollisionVector *verts = pColData->m_pTriCompressedVectorArray;
+        const CVector &l0 = lineTransform.m_vecStart, &l1 = lineTransform.m_vecEnd;
+        const float lminx = MIN(l0.x, l1.x) - 1.0e-4f, lmaxx = MAX(l0.x, l1.x) + 1.0e-4f;
+        const float lminy = MIN(l0.y, l1.y) - 1.0e-4f, lmaxy = MAX(l0.y, l1.y) + 1.0e-4f;
+        const float s = 1.0f / COMPRESSED_TRANSLATION_SCALE;
+        const CColGrid *g = pColData->PspGetGrid();
+        int32 cell = 0, k = 0, kEnd = 0;
+        for (;;)
+        {
+            int32 i;
+            if (g)
+            {
+                if (k >= kEnd)
+                {
+                    for (; cell < g->numCells; cell++)
+                    {
+                        const float *b = g->cellBox[cell];
+                        if (lmaxx < b[0] || lminx > b[2] || lmaxy < b[1] || lminy > b[3])
+                            continue;
+                        if (g->start[cell] < g->start[cell + 1])
+                            break;
+                    }
+                    if (cell >= g->numCells)
+                        break;
+                    k = g->start[cell];
+                    kEnd = g->start[cell + 1];
+                    cell++;
+                }
+                i = g->tris[k++];
+            }
+            else
+            {
+                if (k >= pColData->m_nNoOfTriangles)
+                    break;
+                i = k++;
+            }
+
+            float d0 = pl[i].CalcPoint(l0);
+            float d1 = pl[i].CalcPoint(l1);
+            if (d0 * d1 > 0.0f)
+                continue;
+            const CColTriangle &t = tris[i];
+            float ax = verts[t.m_nIndex1].x * s, bx = verts[t.m_nIndex2].x * s, cx = verts[t.m_nIndex3].x * s;
+            if (lminx > ax && lminx > bx && lminx > cx) continue;
+            if (lmaxx < ax && lmaxx < bx && lmaxx < cx) continue;
+            float ay = verts[t.m_nIndex1].y * s, by = verts[t.m_nIndex2].y * s, cy = verts[t.m_nIndex3].y * s;
+            if (lminy > ay && lminy > by && lminy > cy) continue;
+            if (lmaxy < ay && lmaxy < by && lmaxy < cy) continue;
+
+            if (bSeeThroughStuff && g_surfaceInfos.IsSeeThrough(t.m_nSurfaceType))
+                continue;
+            if (bShootThroughStuff && g_surfaceInfos.IsShootThrough(t.m_nSurfaceType))
+                continue;
+
+            if (ProcessLineTriangle(lineTransform, verts, t, pl[i], colPoint, fRatio, NULL))
+                ms_iProcessLineNumCrossings++;
+        }
+    }
+#else
     for (int32 i = 0; i < pColData->m_nNoOfTriangles; i++)
     {
         if (bSeeThroughStuff && g_surfaceInfos.IsSeeThrough(pColData->m_pTriangleArray[i].m_nSurfaceType))
@@ -1710,6 +1836,7 @@ bool CCollision::ProcessLineOfSight(const CColLine &line, const CMatrix &mat, CC
                                 pColData->m_pTrianglePlaneArray[i], colPoint, fRatio, NULL))
             ms_iProcessLineNumCrossings++;
     }
+#endif
 
     if (fRatio < fCollisionRatio)
     {
@@ -1927,6 +2054,65 @@ bool CCollision::ProcessVerticalLine(const CColLine &Line, const CMatrix &mat, C
     CalculateTrianglePlanes(pColData);
     TempStoredPoly.bValidPolyStored = false;
 
+#if defined(PLATFORM_PSP)
+    {
+        const CColTrianglePlane *pl = pColData->m_pTrianglePlaneArray;
+        const CColTriangle *tris = pColData->m_pTriangleArray;
+        const CollisionVector *verts = pColData->m_pTriCompressedVectorArray;
+        const CVector &l0 = TempLine.m_vecStart, &l1 = TempLine.m_vecEnd;
+        const float lminx = MIN(l0.x, l1.x) - 1.0e-4f, lmaxx = MAX(l0.x, l1.x) + 1.0e-4f;
+        const float lminy = MIN(l0.y, l1.y) - 1.0e-4f, lmaxy = MAX(l0.y, l1.y) + 1.0e-4f;
+        const float s = 1.0f / COMPRESSED_TRANSLATION_SCALE;
+        const CColGrid *g = pColData->PspGetGrid();
+        int32 cell = 0, k = 0, kEnd = 0;
+        for (;;)
+        {
+            if (g)
+            {
+                if (k >= kEnd)
+                {
+                    for (; cell < g->numCells; cell++)
+                    {
+                        const float *b = g->cellBox[cell];
+                        if (lmaxx < b[0] || lminx > b[2] || lmaxy < b[1] || lminy > b[3])
+                            continue;
+                        if (g->start[cell] < g->start[cell + 1])
+                            break;
+                    }
+                    if (cell >= g->numCells)
+                        break;
+                    k = g->start[cell];
+                    kEnd = g->start[cell + 1];
+                    cell++;
+                }
+                i = g->tris[k++];
+            }
+            else
+            {
+                if (k >= pColData->m_nNoOfTriangles)
+                    break;
+                i = k++;
+            }
+
+            float d0 = pl[i].CalcPoint(l0);
+            float d1 = pl[i].CalcPoint(l1);
+            if (d0 * d1 > 0.0f)
+                continue;
+            const CColTriangle &t = tris[i];
+            float ax = verts[t.m_nIndex1].x * s, bx = verts[t.m_nIndex2].x * s, cx = verts[t.m_nIndex3].x * s;
+            if (lminx > ax && lminx > bx && lminx > cx) continue;
+            if (lmaxx < ax && lmaxx < bx && lmaxx < cx) continue;
+            float ay = verts[t.m_nIndex1].y * s, by = verts[t.m_nIndex2].y * s, cy = verts[t.m_nIndex3].y * s;
+            if (lminy > ay && lminy > by && lminy > cy) continue;
+            if (lmaxy < ay && lmaxy < by && lmaxy < cy) continue;
+
+            if (bSeeThroughStuff && g_surfaceInfos.IsSeeThrough(t.m_nSurfaceType))
+                continue;
+
+            ProcessLineTriangle(TempLine, verts, t, pl[i], colPoint, fRatio, &TempStoredPoly);
+        }
+    }
+#else
     for (i = 0; i < pColData->m_nNoOfTriangles; i++)
     {
         if (bSeeThroughStuff && g_surfaceInfos.IsSeeThrough(pColData->m_pTriangleArray[i].m_nSurfaceType))
@@ -1935,6 +2121,7 @@ bool CCollision::ProcessVerticalLine(const CColLine &Line, const CMatrix &mat, C
         ProcessLineTriangle(TempLine, pColData->m_pTriCompressedVectorArray, pColData->m_pTriangleArray[i],
                             pColData->m_pTrianglePlaneArray[i], colPoint, fRatio, &TempStoredPoly);
     }
+#endif
 
     if (fRatio < fCollisionRatio)
     {
@@ -2265,11 +2452,23 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
         {
             for (i = 0; i < pColDataB->GetNoOfColModelSections(); i++)
             {
+#if defined(PLATFORM_PSP)
+                if (nNoOfTriangleIndicesB >= MAX_COLMODEL_TEST_TRIANGLES - 1)
+                    break;
+#endif
                 const CColModelSection &section = pColDataB->GetColModelSection(i);
                 if (TestSphereBox(sphereBoundA, section.bb))
                 {
+#if defined(PLATFORM_PSP)
+                    const float rEps = sphereBoundA.m_fRadius + 1.0e-4f;
+#endif
                     for (j = section.startIndex; j <= section.endIndex; j++)
                     {
+#if defined(PLATFORM_PSP)
+                        float d = pPlanesB[j].CalcPoint(sphereBoundA.m_vecCentre);
+                        if (d > rEps || d < -rEps)
+                            continue;
+#endif
                         if (TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
                                                pColDataB->m_pTriangleArray[j], pColDataB->m_pTrianglePlaneArray[j]))
                         {
@@ -2285,6 +2484,50 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
         }
         else
         {
+#if defined(PLATFORM_PSP)
+            const float cx = sphereBoundA.m_vecCentre.x, cy = sphereBoundA.m_vecCentre.y;
+            const float r = sphereBoundA.m_fRadius, rEps = r + 1.0e-4f;
+            const CColGrid *g = pColDataB->PspGetGrid();
+            if (g)
+            {
+                for (int32 c = 0; c < g->numCells && nNoOfTriangleIndicesB < MAX_COLMODEL_TEST_TRIANGLES - 1; c++)
+                {
+                    const float *b = g->cellBox[c];
+                    if (cx + rEps < b[0] || cx - rEps > b[2] || cy + rEps < b[1] || cy - rEps > b[3])
+                        continue;
+                    for (int32 k = g->start[c]; k < g->start[c + 1]; k++)
+                    {
+                        i = g->tris[k];
+                        float d = pPlanesB[i].CalcPoint(sphereBoundA.m_vecCentre);
+                        if (d > rEps || d < -rEps)
+                            continue;
+                        if (TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
+                                               pColDataB->m_pTriangleArray[i], pPlanesB[i]))
+                        {
+                            aTriangleIndicesB[nNoOfTriangleIndicesB++] = i;
+                            if (nNoOfTriangleIndicesB >= MAX_COLMODEL_TEST_TRIANGLES - 1)
+                                break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (i = 0; i < pColDataB->m_nNoOfTriangles; i++)
+                {
+                    float d = pPlanesB[i].CalcPoint(sphereBoundA.m_vecCentre);
+                    if (d > rEps || d < -rEps)
+                        continue;
+                    if (TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
+                                           pColDataB->m_pTriangleArray[i], pPlanesB[i]))
+                    {
+                        aTriangleIndicesB[nNoOfTriangleIndicesB++] = i;
+                        if (nNoOfTriangleIndicesB >= MAX_COLMODEL_TEST_TRIANGLES - 1)
+                            break;
+                    }
+                }
+            }
+#else
             for (i = 0; i < pColDataB->m_nNoOfTriangles; i++)
             {
                 if (TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
@@ -2297,6 +2540,7 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                         break;
                 }
             }
+#endif
         }
     }
 
@@ -2597,6 +2841,51 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
         {
             CalculateTrianglePlanes(&colModelA);
 
+#if defined(PLATFORM_PSP)
+            const CColTrianglePlane *plA = pColDataA->m_pTrianglePlaneArray;
+            const float cx = sphereBoundB.m_vecCentre.x, cy = sphereBoundB.m_vecCentre.y;
+            const float rEps = sphereBoundB.m_fRadius + 1.0e-4f;
+            const CColGrid *gA = pColDataA->PspGetGrid();
+            if (gA)
+            {
+                for (int32 c = 0; c < gA->numCells && nNoOfTriangleIndicesA < MAX_COLMODEL_TEST_TRIANGLES - 1; c++)
+                {
+                    const float *b = gA->cellBox[c];
+                    if (cx + rEps < b[0] || cx - rEps > b[2] || cy + rEps < b[1] || cy - rEps > b[3])
+                        continue;
+                    for (int32 k = gA->start[c]; k < gA->start[c + 1]; k++)
+                    {
+                        i = gA->tris[k];
+                        float d = plA[i].CalcPoint(sphereBoundB.m_vecCentre);
+                        if (d > rEps || d < -rEps)
+                            continue;
+                        if (TestSphereTriangle(sphereBoundB, pColDataA->m_pTriCompressedVectorArray,
+                                               pColDataA->m_pTriangleArray[i], plA[i]))
+                        {
+                            aTriangleIndicesA[nNoOfTriangleIndicesA++] = i;
+                            if (nNoOfTriangleIndicesA >= MAX_COLMODEL_TEST_TRIANGLES - 1)
+                                break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (i = 0; i < pColDataA->m_nNoOfTriangles; i++)
+                {
+                    float d = plA[i].CalcPoint(sphereBoundB.m_vecCentre);
+                    if (d > rEps || d < -rEps)
+                        continue;
+                    if (TestSphereTriangle(sphereBoundB, pColDataA->m_pTriCompressedVectorArray,
+                                           pColDataA->m_pTriangleArray[i], plA[i]))
+                    {
+                        aTriangleIndicesA[nNoOfTriangleIndicesA++] = i;
+                        if (nNoOfTriangleIndicesA >= MAX_COLMODEL_TEST_TRIANGLES - 1)
+                            break;
+                    }
+                }
+            }
+#else
             for (i = 0; i < pColDataA->m_nNoOfTriangles; i++)
             {
                 if (TestSphereTriangle(sphereBoundB, pColDataA->m_pTriCompressedVectorArray,
@@ -2609,6 +2898,7 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                         break;
                 }
             }
+#endif
         }
 
         for (i = 0; i < pColDataA->m_nNoOfBoxes; i++)
@@ -3540,6 +3830,57 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB, CEntity *pEn
             }
             else
             {
+#if defined(PLATFORM_PSP)
+                const CColGrid *g = pColData->PspGetGrid();
+                if (g)
+                {
+                    const float rMax = MAX(sphA.m_fRadius, sphB.m_fRadius) + 1.0e-4f;
+                    const float sminx = MIN(sphA.m_vecCentre.x, sphB.m_vecCentre.x) - rMax;
+                    const float smaxx = MAX(sphA.m_vecCentre.x, sphB.m_vecCentre.x) + rMax;
+                    const float sminy = MIN(sphA.m_vecCentre.y, sphB.m_vecCentre.y) - rMax;
+                    const float smaxy = MAX(sphA.m_vecCentre.y, sphB.m_vecCentre.y) + rMax;
+                    for (int32 c = 0; c < g->numCells; c++)
+                    {
+                        const float *b = g->cellBox[c];
+                        if (smaxx < b[0] || sminx > b[2] || smaxy < b[1] || sminy > b[3])
+                            continue;
+                        for (int32 k = g->start[c]; k < g->start[c + 1]; k++)
+                        {
+                            int32 i = g->tris[k];
+                            CColTriangle *pTriangle = &pTriangles[i];
+                            CColTrianglePlane *pPlane = &pPlanes[i];
+                            if (SphereCastVersusVsPoly(&sphA, &sphB, pTriangle, pPlane, pVertices))
+                            {
+                                if (*pNumCacheEntries >= NUM_COL_CACHE_ENTRIES - 1)
+                                    return true;
+                                if (!bCollided)
+                                {
+                                    pCache[*pNumCacheEntries].AddNewEnt(pEntity);
+                                    bCollided = true;
+                                }
+                                else
+                                    pCache[*pNumCacheEntries].AddNewEnt(NULL);
+                                pCache[(*pNumCacheEntries)++].AddNewTri(i);
+                            }
+                            if (bTryDoubleSided && CMaths::Abs(pPlane->GetNormalZ()) < zTolDoubleSided &&
+                                SphereCastVersusVsPoly(&sphB, &sphA, pTriangle, pPlane, pVertices))
+                            {
+                                if (*pNumCacheEntries >= NUM_COL_CACHE_ENTRIES - 1)
+                                    return true;
+                                if (!bCollided)
+                                {
+                                    pCache[*pNumCacheEntries].AddNewEnt(pEntity);
+                                    bCollided = true;
+                                }
+                                else
+                                    pCache[*pNumCacheEntries].AddNewEnt(NULL);
+                                pCache[(*pNumCacheEntries)++].AddNewTri(COL_CACHE_TRI_BACK - i);
+                            }
+                        }
+                    }
+                }
+                else
+#endif
                 for (int32 i = pColData->m_nNoOfTriangles - 1; i >= 0; i--)
                 {
                     CColTriangle *pTriangle = &pTriangles[i];

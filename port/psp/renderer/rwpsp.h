@@ -123,6 +123,21 @@ void rwPspDrawArray(int prim, int vtype, int count, const void *indices, const v
 void rwPspKickGe();
 void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext);
 void rwPspResetTexScaleCache();
+void rwPspInvalidateTexScaleCache();
+// Baked static model GE CALL subroutines (after reVC-psp's bakePool)
+void rwPspBakeInvalidate();
+bool rwPspBakeCanUse();
+uint32_t rwPspBakeContextKey(bool lit, uint32_t ambientGe, uint32_t geomFlags);
+unsigned int *rwPspBakeRecordStart(bool lit);
+uint32_t *rwPspBakeRecordEnd(unsigned int *start);
+bool rwPspBakeReplay(uint32_t *baked, bool lit);
+extern uint32_t rwPspBakeEpoch;
+extern uint32_t rwPspBakeStats[6];
+// 2D HUD display-list capture and half-rate replay (after reVC-psp's overlayBegin/End/Replay)
+void rwPspOverlayBegin();
+void rwPspOverlayEnd();
+bool rwPspOverlayReplay();
+void rwPspOverlayInvalidate();
 // memory in the frame's display list (sceGuGetMemory), for vertices drawn this frame
 // memory in this frame's display list. kind: what it's for (the log's breakdown, and its reserve: the 3D's
 // RWPSP_LIST_3D and RWPSP_LIST_CLIP stop well before the list's end, so the HUD and the 2D, drawn last, still fit)
@@ -197,6 +212,7 @@ void rwPspPipesClose();
 // when it's lit
 bool rwPspSetupLights(RpAtomic *atomic, RpWorldSector *sector);
 void rwPspInvalidateLightCache();
+void rwPspInvalidateMaterialCache(bool resetLights);
 void rwPspDisableDiffuseLights();
 // the material's colour and the lights' maths on the GE (after reVC-psp's setMaterialLighting)
 void rwPspSetMaterial(const RwRGBA &colour, const RwSurfaceProperties &surface, RwUInt32 geometryFlags, bool prelit,
@@ -262,6 +278,14 @@ struct RwPspInstance
     RwPspTessCell *cells;
     RwPspTessChunk *chunks;
     int numCells, numChunks;
+    // Baked GE CALL display-list subroutines (up to 4 contexts per instance)
+    uint32_t *bake[4];
+    uint32_t bakeKey[4];
+    uint32_t bakeEpoch[4];
+    uint32_t bakeRecEpoch;
+    uint32_t bakeTris;
+    uint16_t bakeDraws;
+    uint8_t bakeNext, bakeRecords;
 };
 
 RwPspInstance *rwPspInstanceGeometry(RpAtomic *atomic, RpGeometry *geometry, bool skinned);

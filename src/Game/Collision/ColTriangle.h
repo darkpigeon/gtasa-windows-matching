@@ -80,4 +80,10 @@ public:
     // compressed like the vertices, 1/128 to a unit; the parentheses are SphereCastVersusVsPoly's (#2213). After
     // GetNormalZ, as in libGTASA's DWARF (ColTriangle.h:97, :98) and the original's copies (Collision.obj 411d60, 411d80)
     float GetNormalOffset() const { return (m_compressedNormalOffset / COMPRESSED_TRANSLATION_SCALE); }
+#if defined(PLATFORM_PSP)
+    float CalcPoint(const CVector &pt) const
+    {
+        return pt.x * GetNormalX() + pt.y * GetNormalY() + pt.z * GetNormalZ() - GetNormalOffset();
+    }
+#endif
 };

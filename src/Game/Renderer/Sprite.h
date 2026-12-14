@@ -109,6 +109,10 @@ public:
     static void InitSpriteBuffer2D();
     static void InitSpriteBuffer();
     static void FlushSpriteBuffer();
+#if defined(PLATFORM_PSP)
+    static void PspCaptureNext(RwIm2DVertex *dst);
+    static bool PspCaptured();
+#endif
 private:
     static void CheckSpriteBufferLoad();
 };

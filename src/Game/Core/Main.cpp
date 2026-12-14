@@ -1,5 +1,7 @@
 #if defined(PLATFORM_PSP)
 #include "../../../port/psp/platform/psptune.h"  // the PSP's draw distance, shadows and frame profiler
+#include "../FrontEnd/MenuSystem.h"
+#include "../FrontEnd/Radar.h"
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -1013,6 +1015,62 @@ void FrontendIdle()
     DoRWStuffEndOfFrame();
 }
 
+#if defined(PLATFORM_PSP)
+extern void rwPspOverlayBegin();
+extern void rwPspOverlayEnd();
+extern bool rwPspOverlayReplay();
+extern void rwPspOverlayInvalidate();
+
+// Half-rate 2D HUD replay (pspTune.halfRateHud / fast_hud): builds the radar, HUD and text every other frame and
+// replays the relocated GE display list in between, falling back to live every-frame rendering when aiming, using
+// scopes/1st-person cameras, navigating in-game shop/garage menus, or paused.
+static void PspRender2dStuff()
+{
+    static bool drewLast;
+    static float skippedStep;
+
+    bool live = !pspTune.halfRateHud || TIMER_PAUSED || CMenuSystem::NumMenusInUse() != 0 ||
+                CReplay::Mode == REPLAY_MODE_PLAYBACK;
+    Int16 mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+    if (mode == CCam::MODE_SNIPER || mode == CCam::MODE_SNIPER_RUNABOUT || mode == CCam::MODE_1STPERSON ||
+        mode == CCam::MODE_ROCKETLAUNCHER || mode == CCam::MODE_ROCKETLAUNCHER_HS ||
+        mode == CCam::MODE_ROCKETLAUNCHER_RUNABOUT || mode == CCam::MODE_ROCKETLAUNCHER_RUNABOUT_HS ||
+        mode == CCam::MODE_M16_1STPERSON || mode == CCam::MODE_M16_1STPERSON_RUNABOUT ||
+        mode == CCam::MODE_HELICANNON_1STPERSON || mode == CCam::MODE_CAMERA ||
+        mode == CCam::MODE_AIMWEAPON || mode == CCam::MODE_AIMWEAPON_FROMCAR || mode == CCam::MODE_AIMWEAPON_ATTACHED)
+        live = true;
+    CPlayerPed *pl = FindPlayerPed();
+    if (pl && pl->GetWeaponLockOnTarget())
+        live = true;
+
+    if (!live && drewLast && rwPspOverlayReplay())
+    {
+        // 3D mission cylinders & target arrows are placed from inside CHud::Draw: keep registering them on odd frames
+        if (CHud::m_Wants_To_Draw_3dMarkers == true && !TheCamera.m_WideScreenOn)
+            CRadar::Draw3dMarkers();
+        drewLast = false;
+        skippedStep += CTimer::ms_fTimeStep;
+        return;
+    }
+
+    float ts = CTimer::ms_fTimeStep;
+    if (skippedStep > 0.0f)
+    {
+        CTimer::SetTimeStep(ts + skippedStep);
+        skippedStep = 0.0f;
+    }
+    if (live)
+        rwPspOverlayInvalidate();
+    else
+        rwPspOverlayBegin();
+    Render2dStuff();
+    if (!live)
+        rwPspOverlayEnd();
+    CTimer::ms_fTimeStep = ts;
+    drewLast = true;
+}
+#endif
+
 void Idle(void *param)
 {
     // A fix of PC's own frame pacing (#4932, GTA_FIXES: docs/decompiling.md). GetCurrentTimeInMilleseconds is the time
@@ -1150,13 +1208,18 @@ void Idle(void *param)
 
         TheCamera.RenderMotionBlur();
 
-        Render2dStuff();
 #if defined(PLATFORM_PSP)
+        PspRender2dStuff();
         PSPPROF_LAP(PSPPROF_2D);
+#else
+        Render2dStuff();
 #endif
     }
     else
     {
+#if defined(PLATFORM_PSP)
+        rwPspOverlayInvalidate();
+#endif
         CDraw::CalculateAspectRatio();
         CameraSize(Scene.camera, NULL, CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f)), CDraw::GetAspectRatio());
         CVisibilityPlugins::SetRenderWareCamera(Scene.camera);

@@ -26,6 +26,7 @@
 
 #include <math.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1184,6 +1185,17 @@ static void PspLogHeartbeat()
                (float)c[PSPCOUNT_REINSTANCED] / f, (float)c[PSPCOUNT_ANIM_FULL] / f, (float)c[PSPCOUNT_ANIM_FAR] / f,
                (float)c[PSPCOUNT_ANIM_ADVANCED] / f, (float)c[PSPCOUNT_POSED] / f, (float)c[PSPCOUNT_REBASED] / f,
                (float)c[PSPCOUNT_SKIN_BATCHES] / f, (float)c[PSPCOUNT_SKIN_BONES] / f);
+        {
+            extern uint32_t rwPspBakeStats[6];
+            static uint32_t lastBake[6];
+            pspLog("time: bake: %.1f replayed/frame (of %.1f static, %.1f clipped), %u recorded, %u rejected, %u pool resets\n",
+                   (float)(rwPspBakeStats[1] - lastBake[1]) / f, (float)(rwPspBakeStats[4] - lastBake[4]) / f,
+                   (float)(rwPspBakeStats[5] - lastBake[5]) / f,
+                   (unsigned int)(rwPspBakeStats[0] - lastBake[0]),
+                   (unsigned int)(rwPspBakeStats[2] - lastBake[2]),
+                   (unsigned int)(rwPspBakeStats[3] - lastBake[3]));
+            memcpy(lastBake, rwPspBakeStats, sizeof(lastBake));
+        }
         memset(pspProfSum, 0, sizeof(pspProfSum));
         memset(pspCountSum, 0, sizeof(pspCountSum));
         pspProfSumFrames = pspProfSumUs = 0;

@@ -57,6 +57,21 @@ struct CColModelSection
     int16 endIndex;
 };
 
+#if defined(PLATFORM_PSP)
+// Spatial 8x8 XY triangle grid for large ground/building collision models (after reVC-psp's CColGrid): stored out-of-band
+// 16 bytes before m_pTrianglePlaneArray so sizeof(CCollisionData) and SetLinkPtr remain untouched.
+#define COLGRID_MAX 8
+struct CColGrid
+{
+    int32 numCells;
+    int32 numTris;
+    void *triangles;
+    float cellBox[COLGRID_MAX * COLGRID_MAX][4];
+    uint16 start[COLGRID_MAX * COLGRID_MAX + 1];
+    uint16 tris[1];
+};
+#endif
+
 // 0x30 bytes (CColModel::AllocateData's new): Android's members, without m_modelSec
 class CCollisionData
 {
@@ -117,6 +132,16 @@ public:
     {
         return ((const CColModelSection *)((int32 *)m_pTriangleArray - 1))[-1 - i];
     }
+#if defined(PLATFORM_PSP)
+    CColGrid *PspGetGrid() const
+    {
+        if (!m_pTrianglePlaneArray)
+            return NULL;
+        CColGrid *g = *(CColGrid **)((uint8 *)m_pTrianglePlaneArray - 16);
+        return (g && g->numTris == m_nNoOfTriangles && g->triangles == (void *)m_pTriangleArray) ? g : NULL;
+    }
+    CColGrid *PspBuildGrid();
+#endif
 };
 
 // 0x30 bytes, the col model pool's stride

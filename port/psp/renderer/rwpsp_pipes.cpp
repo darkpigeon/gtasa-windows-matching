@@ -768,6 +768,14 @@ void rwPspInvalidateLightCache()
     matCacheValid = false;
 }
 
+void rwPspInvalidateMaterialCache(bool resetLights)
+{
+    lightingState = -1;
+    matCacheValid = false;
+    if (resetLights)
+        lightCache.n = -1;
+}
+
 void rwPspDisableDiffuseLights()
 {
     if (lightCache.n != 0) {
@@ -1379,6 +1387,7 @@ void BuildChunks(RwPspInstance *inst)
             rwPspDeferFree(inst->indices);
             inst->indices = list;
             inst->chunkIndices = NULL;
+            memset(inst->bake, 0, sizeof(inst->bake));
         } else {
             inst->chunkIndices = list;
         }
@@ -1768,12 +1777,118 @@ void rwPspEndAtomic(RwPspInstance *inst)
         rwPspSetUVTransform(1.0f, 1.0f, 0.0f, 0.0f);
 }
 
+namespace {
+
+uint32_t BakeKeyFor(const RwPspInstance *inst, RwUInt32 flags, bool lit)
+{
+    uint32_t amb = lit ? ((uint32_t)ClampByte(ambientLight.red) | ((uint32_t)ClampByte(ambientLight.green) << 8) |
+                          ((uint32_t)ClampByte(ambientLight.blue) << 16))
+                       : 0u;
+    uint32_t k = rwPspBakeContextKey(lit, amb, flags);
+    bool textured = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0;
+    for (int m = 0; m < inst->numMeshes; m++) {
+        const RwPspMesh &mesh = inst->meshes[m];
+        RpMaterial *mat = mesh.material;
+        RwTexture *tex = textured ? mat->texture : NULL;
+        RwRaster *ras = tex ? tex->raster : NULL;
+        RwRaster *top = ras ? (ras->parent ? ras->parent : ras) : NULL;
+        const RwPspRaster *ext = top ? RWPSPRASTER(top) : NULL;
+        uint32_t dataAddr = ext ? (uint32_t)(uintptr_t)ext->data : 0u;
+        uint32_t palAddr = ext ? (uint32_t)(uintptr_t)ext->palette : 0u;
+        k = (k ^ dataAddr) * 0x01000193u;
+        k = (k ^ palAddr) * 0x01000193u;
+        uint32_t mc = (uint32_t)mat->color.red | ((uint32_t)mat->color.green << 8) |
+                      ((uint32_t)mat->color.blue << 16) | ((uint32_t)mat->color.alpha << 24);
+        k = (k ^ mc) * 0x01000193u;
+        uint32_t tf = tex ? ((uint32_t)tex->filterAddressing & 0xffffu) : 0u;
+        k = (k ^ ((tf << 1) | (mesh.vertexAlpha ? 1u : 0u))) * 0x01000193u;
+        if (lit) {
+            union {
+                float f;
+                uint32_t u;
+            } sa, sd;
+            sa.f = mat->surfaceProps.ambient;
+            sd.f = mat->surfaceProps.diffuse;
+            k = (k ^ sa.u ^ (sd.u * 0x9e3779b1u)) * 0x01000193u;
+        }
+    }
+    return k;
+}
+
+}  // namespace
+
 void rwPspDrawInstance(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *inst, RwUInt32 flags, bool lit)
 {
     if (!rwPspBeginAtomic(atomic, geometry, inst, lit))
         return;
+    uint32_t key = 0;
+    unsigned int *rec = NULL;
+    if (!inst->skinned) {
+        rwPspBakeStats[4]++;
+        if (activeClip.active) {
+            rwPspBakeStats[5]++;
+        } else if (rwPspBakeCanUse()) {
+            bool allow = true;
+            bool textured = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0;
+            if (textured) {
+                for (int m = 0; m < inst->numMeshes; m++) {
+                    RwTexture *tex = inst->meshes[m].material->texture;
+                    RwRaster *ras = tex ? tex->raster : NULL;
+                    RwRaster *top = ras ? (ras->parent ? ras->parent : ras) : NULL;
+                    if (top && top->cType == rwRASTERTYPECAMERA) {
+                        allow = false;
+                        break;
+                    }
+                }
+            }
+            if (allow) {
+                key = BakeKeyFor(inst, flags, lit);
+                bool found = false;
+                for (int i = 0; i < 4; i++) {
+                    if (inst->bake[i] && inst->bakeEpoch[i] == rwPspBakeEpoch && inst->bakeKey[i] == key) {
+                        if (rwPspBakeReplay(inst->bake[i], lit)) {
+                            rwPspDrawCalls += inst->bakeDraws;
+                            rwPspTriangles += inst->bakeTris;
+                            rwPspEndAtomic(inst);
+                            return;
+                        }
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    if (inst->bakeRecEpoch != rwPspBakeEpoch) {
+                        inst->bakeRecEpoch = rwPspBakeEpoch;
+                        inst->bakeRecords = 0;
+                    }
+                    if (inst->bakeRecords < 12)
+                        rec = rwPspBakeRecordStart(lit);
+                }
+            }
+        }
+    }
+    unsigned int draws0 = rwPspDrawCalls, tris0 = rwPspTriangles;
     for (int m = 0; m < inst->numMeshes; m++)
         rwPspDrawMesh(inst, m, flags, lit);
+    if (rec) {
+        uint32_t *b = rwPspBakeRecordEnd(rec);
+        if (b) {
+            int slot = -1;
+            for (int i = 0; i < 4 && slot < 0; i++)
+                if (!inst->bake[i] || inst->bakeEpoch[i] != rwPspBakeEpoch)
+                    slot = i;
+            if (slot < 0) {
+                slot = inst->bakeNext;
+                inst->bakeNext = (inst->bakeNext + 1) & 3;
+            }
+            inst->bake[slot] = b;
+            inst->bakeKey[slot] = key;
+            inst->bakeEpoch[slot] = rwPspBakeEpoch;
+            inst->bakeDraws = (uint16_t)(rwPspDrawCalls - draws0);
+            inst->bakeTris = rwPspTriangles - tris0;
+            inst->bakeRecords++;
+        }
+    }
     rwPspEndAtomic(inst);
 }
 

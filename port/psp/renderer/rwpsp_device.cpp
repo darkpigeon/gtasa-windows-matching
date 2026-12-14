@@ -102,6 +102,9 @@ unsigned int frameUse[RWPSP_LIST_KINDS];  // this frame's list by kind
 bool frameDropped;                        // something didn't fit this frame
 unsigned int *stallSent;                  // last stall address sent to the GE
 int drawsSinceStall;                      // draws queued since the last stall update
+unsigned int *overlayStart;               // 2D HUD capture start inside displayList, NULL when not recording
+
+void BakeFrameStart();
 
 // the room each kind leaves at the list's end: the 3D stops 160 KB short, the 2D (the HUD, the menus, the post
 // effects) 16 KB, so a frame that runs out still gets its HUD
@@ -224,6 +227,8 @@ void EnsureFrame()
     pspProf[PSPPROF_GEWAIT] += pspTimeUs() - start;
     // the GE is done with every list so far: what waited for it can go
     FlushDeferredFrees();
+    BakeFrameStart();
+    overlayStart = NULL;
     sceGuStart(GU_DIRECT, displayList);
     CacheTheList();
     SetDefaultGeState();
@@ -261,6 +266,7 @@ void FinishFrame()
     wbHold = 0;
     stallSent = NULL;
     drawsSinceStall = 0;
+    overlayStart = NULL;
     listCached = false;
     frameOpen = false;
     flipPending = true;
@@ -381,6 +387,7 @@ void rwPspForgetRaster(RwRaster *raster)
         rwPspState.textureRaster = NULL;
     if (contextRaster == raster)
         contextRaster = NULL;
+    rwPspOverlayInvalidate();
     stateDirty = true;
 }
 
@@ -414,7 +421,7 @@ void *rwPspFrameMemory(unsigned int bytes, int kind)
     frameUse[kind] += bytes;
     if (wbHold == 0)
         wbHold = CachedAddr(gu_list->current);
-    return sceGuGetMemory(bytes);
+    return (void *)CachedAddr(sceGuGetMemory(bytes));
 }
 
 unsigned short rwPspIm2DDepth(float z)
@@ -735,6 +742,273 @@ void rwPspSetIdentityWorld()
 {
     static const ScePspFMatrix4 identity = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
     rwPspSetModel(identity);
+}
+
+// ---- baked static models (GE CALL subroutines) & half-rate 2D HUD overlay cache ----
+
+#ifdef GTASA_PSP_LITE
+#define BAKE_POOL_BYTES (224 * 1024)
+#define OVERLAY_MAX_WORDS (64 * 1024 / 4)
+#else
+#define BAKE_POOL_BYTES (448 * 1024)
+#define OVERLAY_MAX_WORDS (96 * 1024 / 4)
+#endif
+
+uint32_t rwPspBakeEpoch = 1;
+uint32_t rwPspBakeStats[6];  // recorded, replayed, rejected, pool resets, eligible, clipped
+
+namespace {
+
+bool bakeEnabled = true;
+uint32_t *bakePool;
+uint32_t bakePoolWords, bakeUsed;
+bool bakeFull;
+
+uint32_t *overlayBuf;
+uint32_t overlayWords;
+bool overlayValid;
+
+void BakeFrameStart()
+{
+    if (!bakePool && bakeEnabled) {
+        bakePool = (uint32_t *)memalign(64, BAKE_POOL_BYTES);
+        bakePoolWords = bakePool ? (BAKE_POOL_BYTES / 4) : 0;
+        if (!bakePool)
+            bakeEnabled = false;
+    }
+    if (bakeFull) {
+        // GE finished the previous frame in GeSync() above: safe to recycle the pool
+        bakeUsed = 0;
+        bakeFull = false;
+        if (++rwPspBakeEpoch == 0)
+            rwPspBakeEpoch = 1;
+        rwPspBakeStats[3]++;
+    }
+}
+
+void BakeEnsureFog()
+{
+    if (rwPspState.fog && rwPspCamera.camera) {
+        float fogNear = rwPspCamera.camera->fogPlane, fogFar = rwPspCamera.camera->farPlane;
+        if (fogFar <= fogNear + 1.0f)
+            fogFar = fogNear + 1.0f;
+        unsigned int colour = RwToGeColour(rwPspState.fogColour);
+        if (ge.fogNear != fogNear || ge.fogFar != fogFar || ge.fogColour != colour) {
+            sceGuFog(fogNear, fogFar, colour);
+            ge.fogNear = fogNear;
+            ge.fogFar = fogFar;
+            ge.fogColour = colour;
+        }
+    }
+}
+
+void BakeForgetState()
+{
+    float fn = ge.fogNear, ff = ge.fogFar;
+    unsigned int fc = ge.fogColour;
+    ResetGeCache();
+    ge.fogNear = fn;
+    ge.fogFar = ff;
+    ge.fogColour = fc;
+    rwPspInvalidateTexScaleCache();
+    stateDirty = true;
+}
+
+}  // namespace
+
+void rwPspBakeInvalidate()
+{
+    if (++rwPspBakeEpoch == 0)
+        rwPspBakeEpoch = 1;
+}
+
+bool rwPspBakeCanUse()
+{
+    return bakeEnabled && !bakeFull && !listFull && overlayStart == NULL && drawTarget == NULL;
+}
+
+uint32_t rwPspBakeContextKey(bool lit, uint32_t ambientGe, uint32_t geomFlags)
+{
+    const RwPspState &s = rwPspState;
+    uint32_t gf = ((geomFlags & rpGEOMETRYPRELIT) ? 1u : 0u) |
+                  ((geomFlags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) ? 2u : 0u) |
+                  ((geomFlags & rpGEOMETRYMODULATEMATERIALCOLOR) ? 4u : 0u) |
+                  (pspTune.cutouts ? 8u : 0u);
+    uint32_t k = (lit ? 1u : 0u) | ((uint32_t)s.srcBlend << 1) | ((uint32_t)s.destBlend << 5) |
+                 ((uint32_t)s.alphaFunc << 9) | ((s.zTest ? 1u : 0u) << 12) | ((s.zWrite ? 1u : 0u) << 13) |
+                 ((uint32_t)s.cull << 14) | ((s.fog ? 1u : 0u) << 16) | ((s.alphaRef & 0xffu) << 17) | (gf << 25);
+    return k ^ ((lit ? ambientGe : 0u) * 0x9e3779b1u);
+}
+
+unsigned int *rwPspBakeRecordStart(bool lit)
+{
+    EnsureFrame();
+    if (!rwPspBakeCanUse() || !bakePool)
+        return NULL;
+    BakeEnsureFog();
+    BakeForgetState();
+    rwPspInvalidateMaterialCache(!lit);
+    return gu_list->current;
+}
+
+uint32_t *rwPspBakeRecordEnd(unsigned int *start)
+{
+    unsigned int *end = gu_list->current;
+    if (!start || listFull || frameDropped || end <= start)
+        return NULL;
+    uint32_t n = (uint32_t)(end - start);
+    uint32_t lo = listBegin & 0x0fffffffu, hi = lo + LIST_SIZE;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t c = start[i] >> 24;
+        // Reject jumps, calls, returns, or list ends
+        if (c == 8 || c == 9 || c == 10 || c == 11 || c == 12 || c == 15) {
+            rwPspBakeStats[2]++;
+            return NULL;
+        }
+        if (c == 16 && i + 1 < n) {
+            uint32_t c2 = start[i + 1] >> 24;
+            uint32_t a = ((start[i] & 0xf0000u) << 8) | (start[i + 1] & 0xffffffu);
+            if ((c2 == 1 || c2 == 2) && a >= lo && a < hi) {
+                rwPspBakeStats[2]++;
+                return NULL;
+            }
+        }
+    }
+    if (bakeUsed + n + 1 > bakePoolWords) {
+        bakeFull = true;
+        return NULL;
+    }
+    uint32_t *b = bakePool + bakeUsed;
+    memcpy(b, start, n * 4);
+    b[n] = 11u << 24;  // RET
+    sceKernelDcacheWritebackRange(b, (n + 1) * 4);
+    bakeUsed += (n + 1 + 15) & ~15u;  // 64-byte cache-line alignment
+    rwPspBakeStats[0]++;
+    return b;
+}
+
+bool rwPspBakeReplay(uint32_t *baked, bool lit)
+{
+    EnsureFrame();
+    if (listFull || (uint32_t)(uintptr_t)(gu_list->current + 16) > listEndAddr)
+        return false;
+    BakeEnsureFog();
+    unsigned int *p = gu_list->current;
+    uint32_t a = (uint32_t)(uintptr_t)baked & 0x0fffffffu;
+    *p++ = (16u << 24) | ((a >> 8) & 0xf0000u);
+    *p++ = (10u << 24) | (a & 0xffffffu);  // CALL
+    gu_list->current = p;
+    BakeForgetState();
+    rwPspInvalidateMaterialCache(!lit);
+    rwPspBakeStats[1]++;
+    if (++drawsSinceStall >= 16)
+        rwPspKickGe();
+    return true;
+}
+
+void rwPspOverlayInvalidate() { overlayValid = false; }
+
+void rwPspOverlayBegin()
+{
+    EnsureFrame();
+    overlayStart = NULL;
+    if (listFull || (unsigned int)sceGuCheckList() + 32 * 1024 > LIST_SIZE)
+        return;
+    if (!overlayBuf) {
+        overlayBuf = (uint32_t *)memalign(64, OVERLAY_MAX_WORDS * 4);
+        if (!overlayBuf)
+            return;
+    }
+    overlayStart = gu_list->current;
+    ResetGeCache();
+    rwPspInvalidateTexScaleCache();
+    rwPspInvalidateLightCache();
+    stateDirty = true;
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_FOG);
+    ge.fog = 0;
+}
+
+void rwPspOverlayEnd()
+{
+    unsigned int *end = gu_list->current;
+    unsigned int *start = overlayStart;
+    overlayStart = NULL;
+    overlayValid = false;
+    if (!start || listFull || frameDropped || end <= start)
+        return;
+    uint32_t n = (uint32_t)(end - start);
+    if (n + 1 > OVERLAY_MAX_WORDS)
+        return;
+    const uint32_t *src = (const uint32_t *)start;
+    uint32_t *dst = overlayBuf;
+    uint32_t from = (uint32_t)(uintptr_t)start & 0x0fffffffu;
+    uint32_t to = (uint32_t)(uintptr_t)end & 0x0fffffffu;
+    uint32_t base = (uint32_t)(uintptr_t)overlayBuf & 0x0fffffffu;
+    uint32_t i = 0;
+    while (i < n) {
+        uint32_t w = src[i];
+        uint32_t c = w >> 24;
+        // GE CALL stack is 1 level deep: never allow nested CALL/RET/BJUMP/END/FINISH inside overlayBuf
+        if (c == 9 || c == 10 || c == 11 || c == 12 || c == 15)
+            return;
+        if (c == 16 && i + 1 < n) {
+            uint32_t w2 = src[i + 1];
+            uint32_t c2 = w2 >> 24;
+            if (c2 == 9 || c2 == 10 || c2 == 11 || c2 == 12 || c2 == 15)
+                return;
+            if (c2 == 1 || c2 == 2 || c2 == 8) {
+                uint32_t a = ((w & 0xf0000u) << 8) | (w2 & 0xffffffu);
+                if (a >= from && a <= to) {
+                    uint32_t na = a - from + base;
+                    dst[i] = (16u << 24) | ((na >> 8) & 0xf0000u);
+                    dst[i + 1] = (c2 << 24) | (na & 0xffffffu);
+                    if (c2 == 8) {
+                        // Inline vertex/index block allocated via sceGuGetMemory: copy payload verbatim
+                        uint32_t j = (a - from) / 4;
+                        if (j < i + 2 || j > n)
+                            return;
+                        memcpy(&dst[i + 2], &src[i + 2], (j - i - 2) * 4);
+                        i = j;
+                        continue;
+                    }
+                } else {
+                    if (c2 == 8)
+                        return;  // unexpected jump outside captured range
+                    dst[i] = w;
+                    dst[i + 1] = w2;
+                }
+                i += 2;
+                continue;
+            }
+        }
+        dst[i++] = w;
+    }
+    dst[n] = 11u << 24;  // RET
+    sceKernelDcacheWritebackRange(overlayBuf, (n + 1) * 4);
+    overlayWords = n + 1;
+    overlayValid = true;
+}
+
+bool rwPspOverlayReplay()
+{
+    if (!overlayValid || !overlayBuf)
+        return false;
+    EnsureFrame();
+    if (listFull || (uint32_t)(uintptr_t)(gu_list->current + 16) > listEndAddr)
+        return false;
+    unsigned int *p = gu_list->current;
+    uint32_t a = (uint32_t)(uintptr_t)overlayBuf & 0x0fffffffu;
+    *p++ = (16u << 24) | ((a >> 8) & 0xf0000u);
+    *p++ = (10u << 24) | (a & 0xffffffu);  // CALL
+    gu_list->current = p;
+    ResetGeCache();
+    rwPspInvalidateTexScaleCache();
+    rwPspInvalidateLightCache();
+    stateDirty = true;
+    if (++drawsSinceStall >= 16)
+        rwPspKickGe();
+    return true;
 }
 
 // ---- cameras ----

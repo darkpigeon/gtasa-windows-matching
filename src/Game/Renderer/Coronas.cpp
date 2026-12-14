@@ -196,9 +196,40 @@ void CRegisteredCorona::Update()
                                                      CORONA_FADE_MS_PER_TIME_STEP) -
                                                floor((CTimer::GetPreviousTimeInMilliseconds() & TIMER_PHASE_MASK) *
                                                      (double)FadeSpeed / CORONA_FADE_MS_PER_TIME_STEP)));
+#if defined(PLATFORM_PSP)
+    static uint8 pspCoronaBlocked[MAX_NUM_CORONAS];
+    bool losBlocked = false;
+    if (LOSCheck)
+    {
+        if (CCoronas::SunBlockedByClouds && Identifier == SPECIALCORONA_SUNCORONA)
+        {
+            losBlocked = true;
+        }
+        else
+        {
+            uint32 slot = (uint32)(this - &CCoronas::aCoronas[0]);
+            if (slot < MAX_NUM_CORONAS)
+            {
+                if (JustCreated || ((CTimer::m_FrameCounter + slot) & 3) == 0)
+                {
+                    pspCoronaBlocked[slot] = !CWorld::GetIsLineOfSightClear(
+                        Coordinates, CVector(TheCamera.GetPosition()), true, false, false, false, false, false, false);
+                }
+                losBlocked = pspCoronaBlocked[slot] != 0;
+            }
+            else
+            {
+                losBlocked = !CWorld::GetIsLineOfSightClear(Coordinates, CVector(TheCamera.GetPosition()), true, false,
+                                                            false, false, false, false, false);
+            }
+        }
+    }
+    if (losBlocked)
+#else
     if (LOSCheck && ((CCoronas::SunBlockedByClouds && Identifier == SPECIALCORONA_SUNCORONA) ||
                      !CWorld::GetIsLineOfSightClear(Coordinates, CVector(TheCamera.GetPosition()), true, false, false,
                                                     false, false, false, false)))
+#endif
     {
         FadedIntensity = CMaths::Max(0.0f, FadedIntensity - FadeStep);
     }
@@ -267,6 +298,62 @@ void CCoronas::Update()
             aCoronas[Index].Update();
     }
 }
+
+#if defined(PLATFORM_PSP)
+// Additive coronas (blend ONE/ONE, zWrite FALSE) commute: collect their quads and draw grouped by (RwRaster*, zTest)
+// instead of issuing one RenderWare Im2D draw call + texture state flush per corona.
+#define PSP_CORONA_BATCH 96
+static RwIm2DVertex pspCoronaVerts[PSP_CORONA_BATCH * 6];
+static RwIm2DVertex pspCoronaChunk[PSP_CORONA_BATCH * 6];
+static RwRaster *pspCoronaRaster[PSP_CORONA_BATCH];
+static bool pspCoronaZTest[PSP_CORONA_BATCH];
+static int pspCoronaN;
+
+static void PspCoronaFlush()
+{
+    bool done[PSP_CORONA_BATCH];
+    for (int i = 0; i < pspCoronaN; i++)
+        done[i] = false;
+    for (int i = 0; i < pspCoronaN; i++)
+    {
+        if (done[i])
+            continue;
+        RwRaster *raster = pspCoronaRaster[i];
+        bool ztest = pspCoronaZTest[i];
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)(ztest ? TRUE : FALSE));
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, raster);
+        int n = 0;
+        for (int j = i; j < pspCoronaN; j++)
+        {
+            if (done[j] || pspCoronaRaster[j] != raster || pspCoronaZTest[j] != ztest)
+                continue;
+            done[j] = true;
+            memcpy(&pspCoronaChunk[n * 6], &pspCoronaVerts[j * 6], 6 * sizeof(RwIm2DVertex));
+            n++;
+        }
+        if (n)
+            RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRILIST, pspCoronaChunk, n * 6);
+    }
+    pspCoronaN = 0;
+}
+
+static void PspCoronaCapture()
+{
+    if (pspCoronaN == PSP_CORONA_BATCH)
+        PspCoronaFlush();
+    CSprite::PspCaptureNext(&pspCoronaVerts[pspCoronaN * 6]);
+}
+
+static void PspCoronaAdd(RwRaster *raster, bool ztest)
+{
+    if (CSprite::PspCaptured())
+    {
+        pspCoronaRaster[pspCoronaN] = raster;
+        pspCoronaZTest[pspCoronaN] = ztest;
+        pspCoronaN++;
+    }
+}
+#endif
 
 void CCoronas::Render()
 {
@@ -369,8 +456,10 @@ void CCoronas::Render()
                             if (aCoronas[Index].Identifier == SPECIALCORONA_SUNCORE)
                                 ShinyDudeScreen.z = RwCameraGetFarClipPlane(Scene.camera) * 0.95f;
 
+#if !defined(PLATFORM_PSP)
                             RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
                             RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(aCoronas[Index].pTex));
+#endif
 
                             CVector Coordinates = coronaCoords;
                             CVector PullBack = Coordinates - TheCamera.GetPosition();
@@ -385,11 +474,17 @@ void CCoronas::Render()
                                 // SizeY isn't in the DWARF. Passed straight, as Android has it, cl
                                 // multiplies ScaleY by FogEffect first
                                 float SizeY = aCoronas[Index].Size * ScaleY * FogEffect;
+#if defined(PLATFORM_PSP)
+                                PspCoronaCapture();
+#endif
                                 CSprite::RenderOneXLUSprite_Rotate_Aspect(
                                     ShinyDudeScreen.x, ShinyDudeScreen.y, ShinyDudeScreen.z,
                                     aCoronas[Index].Size * ScaleX, SizeY,
                                     aCoronas[Index].Red / FogEffect, aCoronas[Index].Green / FogEffect,
                                     aCoronas[Index].Blue / FogEffect, Intensity16, RecipZ * 20.0f, 0.0f, 255);
+#if defined(PLATFORM_PSP)
+                                PspCoronaAdd(RwTextureGetRaster(aCoronas[Index].pTex), true);
+#endif
                             }
                         }
 
@@ -413,6 +508,32 @@ void CCoronas::Render()
                             RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
                                              RwTextureGetRaster(gpCoronaTexture[CORONATYPE_SHINYSTAR]));
 
+#if defined(PLATFORM_PSP)
+                            // Hoist loop-invariant LOS check: PC tested the exact same segment 26 times per flare!
+                            CColPoint flareColPoint;
+                            CEntity *pFlareHitEntity;
+                            bool flareClear = !CWorld::ProcessLineOfSight(
+                                coronaCoords, TheCamera.GetPosition(), flareColPoint, pFlareHitEntity, false, true,
+                                true, false, false, false, false, true);
+                            if (flareClear)
+                            {
+                                while (pFlareDef->Sprite)
+                                {
+                                    RwRGBA TempCol;
+                                    TempCol.red = aCoronas[Index].Red * pFlareDef->RedMult * Mult;
+                                    TempCol.green = aCoronas[Index].Green * pFlareDef->GreenMult * Mult;
+                                    TempCol.blue = aCoronas[Index].Blue * pFlareDef->BlueMult * Mult;
+                                    TempCol.alpha = 255;
+
+                                    CSprite::RenderBufferedOneXLUSprite2D(
+                                        pFlareDef->Position * (ShinyDudeScreen.x - HalfScreenWidth) + HalfScreenWidth,
+                                        pFlareDef->Position * (ShinyDudeScreen.y - HalfScreenHeight) + HalfScreenHeight,
+                                        SCALE_HUD_X(pFlareDef->Size * 4.0f), SCALE_HUD_Y(pFlareDef->Size * 4.0f),
+                                        TempCol, 255, 255);
+                                    pFlareDef++;
+                                }
+                            }
+#else
                             while (pFlareDef->Sprite)
                             {
                                 RwRGBA TempCol;
@@ -440,6 +561,7 @@ void CCoronas::Render()
 
                                 pFlareDef++;
                             }
+#endif
 
                             RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
 
@@ -493,6 +615,9 @@ void CCoronas::Render()
     }
 
     CSprite::FlushSpriteBuffer();
+#if defined(PLATFORM_PSP)
+    PspCoronaFlush();
+#endif
 }
 
 void CCoronas::RenderReflections()
