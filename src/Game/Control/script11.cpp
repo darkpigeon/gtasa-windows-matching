@@ -406,24 +406,24 @@ void CStreamedScripts::ReadStreamedScriptData()
 
     pCurrentProgramCounter = CTheScripts::ScriptSpace;
     pCurrentProgramCounter += 3;
-    JumpTo = *(Int32 *)pCurrentProgramCounter;
+    JumpTo = SCRIPT_INT32_AT(pCurrentProgramCounter);
     pCurrentProgramCounter += 4;
     pCurrentProgramCounter = &CTheScripts::ScriptSpace[JumpTo];
 
     pCurrentProgramCounter += 3;
-    JumpTo = *(Int32 *)pCurrentProgramCounter;
+    JumpTo = SCRIPT_INT32_AT(pCurrentProgramCounter);
     pCurrentProgramCounter += 4;
     pCurrentProgramCounter = &CTheScripts::ScriptSpace[JumpTo];
 
     pCurrentProgramCounter += 3;
-    JumpTo = *(Int32 *)pCurrentProgramCounter;
+    JumpTo = SCRIPT_INT32_AT(pCurrentProgramCounter);
     pCurrentProgramCounter += 4;
     pCurrentProgramCounter = &CTheScripts::ScriptSpace[JumpTo];
 
     pCurrentProgramCounter += 3;
     JumpTo = CTheScripts::ReadInt32FromScript(pCurrentProgramCounter);
     pCurrentProgramCounter++;
-    SizeOfLargestStreamedScript = *(Int32 *)pCurrentProgramCounter;
+    SizeOfLargestStreamedScript = SCRIPT_INT32_AT(pCurrentProgramCounter);
     pCurrentProgramCounter += 4;
 
     int32 num;

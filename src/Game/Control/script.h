@@ -904,6 +904,20 @@ inline void CopyUnalignedInt16(void *pDest, void *pSrc)
     memcpy(pDest, pSrc, 2);
 }
 
+// A 4-byte value read in place from the script's packed bytes (the header readers' GOTO addresses, read directly as
+// the original does). A real PSP's CPU faults on a word at an address that isn't a multiple of 4: it's copied there
+#if defined(PLATFORM_PSP)
+inline Int32 ScriptInt32At(void *pSrc)
+{
+    Int32 Value;
+    CopyUnalignedInt32(&Value, pSrc);
+    return Value;
+}
+#define SCRIPT_INT32_AT(p) ScriptInt32At(p)
+#else
+#define SCRIPT_INT32_AT(p) (*(Int32 *)(p))
+#endif
+
 inline Int32 CTheScripts::ReadInt32FromScript(UInt8 *&PC)
 {
     Int32 NewVar;
@@ -914,7 +928,13 @@ inline Int32 CTheScripts::ReadInt32FromScript(UInt8 *&PC)
 
 inline UInt16 CTheScripts::ReadUInt16FromScript(UInt8 *&PC)
 {
+#if defined(PLATFORM_PSP)
+    // (the script's bytes are packed: a real PSP's CPU faults on a halfword at an odd address, PPSSPP doesn't check)
+    UInt16 NewVar;
+    CopyUnalignedInt16(&NewVar, PC);
+#else
     UInt16 NewVar = *(UInt16 *)PC;
+#endif
     PC += 2;
     return NewVar;
 }

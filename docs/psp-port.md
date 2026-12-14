@@ -225,6 +225,10 @@ As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platf
   `code base` line says where the code was and which build it is; `port/psp/tools/crash2line.sh gta_sa_log.txt
   gta_sa gta_sa_crash.txt` turns the addresses into source files and lines with the ELF of the same build (the CI's
   `gta_sa-elf` artifact). A firmware that doesn't allow it (and PPSSPP) runs the game without; the log says so.
+  Before that, a load or store at an address its size doesn't divide (PC's code reads packed data in place, which a
+  PC allows; a real PSP's CPU raises an address error, and PPSSPP doesn't check) is done by the module a byte at a
+  time and the game goes on; each place goes to the log as an `unaligned:` line with its ELF address, to be fixed in
+  the code (the script's packed reads are: `SCRIPT_INT32_AT`, `ReadUInt16FromScript`).
 - **The freeze watchdog**: when no frame has been shown for 3 seconds, the log gets a `FREEZE` line (the main
   thread's state, how long the GE has been drawing, whether it was inside the allocator, the models waiting to load,
   the allocations refused), again every 10 seconds while it lasts.

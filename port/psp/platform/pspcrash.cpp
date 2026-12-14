@@ -35,6 +35,19 @@ extern "C" char _ftext[], _fdata[], _edata[], __bss_start[], _end[];  // the lin
 namespace {
 
 SceUID mainThread = -1;
+unsigned codeBase;  // where the game's code was loaded (the ELF's addresses are an address minus this)
+
+// The crash catcher's record of the loads and stores it did a byte at a time (an address their size doesn't divide:
+// PC's code reads packed data in place; a real PSP's CPU raises an address error, PPSSPP doesn't check), crashprx's
+// UnalignedLog: written by the kernel module, read by the watchdog, which logs each new place
+struct PspUnalignedLog
+{
+    volatile unsigned int count;
+    volatile unsigned int total;
+    unsigned int epc[32];
+    unsigned int addr[32];
+};
+PspUnalignedLog unalignedLog __attribute__((aligned(16)));
 
 // where a crashed thread is sent (it can't go back to what crashed); the crash catcher's thread writes the report
 void __attribute__((noinline)) CrashPark(void)
@@ -50,10 +63,11 @@ void __attribute__((noinline)) LogCodeBase(void)
     memset(&info, 0, sizeof(info));
     info.size = sizeof(info);
     SceUID module = sceKernelGetModuleIdByAddress((void *)&LogCodeBase);
-    if (module >= 0 && sceKernelQueryModuleInfo(module, &info) >= 0)
+    if (module >= 0 && sceKernelQueryModuleInfo(module, &info) >= 0) {
+        codeBase = (unsigned)info.text_addr;
         pspLog("code base: text %08x size %08x (module %s, logCodeBase at %08x, build %s)\n", (unsigned)info.text_addr,
                (unsigned)info.text_size, info.name, (unsigned)(uintptr_t)&LogCodeBase, GTASA_GIT_SHA);
-    else
+    } else
         pspLog("code base: unknown, logCodeBase at %08x (build %s)\n", (unsigned)(uintptr_t)&LogCodeBase,
                GTASA_GIT_SHA);
     // the program's own memory, outside the heap: its code and constants, data, and zeroed data (the game's fixed
@@ -77,15 +91,17 @@ void StartCrashCatcher(void)
     SceUID module = sceKernelLoadModule(prx, 0, NULL);
     int result = module, status = -1;
     if (module >= 0) {
-        // the report's path with its 0, then the parking loop's address
-        char args[208];
+        // the report's path with its 0, then the parking loop's address and the unaligned accesses' record's
+        char args[212];
         int len = (int)strlen(report) + 1;
-        if (len > (int)sizeof(args) - 4)
-            len = sizeof(args) - 4;
+        if (len > (int)sizeof(args) - 8)
+            len = sizeof(args) - 8;
         memcpy(args, report, len);
         unsigned park = (unsigned)(uintptr_t)CrashPark;
         memcpy(args + len, &park, 4);
-        result = sceKernelStartModule(module, len + 4, args, &status, NULL);
+        unsigned log = (unsigned)(uintptr_t)&unalignedLog;
+        memcpy(args + len + 4, &log, 4);
+        result = sceKernelStartModule(module, len + 8, args, &status, NULL);
     }
     bool working = result >= 0 && status >= 0;
     pspLog("crash catcher: %s (module %x, handler %x)%s\n", working ? "on, crashes go to gta_sa_crash.txt"
@@ -137,6 +153,33 @@ void LogThreads(void)
     }
 }
 
+// The unaligned accesses the crash catcher did since the last look: each new place (the ELF's address, for
+// crash2line.sh or psp-addr2line), and every 10 seconds the count if it grew. Written at once, past the log's buffer
+void LogUnaligned(unsigned now)
+{
+    static unsigned logged, lastTotal, lastTime;
+    unsigned count = unalignedLog.count;
+    if (count > 32)
+        count = 32;
+    for (; logged < count; logged++) {
+        char line[200];
+        unsigned epc = unalignedLog.epc[logged];
+        snprintf(line, sizeof(line),
+                 "unaligned: the code at %08x (ELF %08x) used address %08x, which its size doesn't divide: done a "
+                 "byte at a time (%u places so far)\n",
+                 epc, codeBase ? epc - codeBase : 0u, unalignedLog.addr[logged], logged + 1);
+        pspLogWriteNow(line);
+    }
+    unsigned total = unalignedLog.total;
+    if (total != lastTotal && now - lastTime >= 10000000u) {
+        char line[120];
+        snprintf(line, sizeof(line), "unaligned: %u accesses done a byte at a time so far\n", total);
+        pspLogWriteNow(line);
+        lastTotal = total;
+        lastTime = now;
+    }
+}
+
 int WatchdogMain(SceSize, void *)
 {
     pspInitFpu();
@@ -144,6 +187,7 @@ int WatchdogMain(SceSize, void *)
     for (;;) {
         sceKernelDelayThread(500000);
         unsigned now = sceKernelGetSystemTimeLow();
+        LogUnaligned(now);
         if (pspFramesDone != lastFrames || gGameState < GS_INIT_FRONTEND) {
             lastFrames = pspFramesDone;
             stuckSince = now;

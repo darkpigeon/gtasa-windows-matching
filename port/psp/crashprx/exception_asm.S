@@ -104,6 +104,8 @@
 	.extern crashRegs
 	.extern crashParkAddr
 	.extern crashFlag
+	.extern crashFixStack
+	.extern crashFixUnaligned
 
 	.global crashResumeDummy
 	.ent    crashResumeDummy
@@ -223,6 +225,17 @@ crashExceptionHandler:
 
 	sw			$sp, REG_FP($v0)
 
+# (SA port) an unaligned load or store is done by crashFixUnaligned (main.c),
+# on a stack of this module's, and the thread goes on from crashRegs
+	la		$sp, crashFixStack + 2048 - 16
+	la		$a0, crashRegs
+	jal		crashFixUnaligned
+	nop
+	bne		$v0, $0, crashExceptionResume
+	nop
+	la		$v0, crashRegs
+	lw		$sp, REG_GPR_29($v0)
+
 # (reVC) the faulting thread is a user thread: it can't run kernel code, so
 # it is sent to a loop in the game (user memory) and a kernel thread of this
 # module writes the report
@@ -294,6 +307,12 @@ crashExceptionResume:
 	and			$t0, $t0, $t1	# Clear the cause and flags before ret
 	ctc1 		$t0, FSR
 1:
+
+# (SA port) lo and hi as they were
+	lw		$3, REG_LO($v0)
+	mtlo	$3
+	lw		$3, REG_HI($v0)
+	mthi	$3
 
 #	lw		$0, REG_GPR_0($v0)
 #	lw		$1, REG_GPR_1($v0)
