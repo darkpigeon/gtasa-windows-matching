@@ -1349,10 +1349,14 @@ void CWaterLevel::RenderWater()
         // unused, as libGTASA's TweakDist, Mode, Sh1 and R: their DWARF DIEs are the subprogram's own and come
         // before Arg's, which has a location, so they are statics (TweakDist's line 2142 is inside this loop)
         static float TweakDist;
+#if defined(PLATFORM_PSP)
+        bool bDetailed = false;
+#else
         bool bDetailed = (TheCamera.GetPosition() -
                           CVector((BlockX + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
                                   (BlockY + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, 0.0f))
                              .Magnitude2D() < fDetailedSeaBedDist;
+#endif
         bool bBlockOne = true;
         bool bBlockTwo = false;
         float BlockOneXMin = 0.0f, BlockOneXMax = 1.0f;
@@ -1452,11 +1456,17 @@ void CWaterLevel::RenderWater()
 
     WaterColorDebug = WaterColor;
 
+#if defined(PLATFORM_PSP)
+    // one flat water layer with the full time-cycle water alpha instead of PC's two blended layers
+    AlphaSecond = 0;
+    AlphaMain = (UInt8)CTimeCycle::GetWaterAlpha();
+#else
     AlphaSecond = CTimeCycle::GetWaterAlpha() * 0.5f;
     Int32 Alpha = (AlphaSecond << 8) / (256 - AlphaSecond);
     AlphaMain = 255;
     if (Alpha <= 255)
         AlphaMain = Alpha;
+#endif
 
     TempBufferIndicesStored = 0;
     TempBufferVerticesStored = 0;
@@ -1886,7 +1896,9 @@ void CWaterLevel::RenderFlatWaterTriangle(Int32 X1, Int32 Y1, CRenPar P1, Int32 
     }
 
     RenderFlatWaterTriangle_OneLayer(X1, Y1, P1, X2, Y2, P2, X3, Y3, P3, WATERLAYER_MAIN);
+#if !defined(PLATFORM_PSP)
     RenderFlatWaterTriangle_OneLayer(X1, Y1, P1, X2, Y2, P2, X3, Y3, P3, WATERLAYER_SECOND);
+#endif
 }
 
 void CWaterLevel::RenderFlatWaterTriangle_OneLayer(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2, Int32 Y2, CRenPar P2,
@@ -2212,7 +2224,9 @@ void CWaterLevel::RenderFlatWaterRectangle(Int32 MinX, Int32 MaxX, Int32 Y1, Int
     }
 
     RenderFlatWaterRectangle_OneLayer(MinX, MaxX, Y1, Y2, P1, P2, P3, P4, WATERLAYER_MAIN);
+#if !defined(PLATFORM_PSP)
     RenderFlatWaterRectangle_OneLayer(MinX, MaxX, Y1, Y2, P1, P2, P3, P4, WATERLAYER_SECOND);
+#endif
 }
 
 void CWaterLevel::RenderFlatWaterRectangle_OneLayer(Int32 MinX, Int32 MaxX, Int32 Y1, Int32 Y2, CRenPar P1, CRenPar P2,

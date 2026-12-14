@@ -1587,8 +1587,13 @@ void CRenderer::ProcessLodRenderLists()
             {
                 CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
                 pEntity->m_nFlags.bDisplayedSuperLowLOD = true;
+#if defined(PLATFORM_PSP)
+                pModelInfo->SetAlpha(MI_ALPHA_OPAQUE);
+                pEntity->m_nFlags.bDistanceFade = false;
+#else
                 if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
                     pEntity->m_nFlags.bDistanceFade = true;
+#endif
                 AddEntityToRenderList(pEntity, pDoRenderList->dist);
             }
             pEntity->ResetLodRenderedCounter();
