@@ -71,6 +71,8 @@ void pspLogWriteNow(const char *text);
 void pspLogTryFlush(void);
 // the crash catcher and the freeze watchdog (pspcrash.cpp)
 void pspCrashStart(void);
+// turn off Allegrex FPU exception traps and flush denormals to zero (per thread, as reVC-psp does)
+void pspInitFpu(void);
 extern volatile unsigned int pspFramesDone;
 extern volatile int pspAllocDepth, pspMemFailures;
 unsigned int pspTimeUs(void);

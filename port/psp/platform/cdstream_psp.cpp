@@ -84,6 +84,7 @@ bool ReadAt(int image, void *buffer, unsigned int bytes, unsigned int offset)
 
 int ReaderMain(SceSize, void *)
 {
+    pspInitFpu();
     for (;;) {
         sceKernelWaitSema(queued, 1, NULL);
         if (readerStopping)

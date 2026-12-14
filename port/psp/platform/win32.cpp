@@ -30,6 +30,7 @@
 #undef getcwd
 
 #if defined(PLATFORM_PSP)
+#include "psptune.h"
 // pthreads-embedded's pthread.h declares its cleanup functions outside its extern "C" block: a C++ unit calls them by
 // their C++ names, which are passed on to the library's C ones here
 extern "C" pte_cleanup_t *pte_pop_cleanup_c(int execute) __asm__("pte_pop_cleanup");
@@ -721,6 +722,9 @@ static void ThreadEnded(void *parameter)
 
 static void *ThreadMain(void *parameter)
 {
+#if defined(PLATFORM_PSP)
+    pspInitFpu();
+#endif
     ThreadHandle *thread = static_cast<ThreadHandle *>(parameter);
     void *result;
     currentThread = thread;

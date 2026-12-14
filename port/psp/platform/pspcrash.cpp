@@ -139,6 +139,7 @@ void LogThreads(void)
 
 int WatchdogMain(SceSize, void *)
 {
+    pspInitFpu();
     unsigned lastFrames = 0, stuckSince = 0, lastReport = 0;
     for (;;) {
         sceKernelDelayThread(500000);

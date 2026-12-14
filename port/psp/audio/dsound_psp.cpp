@@ -379,6 +379,7 @@ bool silent;
 
 int MixerThread(SceSize, void *)
 {
+    pspInitFpu();
     static int mix[MIX_FRAMES * 2];
     static int16_t __attribute__((aligned(64))) out[2][MIX_FRAMES * 2];
     int which = 0;

@@ -51,6 +51,7 @@ int PowerCallback(int, int flags, void *)
 
 int CallbackThread(SceSize, void *)
 {
+    pspInitFpu();
     int cb = sceKernelCreateCallback("Exit Callback", ExitCallback, NULL);
     sceKernelRegisterExitCallback(cb);
     int power = sceKernelCreateCallback("Power Callback", PowerCallback, NULL);

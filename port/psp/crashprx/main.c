@@ -44,7 +44,7 @@ report(PspDebugRegBlock *regs)
 	int n = 0;
 	n = append(n, "GTA SA CRASH: exception cause %08x epc %08x badvaddr %08x ra %08x\n",
 		regs->cause, regs->epc, regs->badvaddr, regs->r[31]);
-	n = append(n, "sp %08x status %08x %08x %08x\n", regs->r[29], regs->status, 0, 0);
+	n = append(n, "sp %08x status %08x fsr %08x fir %08x\n", regs->r[29], regs->status, regs->fsr, regs->fir);
 	for(int i = 0; i < 32; i += 4)
 		n = append(n, "%08x %08x %08x %08x\n", regs->r[i], regs->r[i+1], regs->r[i+2], regs->r[i+3]);
 	// return addresses on the stack (the code addresses among them)

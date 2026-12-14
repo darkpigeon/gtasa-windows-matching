@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "psptune.h"
 
+#include <pspfpu.h>
 #include <pspkernel.h>
 #include <psppower.h>
 #include <psputility.h>
@@ -747,8 +748,20 @@ void pspApplyTune(void)
 
 // ---- the start ----
 
+// The Allegrex FPU traps on invalid operations, divide-by-zero, overflow, underflow and denormals when FCR31's
+// exception enables are set or FS is off (real PSP firmware leaves traps on; PPSSPP ignores them). Turn the traps
+// off and flush denormals to zero on each thread, as reVC-psp does.
+void pspInitFpu(void)
+{
+    pspFpuSetEnable(0);
+    pspFpuSetFCR31(pspFpuGetFCR31() | PSP_FPU_FS_MASK);
+}
+
 int main(int argc, char **argv)
 {
+    unsigned int fcr31Before = (unsigned int)pspFpuGetFCR31();
+    pspInitFpu();
+    unsigned int fcr31After = (unsigned int)pspFpuGetFCR31();
     mainThread = sceKernelGetThreadId();
     logLock = sceKernelCreateSema("log", 0, 1, 1, NULL);
     logStartUs = sceKernelGetSystemTimeWide();
@@ -778,6 +791,7 @@ int main(int argc, char **argv)
                PortStartDirectory(), PortUserDirectory());
     }
     LogTune();
+    pspLog("fpu: FCR31 %08x -> %08x\n", fcr31Before, fcr31After);
     pspCrashStart();
     pspLogFlush();
 
