@@ -507,19 +507,25 @@ DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distanceHigh, DWOR
     return (DWORD)result;
 }
 
+// The file's size by seeking to its end (and back). fstat isn't used: the PSP's libcglue answers it with a stat of the
+// path the file was opened with, and on a real PSP that gave sizes that weren't the file's (AUDIO\CONFIG\STRMPAKS.DAT,
+// 272 bytes, came back as 8.6 MB: CAETrackLoader read a stream table of garbage and crashed on its names). A seek is
+// the open file's own (sceIoLseek)
 DWORD WINAPI GetFileSize(HANDLE file, LPDWORD sizeHigh)
 {
     FileHandle *handle = AsFile(file);
     if (!handle)
         return INVALID_FILE_SIZE;
-    struct stat info;
-    if (fstat(handle->fd, &info) != 0) {
+    off_t position = lseek(handle->fd, 0, SEEK_CUR);
+    off_t end = position < 0 ? -1 : lseek(handle->fd, 0, SEEK_END);
+    if (position < 0 || end < 0) {
         lastError = FromErrno(errno);
         return INVALID_FILE_SIZE;
     }
+    lseek(handle->fd, position, SEEK_SET);
     if (sizeHigh)
         *sizeHigh = 0;
-    return (DWORD)info.st_size;
+    return (DWORD)end;
 }
 
 BOOL WINAPI DeleteFileA(LPCSTR name) { return unlink(ResolvePath(name).c_str()) == 0; }
