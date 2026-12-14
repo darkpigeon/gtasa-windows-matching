@@ -982,9 +982,42 @@ static int TextClose(void *cookie)
     return result;
 }
 
+#if defined(PLATFORM_PSP)
+// A relative name not found in the current folder, opened for reading, is looked for in the game's folder too: on a
+// real PSP the current folder was left in DATA (see gtasa_chdir), and CTxdStore::LoadTxd retries a TXD it can't open
+// without end (models\grass\plant1.txd: the game froze). Logged, the first 8 times
+static FILE *OpenFromGameFolder(const char *name, const char *mode)
+{
+    if (!name || !*name || strchr(name, ':') || name[0] == '/' || name[0] == '\\' || strchr(mode, 'w') ||
+        strchr(mode, 'a') || strchr(mode, '+'))
+        return NULL;
+    std::string path = std::string(PortStartDirectory()) + "/" + name;
+    std::string resolved = ResolvePath(path.c_str());
+    FILE *file = fopen(resolved.c_str(), mode);
+    static int logged;
+    if (file && logged < 8) {
+        logged++;
+        char cwd[256];
+        pspLog("file: %s isn't in the current folder (%s), opened from the game's (%s)\n", name,
+               getcwd(cwd, sizeof(cwd)) ? cwd : "?", resolved.c_str());
+    }
+    return file;
+}
+#endif
+
 FILE *gtasa_fopen(const char *name, const char *mode)
 {
     FILE *file = fopen(ResolvePath(name).c_str(), mode);
+#if defined(PLATFORM_PSP)
+    if (!file)
+        file = OpenFromGameFolder(name, mode);
+    // (with log 2, the first 150 opens: what the game opened between its chdirs)
+    static int openLogged;
+    if (pspTune.logMode >= 2 && openLogged < 150 && name && !strstr(name, "gta_sa_log")) {
+        openLogged++;
+        pspLog("file: fopen %s (%s): %s\n", name, mode, file ? "opened" : "not opened");
+    }
+#endif
     if (!file && getenv("GTASA_PORT_TRACE"))
         fprintf(stderr, "fopen: no %s (%s)\n", name, ResolvePath(name).c_str());
     if (!file || strchr(mode, 'b') || strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+'))
@@ -1019,6 +1052,10 @@ int gtasa_chdir(const char *path)
     std::string resolved = ResolvePath(path);
     char dest[256];
     if (__path_absolute(resolved.c_str(), dest, 255) < 0) {
+        if (ChdirLogged < 8) {
+            ChdirLogged++;
+            pspLog("file: chdir %s: no absolute path made of %s\n", path, resolved.c_str());
+        }
         errno = ENAMETOOLONG;
         return -1;
     }
