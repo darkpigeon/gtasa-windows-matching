@@ -253,8 +253,9 @@ int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
 
 // psp_settings.txt's version: 2 has rw_arena_kb's default of 512 (version 1, and files without a version, were written
 // with 1024, the default before 7aed13f; their 1024 becomes 512); 3 has spare_kb in place of sfx_cache_kb (whose
-// value, which only ever held memory back from the streaming budget, becomes the spare_kb it amounted to)
-#define PSP_SETTINGS_VERSION 3
+// value, which only ever held memory back from the streaming budget, becomes the spare_kb it amounted to); 4 lowers
+// GTASA_PSP_LITE's rw_arena_kb default from 512 to 128 (peak arena use in play is ~70 KB)
+#define PSP_SETTINGS_VERSION 4
 // what sfx_cache_kb held back with the converter's ADPCM sound packs (2/7 of it): the spare_kb of an older file
 #define PSP_SPARE_FROM_SFX_CACHE(kb) ((kb) * 2 / 7)
 
@@ -308,7 +309,11 @@ static void TuneDefaults(PspTune *t)
     t->crowdMode = 1;
     t->farBones = 1;
     t->vfpu = 1;
+#ifdef GTASA_PSP_LITE
+    t->rwArenaKB = 128;
+#else
     t->rwArenaKB = 512;
+#endif
     t->settingsVersion = PSP_SETTINGS_VERSION;
     t->lodFirst = 1;
     t->aimButtons = 1;
@@ -425,6 +430,10 @@ void pspLoadTune(void)
         pspTune.rwArenaKB = 512;
     if (pspTune.settingsVersion < 3 && oldSfxCacheKB >= 0)
         pspTune.spareKB = PSP_SPARE_FROM_SFX_CACHE(oldSfxCacheKB < 512 ? 512 : oldSfxCacheKB);
+#ifdef GTASA_PSP_LITE
+    if (pspTune.settingsVersion < 4 && pspTune.rwArenaKB == 512)
+        pspTune.rwArenaKB = 128;
+#endif
     if (pspTune.settingsVersion < PSP_SETTINGS_VERSION) {
         pspTune.settingsVersion = PSP_SETTINGS_VERSION;
         migrated = true;
@@ -495,7 +504,11 @@ void pspMemMark(const char *what)
 // RenderWare's resource arena, which RwEngineInit makes (skeleton.cpp): at least 256 KB
 unsigned int pspRwArenaBytes(void)
 {
+#ifdef GTASA_PSP_LITE
+    int kb = pspTune.rwArenaKB < 128 ? 128 : pspTune.rwArenaKB;
+#else
     int kb = pspTune.rwArenaKB < 256 ? 256 : pspTune.rwArenaKB;
+#endif
     return (unsigned int)kb * 1024;
 }
 

@@ -44,7 +44,8 @@ int __wrap_sceGeListUpdateStallAddr(int qid, void *stall);
 }
 
 #ifdef GTASA_PSP_LITE
-#define LIST_SIZE (768 * 1024)
+// Real-PSP peak GE list usage in dense gameplay is ~163 KB; 320 KB leaves ~2x headroom while saving 448 KB of .bss
+#define LIST_SIZE (320 * 1024)
 #else
 #define LIST_SIZE (1536 * 1024)
 #endif

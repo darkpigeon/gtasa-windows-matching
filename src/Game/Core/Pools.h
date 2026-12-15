@@ -30,6 +30,20 @@ class CVehicle;
 
 // CPools::Initialise's pool sizes. Real names unknown: neither Android's text nor libGTASA's DWARF names them (Android
 // has the same literals, with larger PtrNode, building and dummy pools); named in Android's NUM_ convention
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+// Trimmed pool caps for PSP-1000 (24 MB user RAM), sized with headroom above observed gameplay peaks (~726 KB saved)
+#define NUM_PTRNODE_SINGLES 59000
+#define NUM_PTRNODE_DOUBLES 3200
+#define NUM_ENTRYINFONODES 500
+#define NUM_PEDS 48
+#define NUM_VEHICLES 36
+#define NUM_BUILDINGS 11800
+#define NUM_OBJECTS 220
+#define NUM_DUMMIES 1850
+#define NUM_COLMODELS 10650
+#define NUM_TASKS 200
+#define NUM_EVENTS 80
+#else
 #define NUM_PTRNODE_SINGLES 70000  // real name unknown
 #define NUM_PTRNODE_DOUBLES 3200  // real name unknown
 #define NUM_ENTRYINFONODES 500  // real name unknown
@@ -46,6 +60,7 @@ class CVehicle;
 #endif
 #define NUM_TASKS 500  // real name unknown
 #define NUM_EVENTS 200  // real name unknown
+#endif
 #define NUM_POINTROUTES 64  // real name unknown
 #define NUM_PATROLROUTES 32  // real name unknown
 #define NUM_NODEROUTES 64  // real name unknown
