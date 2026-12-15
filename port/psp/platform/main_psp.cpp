@@ -539,11 +539,15 @@ int pspStreamingBudget(void)
     // the fixed data still to come after stream.ini is read (the IPLs' buildings, the paths, the collision's boxes),
     // the audio's and a reserve, then spare_kb
 #ifdef GTASA_PSP_LITE
+    // Unpacked RW geometry/textures expand ~1.4-1.5x over .IMG sizes on heap; keep the auto streaming budget tight so
+    // CStreaming::MakeSpaceFor evicts well before the 24 MB PSP-1000 user heap runs dry during LoadScene/gameplay.
     int budget = free - 6 * 1024 - 1024 - pspTune.spareKB;
     if (pspTune.audio)
         budget -= 512;
-    if (budget < 4 * 1024)
-        budget = 4 * 1024;
+    if (budget < 2 * 1024)
+        budget = 2 * 1024;
+    if (budget > 2560)
+        budget = 2560;
 #else
     // (the fixed data and reserve were 12 MB: a Ryder and Tagging up Turf run, cutscenes included, never had less than
     // 11.8 MB free in play while the streaming churned at its budget, so 2 MB of them went to the streaming)
@@ -621,6 +625,47 @@ static void LogRefusal(const char *call, size_t a, size_t b, void *caller)
     pspLogTryFlush();
 }
 
+#ifdef GTASA_PSP_LITE
+extern "C" SceUID __real_sceIoOpen(const char *file, int flags, SceMode mode);
+extern "C" int __real_sceIoClose(SceUID fd);
+
+static volatile bool pspOomExiting;
+
+// PSP-1000 fail-safe (only active when logging is enabled): flush buffered log lines and write a final OOM line
+// using raw kernel syscalls (zero heap allocation), then exit cleanly back to XMB instead of hard-freezing.
+static void PspLiteOomFailSafe(const char *reason, size_t size)
+{
+    if ((logModeKnown && logMode == 0) || pspOomExiting)
+        return;
+    pspOomExiting = true;
+    char path[300];
+    snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
+    SceUID fd = __real_sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | (logStarted ? PSP_O_APPEND : PSP_O_TRUNC), 0777);
+    if (fd >= 0) {
+        logStarted = true;
+        if (logLength > 0) {
+            __real_sceIoWrite(fd, logBuffer, logLength);
+            logLength = 0;
+        }
+        char msg[256];
+        unsigned long long us = sceKernelGetSystemTimeWide() - logStartUs;
+        int n = snprintf(msg, sizeof(msg),
+                         "[%5u.%02u] OOM fail-safe: %s (%u bytes) -- heap free %d KB, largest block %d KB; exiting cleanly\n",
+                         (unsigned)(us / 1000000), (unsigned)(us / 10000 % 100),
+                         reason, (unsigned)size, pspFreeHeapKB(), pspLargestFreeKB());
+        if (n > 0) {
+            if (n >= (int)sizeof(msg))
+                n = (int)sizeof(msg) - 1;
+            __real_sceIoWrite(fd, msg, n);
+        }
+        __real_sceIoClose(fd);
+    }
+    sceKernelExitGame();
+    for (;;)
+        sceKernelDelayThread(1000000);
+}
+#endif
+
 static bool MemFailed(int attempt)
 {
     if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
@@ -633,6 +678,12 @@ static bool MemFailed(int attempt)
     // while the game loads it crashed on them)
     if (!freed && gGameState == GS_PLAYING_GAME)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x20);
+    // Last resort (e.g. OOM inside CStreaming::LoadScene where every loaded model carries STRFLAG_LOADSCENE 0x20):
+    // allow evicting unused scene models while still protecting STRFLAG_DONTDELETE (0x2) | STRFLAG_MISSION_REQUIRED (0x4).
+    if (!freed)
+        freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x06);
+    if (!freed)
+        freed = CStreaming::RemoveLeastUsedModel(0x06);
     guardDepth--;
     if (!freed && attempt == 0)
         pspLog("memory: the guard had no model to let go of\n");
@@ -649,6 +700,10 @@ extern "C" void *__wrap_malloc(size_t size)
             p = __real_malloc(size);
     }
     pspAllocDepth--;
+#ifdef GTASA_PSP_LITE
+    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
+        PspLiteOomFailSafe("unrecoverable malloc failure", size);
+#endif
     return p;
 }
 
@@ -662,6 +717,10 @@ extern "C" void *__wrap_calloc(size_t n, size_t size)
             p = __real_calloc(n, size);
     }
     pspAllocDepth--;
+#ifdef GTASA_PSP_LITE
+    if (p == NULL && n && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
+        PspLiteOomFailSafe("unrecoverable calloc failure", n * size);
+#endif
     return p;
 }
 
@@ -675,6 +734,10 @@ extern "C" void *__wrap_realloc(void *ptr, size_t size)
             p = __real_realloc(ptr, size);
     }
     pspAllocDepth--;
+#ifdef GTASA_PSP_LITE
+    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
+        PspLiteOomFailSafe("unrecoverable realloc failure", size);
+#endif
     return p;
 }
 
@@ -688,6 +751,10 @@ extern "C" void *__wrap_memalign(size_t align, size_t size)
             p = __real_memalign(align, size);
     }
     pspAllocDepth--;
+#ifdef GTASA_PSP_LITE
+    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
+        PspLiteOomFailSafe("unrecoverable memalign failure", size);
+#endif
     return p;
 }
 
@@ -715,6 +782,10 @@ void pspAutoQualityFrame(unsigned int frameUs)
 {
     pspFramesDone++;
     LogFrame();
+#ifdef GTASA_PSP_LITE
+    if ((!logModeKnown || logMode > 0) && (pspFramesDone & 15) == 0 && pspFreeHeapKB() < 5)
+        PspLiteOomFailSafe("free heap below 5 KB", 0);
+#endif
     static unsigned int frames, slowFrames, fastFrames, sumUs;
     frames++;
     sumUs += frameUs;
