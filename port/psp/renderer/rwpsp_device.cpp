@@ -379,6 +379,15 @@ static void DeferFree(void *p, bool vram)
 void rwPspDeferFree(void *p) { DeferFree(p, false); }
 void rwPspDeferVramFree(void *p) { DeferFree(p, true); }
 
+void rwPspSyncAndFlushFrees()
+{
+    if (frameOpen)
+        FinishFrame();
+    if (flipPending)
+        GeSync();
+    FlushDeferredFrees();
+}
+
 void rwPspForgetRaster(RwRaster *raster)
 {
     if (ge.raster == raster)
@@ -747,7 +756,7 @@ void rwPspSetIdentityWorld()
 // ---- baked static models (GE CALL subroutines) & half-rate 2D HUD overlay cache ----
 
 #ifdef GTASA_PSP_LITE
-#define BAKE_POOL_BYTES (224 * 1024)
+#define BAKE_POOL_BYTES (128 * 1024)
 #define OVERLAY_MAX_WORDS (64 * 1024 / 4)
 #else
 #define BAKE_POOL_BYTES (448 * 1024)
@@ -770,12 +779,6 @@ bool overlayValid;
 
 void BakeFrameStart()
 {
-    if (!bakePool && bakeEnabled) {
-        bakePool = (uint32_t *)memalign(64, BAKE_POOL_BYTES);
-        bakePoolWords = bakePool ? (BAKE_POOL_BYTES / 4) : 0;
-        if (!bakePool)
-            bakeEnabled = false;
-    }
     if (bakeFull) {
         // GE finished the previous frame in GeSync() above: safe to recycle the pool
         bakeUsed = 0;
@@ -843,8 +846,19 @@ uint32_t rwPspBakeContextKey(bool lit, uint32_t ambientGe, uint32_t geomFlags)
 unsigned int *rwPspBakeRecordStart(bool lit)
 {
     EnsureFrame();
-    if (!rwPspBakeCanUse() || !bakePool)
+    if (!rwPspBakeCanUse())
         return NULL;
+    if (!bakePool) {
+        // Allocate lazily on first 3D world draw (never during front-end / PED.IFP loading) and only with headroom
+        if (pspFreeHeapKB() < (int)(BAKE_POOL_BYTES / 1024) + 512)
+            return NULL;
+        bakePool = (uint32_t *)memalign(64, BAKE_POOL_BYTES);
+        bakePoolWords = bakePool ? (BAKE_POOL_BYTES / 4) : 0;
+        if (!bakePool) {
+            bakeEnabled = false;
+            return NULL;
+        }
+    }
     BakeEnsureFog();
     BakeForgetState();
     rwPspInvalidateMaterialCache(!lit);
@@ -915,6 +929,8 @@ void rwPspOverlayBegin()
     if (listFull || (unsigned int)sceGuCheckList() + 32 * 1024 > LIST_SIZE)
         return;
     if (!overlayBuf) {
+        if (pspFreeHeapKB() < (int)(OVERLAY_MAX_WORDS * 4 / 1024) + 512)
+            return;
         overlayBuf = (uint32_t *)memalign(64, OVERLAY_MAX_WORDS * 4);
         if (!overlayBuf)
             return;

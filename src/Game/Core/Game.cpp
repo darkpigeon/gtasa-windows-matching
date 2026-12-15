@@ -235,6 +235,9 @@ bool CGame::Initialise(const char *pDatFile)
 
     CColAccel::endCache();
 #if defined(PLATFORM_PSP)
+    // Move permanent TXDs (fonts, hud, particle, generic, ps2btns) into VRAM before Init2 loads ANIM\PED.IFP (~1.4 MB),
+    // freeing ~900 KB - 1.1 MB of main heap on PSP-1000 right before the peak init allocation.
+    pspTexturesToVram();
     pspMemStep("the collision cache's end");
 #endif
 

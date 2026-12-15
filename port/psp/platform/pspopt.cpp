@@ -36,13 +36,13 @@ RwTexture *MoveTexture(RwTexture *texture, void *reservePtr)
 // it is.
 void pspTexturesToVram(void)
 {
-    static bool done;
-    if (done || !pspTune.vramTextures)
+    if (!pspTune.vramTextures)
         return;
-    done = true;
     static const char *const names[] = {"fonts", "hud", "particle", "generic", "ps2btns"};
     unsigned int reserve = (pspTune.shadows < 2 && !pspTune.heatHaze) ? 64 * 1024 : 192 * 1024;
     unsigned int before = rwPspVramFreeBytes();
+    int prevMoved = movedTextures;
+    keptTextures = 0;
     for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         int32 slot = CTxdStore::FindTxdSlot(names[i]);
         if (slot < 0)
@@ -51,10 +51,14 @@ void pspTexturesToVram(void)
         if (txd)
             RwTexDictionaryForAllTextures(txd, MoveTexture, &reserve);
     }
-    pspLog("VRAM: %d textures (%u KB) moved there, %d kept in main memory; VRAM free %u KB -> %u KB\n", movedTextures,
-           movedBytes / 1024, keptTextures, before / 1024, rwPspVramFreeBytes() / 1024);
-    pspLog("TEX shared: %u of %u textures read so far were copies of loaded ones (%u KB saved)\n", rwPspShareStats[1],
-           rwPspShareStats[0], rwPspShareStats[2] / 1024);
+    if (movedTextures > prevMoved) {
+        // Reclaim the moved textures' main-RAM copies immediately (critical before PED.IFP loads on PSP-1000)
+        rwPspSyncAndFlushFrees();
+        pspLog("VRAM: %d textures (%u KB) moved there, %d kept in main memory; VRAM free %u KB -> %u KB\n",
+               movedTextures, movedBytes / 1024, keptTextures, before / 1024, rwPspVramFreeBytes() / 1024);
+        pspLog("TEX shared: %u of %u textures read so far were copies of loaded ones (%u KB saved)\n",
+               rwPspShareStats[1], rwPspShareStats[0], rwPspShareStats[2] / 1024);
+    }
 }
 
 // The converter writes audio/config/sfxadpcm.dat beside the ADPCM sound packs (port/psp/common/sfxadpcm.h)

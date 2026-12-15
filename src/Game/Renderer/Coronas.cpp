@@ -302,7 +302,11 @@ void CCoronas::Update()
 #if defined(PLATFORM_PSP)
 // Additive coronas (blend ONE/ONE, zWrite FALSE) commute: collect their quads and draw grouped by (RwRaster*, zTest)
 // instead of issuing one RenderWare Im2D draw call + texture state flush per corona.
+#ifdef GTASA_PSP_LITE
+#define PSP_CORONA_BATCH 32
+#else
 #define PSP_CORONA_BATCH 96
+#endif
 static RwIm2DVertex pspCoronaVerts[PSP_CORONA_BATCH * 6];
 static RwIm2DVertex pspCoronaChunk[PSP_CORONA_BATCH * 6];
 static RwRaster *pspCoronaRaster[PSP_CORONA_BATCH];

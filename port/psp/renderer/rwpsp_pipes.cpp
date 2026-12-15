@@ -1408,7 +1408,11 @@ void BuildChunks(RwPspInstance *inst)
 }
 
 // Per-atomic lazy vertex clip cache & cell state (after reVC-psp's clipCache / cellTest)
+#ifdef GTASA_PSP_LITE
+const unsigned int MAX_CODED_VERTICES = 8192;
+#else
 const unsigned int MAX_CODED_VERTICES = 16384;
+#endif
 struct LazyClipVert
 {
     uint16_t stamp;
