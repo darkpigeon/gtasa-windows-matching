@@ -117,8 +117,7 @@ void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition
     pRelativePosition->x = -(tr.x * s_camRight.x + tr.y * s_camRight.y + tr.z * s_camRight.z);
     pRelativePosition->y = tr.x * s_camFwd.x + tr.y * s_camFwd.y + tr.z * s_camFwd.z;
     pRelativePosition->z = tr.x * s_camUp.x + tr.y * s_camUp.y + tr.z * s_camUp.z;
-    return;
-#endif
+#else
     CMatrix CameraMatrix;
     CVector TranslatedPosition;
     CVector CamToPlayer;
@@ -167,6 +166,7 @@ void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition
             break;
         }
     }
+#endif
 }
 
 void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition, CPlaceable *pPlaceableObject)
@@ -310,7 +310,7 @@ float CAEAudioEnvironment::GetDirectionalMikeAttenuation(const CVector &Relative
         return AE_MAX_DIRNL_MIKE_ATTN;
     return ((AE_COS_CONE_ANGLE - fCosAngle) * (1.0f / (AE_COS_CONE_ANGLE - AE_COS_REAR_CONE_ANGLE))) *
            AE_MAX_DIRNL_MIKE_ATTN;
-#endif
+#else
     CVector vFront(0.0f, 1.0f, 0.0f);
     float fCosAngle;
     float fTranslatedRatio;
@@ -332,6 +332,7 @@ float CAEAudioEnvironment::GetDirectionalMikeAttenuation(const CVector &Relative
     fTranslatedRatio = (AE_COS_CONE_ANGLE - fCosAngle) / (AE_COS_CONE_ANGLE - AE_COS_REAR_CONE_ANGLE);
 
     return fTranslatedRatio * AE_MAX_DIRNL_MIKE_ATTN;
+#endif
 }
 
 tReverbEnvironmentAndDepth gAudioZoneToReverbEnvironmentMap[68] = {
