@@ -1002,7 +1002,11 @@ void CCarEnterExit::SetAnimOffsetForEnterOrExitVehicle()
     CAnimBlendKeyFrame *pKF;
     CAnimManager::UncompressAnimation(pAnimBlendHierarchy);
     if (pAnimBlendSequence->GetNumKeyFrames() > 0)
+#ifdef PLATFORM_PSP
+        ms_vecPedGetUpAnimOffset = pAnimBlendSequence->GetStartTranslation();
+#else
         ms_vecPedGetUpAnimOffset = pAnimBlendSequence->GetKeyFrame(0).m_vecTranslation;
+#endif
 
     ms_vecPedQuickDraggedOutCarAnimOffset = CVector(-1.841797f, -0.3261719f, -0.01269531f);
 
@@ -1012,9 +1016,13 @@ void CCarEnterExit::SetAnimOffsetForEnterOrExitVehicle()
     CAnimManager::UncompressAnimation(pAnimBlendHierarchy);
     if (pAnimBlendSequence->GetNumKeyFrames() > 0)
     {
+#ifdef PLATFORM_PSP
+        ms_vecPedBedLAnimOffset = pAnimBlendSequence->GetEndTranslation() - pAnimBlendSequence->GetStartTranslation();
+#else
         pKF = &pAnimBlendSequence->GetKeyFrame(pAnimBlendSequence->GetNumKeyFrames() - 1);
         ms_vecPedBedLAnimOffset = pKF->m_vecTranslation;
         ms_vecPedBedLAnimOffset -= pAnimBlendSequence->GetKeyFrame(0).m_vecTranslation;
+#endif
     }
 
     pAnim = CAnimManager::GetAnimAssociation(ANIM_INT_HOUSE_PED, ANIM_INT_BEDRM_BED_IN_R);
@@ -1023,9 +1031,13 @@ void CCarEnterExit::SetAnimOffsetForEnterOrExitVehicle()
     CAnimManager::UncompressAnimation(pAnimBlendHierarchy);
     if (pAnimBlendSequence->GetNumKeyFrames() > 0)
     {
+#ifdef PLATFORM_PSP
+        ms_vecPedBedRAnimOffset = pAnimBlendSequence->GetEndTranslation() - pAnimBlendSequence->GetStartTranslation();
+#else
         pKF = &pAnimBlendSequence->GetKeyFrame(pAnimBlendSequence->GetNumKeyFrames() - 1);
         ms_vecPedBedRAnimOffset = pKF->m_vecTranslation;
         ms_vecPedBedRAnimOffset -= pAnimBlendSequence->GetKeyFrame(0).m_vecTranslation;
+#endif
     }
 
     pAnim = CAnimManager::GetAnimAssociation(ANIM_INT_OFFICE_PED, ANIM_INT_OFFICE_DESK_IN);
@@ -1034,9 +1046,13 @@ void CCarEnterExit::SetAnimOffsetForEnterOrExitVehicle()
     CAnimManager::UncompressAnimation(pAnimBlendHierarchy);
     if (pAnimBlendSequence->GetNumKeyFrames() > 0)
     {
+#ifdef PLATFORM_PSP
+        ms_vecPedDeskAnimOffset = pAnimBlendSequence->GetEndTranslation() - pAnimBlendSequence->GetStartTranslation();
+#else
         pKF = &pAnimBlendSequence->GetKeyFrame(pAnimBlendSequence->GetNumKeyFrames() - 1);
         ms_vecPedDeskAnimOffset = pKF->m_vecTranslation;
         ms_vecPedDeskAnimOffset -= pAnimBlendSequence->GetKeyFrame(0).m_vecTranslation;
+#endif
     }
 
     pAnim = CAnimManager::GetAnimAssociation(ANIM_INT_HOUSE_PED, ANIM_INT_LOUNGE_CHAIR_IN);
@@ -1045,9 +1061,13 @@ void CCarEnterExit::SetAnimOffsetForEnterOrExitVehicle()
     CAnimManager::UncompressAnimation(pAnimBlendHierarchy);
     if (pAnimBlendSequence->GetNumKeyFrames() > 0)
     {
+#ifdef PLATFORM_PSP
+        ms_vecPedChairAnimOffset = pAnimBlendSequence->GetEndTranslation() - pAnimBlendSequence->GetStartTranslation();
+#else
         pKF = &pAnimBlendSequence->GetKeyFrame(pAnimBlendSequence->GetNumKeyFrames() - 1);
         ms_vecPedChairAnimOffset = pKF->m_vecTranslation;
         ms_vecPedChairAnimOffset -= pAnimBlendSequence->GetKeyFrame(0).m_vecTranslation;
+#endif
     }
 
     CAnimManager::RemoveAnimBlockRef(intHouseIndex);

@@ -5141,11 +5141,15 @@ float CPed::GetWalkAnimSpeed()
     {
         float dist, time;
 
+#ifdef PLATFORM_PSP
+        dist = pAnimBlendSequence->GetEndTranslation().y - pAnimBlendSequence->GetStartTranslation().y;
+#else
         pKF = &pAnimBlendSequence->GetKeyFrame(pAnimBlendSequence->GetNumKeyFrames() - 1);
         dist = pKF->m_vecTranslation.y;
 
         pKF = &pAnimBlendSequence->GetKeyFrame(0);
         dist -= pKF->m_vecTranslation.y;
+#endif
 
         time = pAnimBlendHierarchy->GetTotalTime();
 

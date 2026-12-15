@@ -52,6 +52,20 @@ void CAnimBlendHierarchy::SetName(const char *pName)
 
 void CAnimBlendHierarchy::CalcTotalTime()
 {
+#ifdef PLATFORM_PSP
+    m_fTotalTime = 0.0f;
+
+    for (int32 j = 0; j < m_NumSequences; j++)
+    {
+        CAnimBlendSequence *pAnimSeq = &m_pSequences[j];
+        if (pAnimSeq->GetNumKeyFrames() <= 0)
+            continue;
+
+        float time = pAnimSeq->GetEndTime();
+        if (time > m_fTotalTime)
+            m_fTotalTime = time;
+    }
+#else
     int32 i, j;
 
     m_fTotalTime = 0.0f;
@@ -68,10 +82,14 @@ void CAnimBlendHierarchy::CalcTotalTime()
             pAnimSeq->GetKeyFrame(i).m_fDeltaTime =
                 pAnimSeq->GetKeyFrame(i).m_fDeltaTime - pAnimSeq->GetKeyFrame(i - 1).m_fDeltaTime;
     }
+#endif
 }
 
 void CAnimBlendHierarchy::CalcTotalTimeCompressed()
 {
+#ifdef PLATFORM_PSP
+    CalcTotalTime();
+#else
     int32 i, j;
 
     m_fTotalTime = 0.0f;
@@ -89,12 +107,15 @@ void CAnimBlendHierarchy::CalcTotalTimeCompressed()
             pAnimSeq->GetCompressedKeyFrame(i).m_fDeltaTime =
                 pAnimSeq->GetCompressedKeyFrame(i).m_fDeltaTime - pAnimSeq->GetCompressedKeyFrame(i - 1).m_fDeltaTime;
     }
+#endif
 }
 
 void CAnimBlendHierarchy::RemoveQuaternionFlips()
 {
+#ifndef PLATFORM_PSP
     for (int32 i = 0; i < m_NumSequences; i++)
         m_pSequences[i].RemoveQuaternionFlips();
+#endif
 }
 
 uint8 *CAnimBlendHierarchy::AllocSequenceBlock(bool bAsCompressed)
@@ -110,6 +131,11 @@ uint8 *CAnimBlendHierarchy::AllocSequenceBlock(bool bAsCompressed)
 
 uint8 *CAnimBlendHierarchy::GetSequenceBlock()
 {
+#ifdef PLATFORM_PSP
+    if (m_NumSequences > 0 && m_pSequences[0].IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
+        return m_pSequences[0].m_pKeyFrames;
+    return NULL;
+#else
     if (m_pSequences[0].IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
     {
         if (m_pSequences[0].IsFlagSet(ABS_FLAG_ISCOMPRESSED))
@@ -119,6 +145,7 @@ uint8 *CAnimBlendHierarchy::GetSequenceBlock()
     }
 
     return NULL;
+#endif
 }
 
 void CAnimBlendHierarchy::RemoveAnimSequences()
@@ -142,6 +169,10 @@ void CAnimBlendHierarchy::RemoveAnimSequences()
 
 void CAnimBlendHierarchy::Uncompress()
 {
+#ifdef PLATFORM_PSP
+    if (m_fTotalTime == 0.0f)
+        CalcTotalTime();
+#else
     uint8 *pNewBlock = AllocSequenceBlock(false);
     uint8 *pHeader = GetSequenceBlock();
 
@@ -161,10 +192,12 @@ void CAnimBlendHierarchy::Uncompress()
         RemoveQuaternionFlips();
         CalcTotalTime();
     }
+#endif
 }
 
 void CAnimBlendHierarchy::CompressKeyframes()
 {
+#ifndef PLATFORM_PSP
     uint8 *pNewBlock = AllocSequenceBlock(true);
     uint8 *pHeader = GetSequenceBlock();
 
@@ -176,10 +209,12 @@ void CAnimBlendHierarchy::CompressKeyframes()
 
     if (pHeader)
         CMemoryMgr::Free(pHeader);
+#endif
 }
 
 void CAnimBlendHierarchy::RemoveUncompressedData()
 {
+#ifndef PLATFORM_PSP
     uint8 *pNewBlock = AllocSequenceBlock(true);
     uint8 *pHeader = GetSequenceBlock();
 
@@ -193,6 +228,7 @@ void CAnimBlendHierarchy::RemoveUncompressedData()
         CMemoryMgr::Free(pHeader);
 
     m_bIsCompressed = true;
+#endif
 }
 
 bool CAnimBlendHierarchy::MoveMemory()

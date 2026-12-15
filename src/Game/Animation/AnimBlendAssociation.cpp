@@ -226,6 +226,9 @@ void CAnimBlendAssociation::Init(CAnimBlendAssociation &assoc)
     for (int32 i = 0; i < m_iNumAnimBlendNodes; i++)
     {
         m_pAnimBlendNodes[i] = assoc.m_pAnimBlendNodes[i];
+#ifdef PLATFORM_PSP
+        m_pAnimBlendNodes[i].ClearPlayerOnCopy();
+#endif
         m_pAnimBlendNodes[i].SetAssociation(this);
     }
 }
@@ -260,7 +263,16 @@ void CAnimBlendAssociation::AllocateAnimBlendNodeArray(int32 num)
 void CAnimBlendAssociation::FreeAnimBlendNodeArray()
 {
     if (m_pAnimBlendNodes)
+    {
+#ifdef PLATFORM_PSP
+        for (int32 i = 0; i < m_iNumAnimBlendNodes; i++)
+            m_pAnimBlendNodes[i].Destroy();
+#endif
         CMemoryMgr::FreeAlign(m_pAnimBlendNodes);
+#ifdef PLATFORM_PSP
+        m_pAnimBlendNodes = NULL;
+#endif
+    }
 }
 
 void CAnimBlendAssociation::ReferenceAnimBlock()
@@ -289,6 +301,13 @@ void CAnimBlendAssociation::SetCurrentTime(float fCurrentTime)
 
     CAnimManager::UncompressAnimation(m_pAnimBlendHierarchy);
 
+#ifdef PLATFORM_PSP
+    for (int32 i = 0; i < m_iNumAnimBlendNodes; i++)
+    {
+        if (m_pAnimBlendNodes[i].GetSequence())
+            m_pAnimBlendNodes[i].FindKeyFrame(m_fCurrentTime);
+    }
+#else
     if (m_pAnimBlendHierarchy->IsRunningCompressed())
     {
         for (int32 i = 0; i < m_iNumAnimBlendNodes; i++)
@@ -305,6 +324,7 @@ void CAnimBlendAssociation::SetCurrentTime(float fCurrentTime)
                 m_pAnimBlendNodes[i].FindKeyFrame(m_fCurrentTime);
         }
     }
+#endif
 }
 
 void CAnimBlendAssociation::SyncAnimation(CAnimBlendAssociation *pAssociation)

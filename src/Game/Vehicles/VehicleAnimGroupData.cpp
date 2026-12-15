@@ -191,8 +191,12 @@ CVector CVehicleAnimGroup::ComputeAnimDoorOffsets(const int offsetType)
 
         if (pAnimBlendSequence->GetNumKeyFrames() > 0)
         {
+#ifdef PLATFORM_PSP
+            m_offsets[offsetType] = pAnimBlendSequence->GetEndTranslation();
+#else
             CAnimBlendKeyFrame *pKF = &pAnimBlendSequence->GetKeyFrame(pAnimBlendSequence->GetNumKeyFrames() - 1);
             m_offsets[offsetType] = pKF->m_vecTranslation;
+#endif
         }
     }
 

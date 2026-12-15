@@ -1135,8 +1135,10 @@ void CCutsceneMgr::SetCutsceneAnim(const char *pName, CObject *pObject)
     if (pAssoc == NULL)
         return;
 
+#ifndef PLATFORM_PSP
     if (pAssoc->GetAnimHierarchy()->IsUncompressed() == false)
         pAssoc->GetAnimHierarchy()->SetRunCompressed(true);
+#endif
 
     CStreaming::ImGonnaUseStreamingMemory();
 
@@ -1151,8 +1153,10 @@ void CCutsceneMgr::SetCutsceneAnim(const char *pName, CObject *pObject)
     pAnimBlendClump = RPANIMBLENDCLUMPDATAPTR(pClump);
     AddListLink(pAnimBlendClump->GetList(), pAnim->GetList());
 
+#ifndef PLATFORM_PSP
     if (pAnim->GetAnimHierarchy()->IsRunningCompressed())
         pAnimBlendClump->GetFrameDataArray()->Flags |= ANIMFRAME_COMPRESSED;
+#endif
 }
 
 void CCutsceneMgr::SetCutsceneAnimToLoop(const char *pName)
@@ -1221,10 +1225,14 @@ void CCutsceneMgr::SetupCutsceneToStart()
                 int32 numKeys;
                 CVector posn;
 
+#ifdef PLATFORM_PSP
+                posn = pSeq->GetStartTranslation();
+#else
                 if (pAnim->IsUncompressed())
                     posn = pSeq->GetKeyFrame(0).m_vecTranslation;
                 else
                     DecompressAnimTranslationVector(posn, pSeq->GetCompressedKeyFrame(0).m_vecTranslation);
+#endif
 
                 ms_pCutsceneObjects[numObjs]->SetPosition(ms_cutsceneOffset + posn);
                 CVector vecSet = posn + ms_cutsceneOffset;

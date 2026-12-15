@@ -37,7 +37,7 @@ struct Item {
     int64_t size;
 };
 
-enum Kind { COPY, IMG, TXD, AUDIO_SFX, AUDIO_STREAM, SKIP };
+enum Kind { COPY, IMG, TXD, IFP, AUDIO_SFX, AUDIO_STREAM, SKIP };
 
 Kind KindOf(const std::string &relLower)
 {
@@ -55,6 +55,8 @@ Kind KindOf(const std::string &relLower)
         return IMG;
     if (fs::endsWithNoCase(relLower, ".txd"))
         return TXD;
+    if (fs::endsWithNoCase(relLower, ".ifp"))
+        return IFP;
     return COPY;
 }
 
@@ -80,6 +82,7 @@ struct Job {
     bool made = false;  // work is the image's folder, made here
     std::vector<std::pair<std::string, std::string>> direct;  // image: files that go in as they are (path, file)
     txdconv::Stats textures;
+    ifpconv::Stats anims;
     int dictionaries = 0, dictionariesKept = 0;
     std::vector<std::string> keptNames;
     int filesCopied = 0;
@@ -196,22 +199,14 @@ struct Job {
         if (!reader.open(item.from, err))
             fail("%s", err.c_str());
         bool any = false;
-        // anim/cuts.img: the cutscenes' animations, ANPK made ANP3 with the game's 16-bit keys (ifpconv.h)
-        bool cuts = Lower(item.rel) == "anim/cuts.img";
+        bool hasIfp = false;
         // the models' geometry packed (dffconv.h): every archive's but player.img's (CJ's clothes, which
         // CClothesBuilder takes apart triangle by triangle)
         bool models = opt.packModels && Lower(item.rel) != "models/player.img";
-        std::map<std::string, std::vector<std::string>> uncompressed;  // a cutscene's .cut's "uncompress" names
         for (auto &e : reader.entries) {
-            any |= fs::endsWithNoCase(e.name, ".txd") || (cuts && fs::endsWithNoCase(e.name, ".ifp")) ||
-                   (models && fs::endsWithNoCase(e.name, ".dff"));
-            if (cuts && fs::endsWithNoCase(e.name, ".cut")) {
-                std::vector<uint8_t> cut;
-                if (!reader.read(e, cut))
-                    fail("can't read %s", item.from.c_str());
-                uncompressed[Lower(e.name.substr(0, e.name.size() - 4))] =
-                    ifpconv::UncompressedNames(cut.data(), cut.size());
-            }
+            bool isIfp = fs::endsWithNoCase(e.name, ".ifp");
+            hasIfp |= isIfp;
+            any |= fs::endsWithNoCase(e.name, ".txd") || isIfp || (models && fs::endsWithNoCase(e.name, ".dff"));
         }
         if (!any) {
             copy(item);
@@ -222,9 +217,10 @@ struct Job {
         img::Writer writer;
         if (!writer.open(dst, reader.entries.size(), err))
             fail("%s", err.c_str());
-        say(cuts     ? "%s: %d files, making the cutscenes' animations 16-bit..."
-            : models ? "%s: %d files, converting its texture dictionaries and packing its models..."
-                     : "%s: %d files, converting its texture dictionaries...",
+        bool cuts = Lower(item.rel) == "anim/cuts.img";
+        say(cuts     ? "%s: %d files, delta-compressing cutscene animations..."
+            : models ? "%s: %d files, converting textures, animations and packing models..."
+                     : "%s: %d files, converting textures and animations...",
             item.rel.c_str(), (int)reader.entries.size());
         // a model's textures in the world's settings, the radar's (radarNN.txd) at least 128
         txdconv::Settings world = worldSettings(), radar = world;
@@ -239,6 +235,7 @@ struct Job {
                 world.maxSize = std::max(world.maxSize, 128);
         }
         dffconv::Stats imgModels;
+        ifpconv::Stats imgAnims;
         const size_t BATCH = 256;
         int64_t perEntry = reader.entries.empty() ? 0 : item.size / (int64_t)reader.entries.size();
         for (size_t first = 0; first < reader.entries.size(); first += BATCH) {
@@ -248,6 +245,7 @@ struct Job {
                 if (!reader.read(reader.entries[first + i], blobs[i]))
                     fail("can't read %s", item.from.c_str());
             std::vector<txdconv::Stats> stats(threads);
+            std::vector<ifpconv::Stats> animStats(threads);
             std::vector<std::vector<std::string>> kept(threads), animKept(threads);
             std::vector<dffconv::Stats> modelStats(threads);
             std::atomic<size_t> next(0);
@@ -260,13 +258,10 @@ struct Job {
                     if (i >= n)
                         return;
                     const std::string &name = reader.entries[first + i].name;
-                    if (cuts && fs::endsWithNoCase(name, ".ifp") && !blobs[i].empty()) {
-                        std::string base = Lower(name.substr(0, name.size() - 4)), why;
-                        auto u = uncompressed.find(base);
+                    if (fs::endsWithNoCase(name, ".ifp") && !blobs[i].empty()) {
+                        std::string why;
                         std::vector<uint8_t> conv;
-                        if (ifpconv::convert(blobs[i].data(), blobs[i].size(),
-                                             u != uncompressed.end() ? u->second : std::vector<std::string>(), conv,
-                                             why))
+                        if (ifpconv::convert(blobs[i].data(), blobs[i].size(), conv, animStats[t], why))
                             blobs[i].swap(conv);
                         else
                             animKept[t].push_back(name + " (" + why + ")");
@@ -295,6 +290,10 @@ struct Job {
                 finishTxdReport(stats[t], kept[t], 0);
                 for (auto &k : animKept[t])
                     say("%s: %s kept as it is", item.rel.c_str(), k.c_str());
+                imgAnims.files += animStats[t].files;
+                imgAnims.kept += animStats[t].kept;
+                imgAnims.bytesIn += animStats[t].bytesIn;
+                imgAnims.bytesOut += animStats[t].bytesOut;
                 imgModels.files += modelStats[t].files;
                 imgModels.kept += modelStats[t].kept;
                 imgModels.geometries += modelStats[t].geometries;
@@ -310,13 +309,45 @@ struct Job {
         }
         if (!writer.close(err))
             fail("%s: %s", dst.c_str(), err.c_str());
+        if (imgAnims.files) {
+            anims.files += imgAnims.files;
+            anims.kept += imgAnims.kept;
+            anims.bytesIn += imgAnims.bytesIn;
+            anims.bytesOut += imgAnims.bytesOut;
+            say("%s: %d of %d animations delta-compressed (%.1f MB to %.1f MB)", item.rel.c_str(),
+                imgAnims.files - imgAnims.kept, imgAnims.files, imgAnims.bytesIn / 1048576.0,
+                imgAnims.bytesOut / 1048576.0);
+        }
         if (imgModels.files)
             say("%s: %d of %d models' geometry packed (%lld MB to %lld MB)", item.rel.c_str(),
                 imgModels.files - imgModels.kept, imgModels.files, (long long)(imgModels.bytesIn >> 20),
                 (long long)(imgModels.bytesOut >> 20));
-        if (cuts || imgModels.files)
+        if (hasIfp || imgModels.files)
             say("%s: %lld MB (was %lld MB)", item.rel.c_str(), (long long)(fs::size(dst) >> 20),
                 (long long)(item.size >> 20));
+    }
+
+    void convertLooseIfp(const Item &item)
+    {
+        std::vector<uint8_t> data;
+        if (!fs::readAll(item.from, data))
+            fail("can't read %s", item.from.c_str());
+        ifpconv::Stats st;
+        std::vector<uint8_t> conv;
+        std::string why;
+        if (ifpconv::convert(data.data(), data.size(), conv, st, why)) {
+            say("%s: delta-compressed (%.1f KB -> %.1f KB)", item.rel.c_str(), data.size() / 1024.0,
+                conv.size() / 1024.0);
+            data.swap(conv);
+        } else {
+            say("%s: kept as it is (%s)", item.rel.c_str(), why.c_str());
+        }
+        anims.files += st.files;
+        anims.kept += st.kept;
+        anims.bytesIn += st.bytesIn;
+        anims.bytesOut += st.bytesOut;
+        write(target(item.rel), data);
+        advance(item.size);
     }
 
     void convertLooseTxd(const Item &item)
@@ -543,6 +574,7 @@ bool run(const Options &opt, Listener &listener)
             switch (KindOf(Lower(it.rel))) {
             case IMG: job.convertImg(it); break;
             case TXD: job.convertLooseTxd(it); break;
+            case IFP: job.convertLooseIfp(it); break;
             case COPY: job.copy(it); break;
             default: break;
             }
@@ -585,6 +617,10 @@ bool run(const Options &opt, Listener &listener)
                 job.dictionariesKept ? ", some kept as they were:" : "");
         for (auto &k : job.keptNames)
             job.say("  %s", k.c_str());
+        if (job.anims.files)
+            job.say("animations: %d of %d files delta-compressed (%.1f MB -> %.1f MB)",
+                    job.anims.files - job.anims.kept, job.anims.files, job.anims.bytesIn / 1048576.0,
+                    job.anims.bytesOut / 1048576.0);
 
         // the sound
         if (!srcAudio.empty()) {

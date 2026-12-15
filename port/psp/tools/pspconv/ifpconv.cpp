@@ -1,13 +1,39 @@
-// The cutscenes' animations as ANP3 with the game's 16-bit keys (ifpconv.h)
+// Spherical-quaternion delta-compressed animation converter (ifpconv.h)
 #include "ifpconv.h"
 
-#include <math.h>
+#include <cmath>
 #include <string.h>
 
 namespace ifpconv {
 namespace {
 
-int32_t I32(const uint8_t *p) { return (int32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24); }
+const float kTwoPi = 6.28318530717958647692f;
+
+enum {
+    KF_ROT = 1 << 0,
+    KF_TRANS = 1 << 1,
+
+    FLAGS_HAS_ROT_Y = 1 << 8,
+    FLAGS_HAS_ROT_P = 1 << 9,
+    FLAGS_HAS_ROT_R = 1 << 10,
+
+    FLAGS_HAS_TRANS_X = 1 << 11,
+    FLAGS_HAS_TRANS_Y = 1 << 12,
+    FLAGS_HAS_TRANS_Z = 1 << 13,
+    FLAGS_HAS_TRANS_LARGE = 1 << 14,
+    FLAGS_QUAT0_NEG = 1 << 15
+};
+
+int32_t I32(const uint8_t *p)
+{
+    return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
+}
+
+int16_t I16(const uint8_t *p)
+{
+    return (int16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
 float F32(const uint8_t *p)
 {
     uint32_t u = (uint32_t)I32(p);
@@ -15,34 +41,98 @@ float F32(const uint8_t *p)
     memcpy(&f, &u, 4);
     return f;
 }
-std::string Upper(std::string s)
+
+inline float SanitizeFloat(float v)
 {
-    for (char &c : s)
-        if (c >= 'a' && c <= 'z')
-            c -= 'a' - 'A';
-    return s;
+    if (!std::isfinite(v) || v > 1e15f || v < -1e15f)
+        return 0.0f;
+    return v;
 }
 
-// the game's conversions, as its headers have them (Collision/CompressedFloat.h, Animation/AnimBlendSequence.h,
-// Core/dma.h's ClFtol: PC's __ftol2, a 64-bit integer whose low bits are kept)
-int64_t ClFtol(float f)
+struct Quat {
+    float x, y, z, w;
+};
+
+struct Vec3 {
+    float x, y, z;
+};
+
+inline float DotQuat(const Quat &a, const Quat &b)
 {
-    if (f >= -9223372036854775808.0f && f < 9223372036854775808.0f)
-        return (int64_t)f;
-    return INT64_MIN;
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
 }
-int16_t CompressNormalFloat(float f) { return (int16_t)ClFtol(f * 4096.0f); }
-int16_t CompressAnimTranslationFloat(float f) { return (int16_t)ClFtol(f * 1024.0f); }
-// a float's conversion to a CompressedFloat (int16): the PSP's trunc.w.s, then the low 16 bits
-int16_t CompressKeyframeTimeFloat(float f)
+
+inline void NormalizeQuat(Quat &q)
 {
-    float v = f * 60.0f + 0.5f;
-    int32_t i;
-    if (v != v || v >= 2147483648.0f || v < -2147483648.0f)
-        i = 0x7fffffff;
-    else
-        i = (int32_t)v;
-    return (int16_t)i;
+    q.x = SanitizeFloat(q.x);
+    q.y = SanitizeFloat(q.y);
+    q.z = SanitizeFloat(q.z);
+    q.w = SanitizeFloat(q.w);
+    float lenSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (lenSq <= 0.0f) {
+        q.x = q.y = q.z = 0.0f;
+        q.w = 1.0f;
+        return;
+    }
+    float inv = 1.0f / sqrtf(lenSq);
+    q.x *= inv;
+    q.y *= inv;
+    q.z *= inv;
+    q.w *= inv;
+}
+
+// Thread-safe (C++11 magic static) 512-entry LUT matching CAnimBlendPlayer::FromSphericalFixed on PSP.
+struct SinLut {
+    float v[512 + 128 + 2];
+    SinLut()
+    {
+        const float step = kTwoPi / 512.0f;
+        for (int i = 0; i < 512 + 128 + 2; i++)
+            v[i] = sinf((float)i * step);
+    }
+};
+
+Quat FromSphericalFixed(uint16_t y, uint16_t p, uint16_t r)
+{
+    static const SinLut lut;
+    const float inv128 = 1.0f / 128.0f;
+
+    int yi = (y >> 7) & 511;
+    float yf = (float)(y & 127) * inv128;
+    float ys = lut.v[yi] + yf * (lut.v[yi + 1] - lut.v[yi]);
+    float yc = lut.v[yi + 128] + yf * (lut.v[yi + 129] - lut.v[yi + 128]);
+
+    int pi = (p >> 7) & 511;
+    float pf = (float)(p & 127) * inv128;
+    float ps = lut.v[pi] + pf * (lut.v[pi + 1] - lut.v[pi]);
+    float pc = lut.v[pi + 128] + pf * (lut.v[pi + 129] - lut.v[pi + 128]);
+
+    int ri = (r >> 7) & 511;
+    float rf = (float)(r & 127) * inv128;
+    float rs = lut.v[ri] + rf * (lut.v[ri + 1] - lut.v[ri]);
+    float rc = lut.v[ri + 128] + rf * (lut.v[ri + 129] - lut.v[ri + 128]);
+
+    return Quat{yc * ps, ys * rc, ys * rs, yc * pc};
+}
+
+struct SphericalRot {
+    float y, p, r;
+};
+
+inline SphericalRot QuatToSpherical(const Quat &q)
+{
+    SphericalRot sr;
+    float A = sqrtf(q.w * q.w + q.x * q.x);
+    float B = sqrtf(q.y * q.y + q.z * q.z);
+    sr.y = atan2f(B, A);
+    sr.p = atan2f(q.x, q.w);
+    sr.r = atan2f(q.z, q.y);
+    return sr;
+}
+
+inline uint16_t AngleToFixed(float a)
+{
+    return (uint16_t)(int32_t)floorf(a * (65536.0f / kTwoPi) + 0.5f);
 }
 
 struct Reader {
@@ -60,7 +150,6 @@ struct Reader {
         p += k;
         return r;
     }
-    // an IFF block header: its tag and size (rounded up to 4, the game's ROUNDSIZE)
     bool header(char tag[5], uint32_t &size)
     {
         const uint8_t *h = take(8);
@@ -68,7 +157,7 @@ struct Reader {
             return false;
         memcpy(tag, h, 4);
         tag[4] = 0;
-        size = ((uint32_t)I32(h + 4) + 3) & ~3u;
+        size = ((uint32_t)I32(h + 4) + 3u) & ~3u;
         return true;
     }
 };
@@ -77,83 +166,403 @@ struct Writer {
     std::vector<uint8_t> &o;
     explicit Writer(std::vector<uint8_t> &out) : o(out) {}
     void raw(const void *p, size_t k) { o.insert(o.end(), (const uint8_t *)p, (const uint8_t *)p + k); }
-    void i32(int32_t v)
+    void u8(uint8_t v) { o.push_back(v); }
+    void i8(int8_t v) { o.push_back((uint8_t)v); }
+    void u16(uint16_t v)
+    {
+        uint8_t b[2] = {(uint8_t)v, (uint8_t)(v >> 8)};
+        raw(b, 2);
+    }
+    void i16(int16_t v) { u16((uint16_t)v); }
+    void u32(uint32_t v)
     {
         uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
         raw(b, 4);
     }
-    void i16(int16_t v)
-    {
-        uint8_t b[2] = {(uint8_t)v, (uint8_t)((uint16_t)v >> 8)};
-        raw(b, 2);
-    }
+    void i32(int32_t v) { u32((uint32_t)v); }
     void f32(float f)
     {
         uint32_t u;
         memcpy(&u, &f, 4);
-        i32((int32_t)u);
+        u32(u);
     }
     void name(const std::string &s)
     {
         char b[24] = {0};
-        memcpy(b, s.data(), s.size() < 23 ? s.size() : 23);
+        size_t len = s.size() < 23 ? s.size() : 23;
+        memcpy(b, s.data(), len);
         raw(b, 24);
     }
 };
 
-// a C string in a block, false when it doesn't end inside it or is too long for ANP3's 24 bytes
-bool Name(const uint8_t *p, size_t max, std::string &s)
+bool ReadCName(const uint8_t *p, size_t max, std::string &s)
 {
     size_t len = 0;
     while (len < max && p[len])
         len++;
-    if (len >= max || len >= 24)
+    if (len >= 24)
         return false;
     s.assign((const char *)p, len);
     return true;
 }
 
-}  // namespace
-
-std::vector<std::string> UncompressedNames(const uint8_t *cut, size_t n)
+inline void WriteRotDelta(Writer &w, uint16_t cur, uint16_t &pred)
 {
-    // CCutsceneMgr::LoadCutsceneData_preload: GetNextLine's lines (\r and \n end them, empty ones skipped, the text
-    // ends at a 0), a line "end" closes a section, "uncompress" opens it, and each line in it is strtok(" ,")'s first
-    // word
-    std::vector<std::string> names;
-    bool in = false;
-    size_t p = 0;
-    for (;;) {
-        while (p < n && (cut[p] == '\n' || cut[p] == '\r'))
-            p++;
-        if (p >= n || cut[p] == 0)
-            break;
-        size_t s = p;
-        while (p < n && cut[p] != '\n' && cut[p] != '\r' && cut[p] != 0)
-            p++;
-        std::string line((const char *)cut + s, p - s);
-        if (line == "end") {
-            in = false;
-            continue;
-        }
-        if (!in) {
-            if (line == "uncompress")
-                in = true;
-            continue;
-        }
-        size_t a = line.find_first_not_of(" ,");
-        if (a == std::string::npos)
-            continue;
-        size_t b = line.find_first_of(" ,", a);
-        names.push_back(Upper(line.substr(a, b == std::string::npos ? std::string::npos : b - a)));
+    int diff = (int)(int16_t)(cur - pred);
+    if (diff > 127 * 8 || diff < -127 * 8) {
+        w.u8(128);
+        w.u16(cur);
+        pred = cur;
+    } else {
+        int8_t d8 = (int8_t)(diff / 8);
+        w.i8(d8);
+        pred = (uint16_t)(pred + (int)d8 * 8);
     }
-    return names;
 }
 
-bool convert(const uint8_t *data, size_t n, const std::vector<std::string> &uncompressed, std::vector<uint8_t> &out,
-             std::string &why)
+inline void WriteTransDelta(Writer &w, float cur, float &pred)
 {
-    // read as CAnimManager::LoadAnimFile's ANPK branch reads it
+    cur = SanitizeFloat(cur);
+    float diff = cur - pred;
+    if (fabsf(diff) > 1.0f) {
+        if (fabsf(diff) < 128.0f) {
+            int16_t d16 = (int16_t)(diff * 128.0f);
+            w.u8(128);
+            w.i16(d16);
+            pred += (float)d16 * (1.0f / 128.0f);
+        } else {
+            w.u8(128);
+            w.u16(32768);
+            w.f32(cur);
+            pred = cur;
+        }
+    } else {
+        int8_t d8 = (int8_t)(diff * 127.0f);
+        w.i8(d8);
+        pred += (float)d8 * (1.0f / 127.0f);
+    }
+}
+
+struct Sequence {
+    std::string name;
+    int32_t boneTag = -1;
+    bool hasTrans = false;
+    std::vector<Quat> rots;
+    std::vector<Vec3> trans;
+    std::vector<float> times;
+};
+
+struct Animation {
+    std::string name;
+    std::vector<Sequence> seqs;
+};
+
+struct Block {
+    std::string name;
+    std::vector<Animation> anims;
+};
+
+void RemoveQuaternionFlips(std::vector<Quat> &rots)
+{
+    if (rots.size() < 2)
+        return;
+    Quat last = rots[0];
+    for (size_t i = 1; i < rots.size(); i++) {
+        if (DotQuat(last, rots[i]) < 0.0f) {
+            rots[i].x = -rots[i].x;
+            rots[i].y = -rots[i].y;
+            rots[i].z = -rots[i].z;
+            rots[i].w = -rots[i].w;
+        }
+        last = rots[i];
+    }
+}
+
+bool EncodeSequence(const Sequence &seq, uint16_t &outFlags, std::vector<uint8_t> &payload, std::string &why)
+{
+    payload.clear();
+    outFlags = 0;
+    const size_t nFrames = seq.rots.size();
+    if (nFrames == 0)
+        return true;
+
+    uint16_t flags = KF_ROT;
+    if (seq.hasTrans)
+        flags |= KF_TRANS;
+
+    SphericalRot sr0 = QuatToSpherical(seq.rots[0]);
+    uint16_t fy0 = AngleToFixed(sr0.y);
+    uint16_t fp0 = AngleToFixed(sr0.p);
+    uint16_t fr0 = AngleToFixed(sr0.r);
+
+    {
+        Quat q0 = FromSphericalFixed(fy0, fp0, fr0);
+        if (DotQuat(seq.rots[0], q0) < 0.0f)
+            flags |= FLAGS_QUAT0_NEG;
+    }
+
+    float maxRotY = 0.0f, maxRotP = 0.0f, maxRotR = 0.0f;
+    float maxTx = 0.0f, maxTy = 0.0f, maxTz = 0.0f;
+
+    SphericalRot prevSr = sr0;
+    for (size_t i = 1; i < nFrames; i++) {
+        SphericalRot curSr = QuatToSpherical(seq.rots[i]);
+        float dy = fabsf(curSr.y - prevSr.y);
+        float dp = fabsf(curSr.p - prevSr.p);
+        float dr = fabsf(curSr.r - prevSr.r);
+        if (dy > maxRotY) maxRotY = dy;
+        if (dp > maxRotP) maxRotP = dp;
+        if (dr > maxRotR) maxRotR = dr;
+        prevSr = curSr;
+
+        if (seq.hasTrans) {
+            float dx = fabsf(seq.trans[i].x - seq.trans[i - 1].x);
+            float dty = fabsf(seq.trans[i].y - seq.trans[i - 1].y);
+            float dz = fabsf(seq.trans[i].z - seq.trans[i - 1].z);
+            if (dx > maxTx) maxTx = dx;
+            if (dty > maxTy) maxTy = dty;
+            if (dz > maxTz) maxTz = dz;
+        }
+    }
+
+    if (maxRotY > 0.0001f) flags |= FLAGS_HAS_ROT_Y;
+    if (maxRotP > 0.0001f) flags |= FLAGS_HAS_ROT_P;
+    if (maxRotR > 0.0001f) flags |= FLAGS_HAS_ROT_R;
+
+    if (seq.hasTrans) {
+        if (maxTx > 0.0001f) flags |= FLAGS_HAS_TRANS_X;
+        if (maxTy > 0.0001f) flags |= FLAGS_HAS_TRANS_Y;
+        if (maxTz > 0.0001f) flags |= FLAGS_HAS_TRANS_Z;
+        const Vec3 &tFirst = seq.trans.front();
+        const Vec3 &tLast = seq.trans.back();
+        if (fabsf(tFirst.x) > 127.0f || fabsf(tFirst.y) > 127.0f || fabsf(tFirst.z) > 127.0f ||
+            fabsf(tLast.x) > 127.0f || fabsf(tLast.y) > 127.0f || fabsf(tLast.z) > 127.0f)
+            flags |= FLAGS_HAS_TRANS_LARGE;
+    }
+
+    payload.reserve(nFrames * 4 + 48);
+    Writer w(payload);
+
+    float startTime = SanitizeFloat(seq.times[0]);
+    w.f32(startTime);
+    size_t endTimeOffset = payload.size();
+    w.f32(startTime);
+
+    float pred_ts = startTime;
+    float pred_tx = 0.0f, pred_ty = 0.0f, pred_tz = 0.0f;
+
+    if (seq.hasTrans) {
+        const Vec3 &tFirst = seq.trans.front();
+        const Vec3 &tLast = seq.trans.back();
+        if (flags & FLAGS_HAS_TRANS_LARGE) {
+            w.f32(tFirst.x);
+            w.f32(tFirst.y);
+            w.f32(tFirst.z);
+            pred_tx = tFirst.x;
+            pred_ty = tFirst.y;
+            pred_tz = tFirst.z;
+            w.f32(tLast.x);
+            w.f32(tLast.y);
+            w.f32(tLast.z);
+        } else {
+            int16_t fx = (int16_t)(tFirst.x * 128.0f);
+            int16_t fy = (int16_t)(tFirst.y * 128.0f);
+            int16_t fz = (int16_t)(tFirst.z * 128.0f);
+            w.i16(fx);
+            w.i16(fy);
+            w.i16(fz);
+            pred_tx = (float)fx * (1.0f / 128.0f);
+            pred_ty = (float)fy * (1.0f / 128.0f);
+            pred_tz = (float)fz * (1.0f / 128.0f);
+            w.i16((int16_t)(tLast.x * 128.0f));
+            w.i16((int16_t)(tLast.y * 128.0f));
+            w.i16((int16_t)(tLast.z * 128.0f));
+        }
+    }
+
+    w.u16(fy0);
+    w.u16(fp0);
+    w.u16(fr0);
+
+    uint16_t pred_y = fy0, pred_p = fp0, pred_r = fr0;
+
+    for (size_t i = 1; i < nFrames; i++) {
+        if (flags & (FLAGS_HAS_ROT_Y | FLAGS_HAS_ROT_P | FLAGS_HAS_ROT_R)) {
+            SphericalRot curSr = QuatToSpherical(seq.rots[i]);
+            if (flags & FLAGS_HAS_ROT_Y)
+                WriteRotDelta(w, AngleToFixed(curSr.y), pred_y);
+            if (flags & FLAGS_HAS_ROT_P)
+                WriteRotDelta(w, AngleToFixed(curSr.p), pred_p);
+            if (flags & FLAGS_HAS_ROT_R)
+                WriteRotDelta(w, AngleToFixed(curSr.r), pred_r);
+        }
+
+        uint8_t quatFlip = 0;
+        {
+            Quat q1 = FromSphericalFixed(pred_y, pred_p, pred_r);
+            if (DotQuat(seq.rots[i], q1) < 0.0f)
+                quatFlip = 1;
+        }
+
+        if (seq.hasTrans) {
+            if (flags & FLAGS_HAS_TRANS_X)
+                WriteTransDelta(w, seq.trans[i].x, pred_tx);
+            if (flags & FLAGS_HAS_TRANS_Y)
+                WriteTransDelta(w, seq.trans[i].y, pred_ty);
+            if (flags & FLAGS_HAS_TRANS_Z)
+                WriteTransDelta(w, seq.trans[i].z, pred_tz);
+        }
+
+        float dt = SanitizeFloat(seq.times[i]) - pred_ts;
+        if (dt < 0.0f)
+            dt = 0.0f;
+        if (dt > 255.9f) {
+            why = "keyframe time delta exceeds 255 s";
+            return false;
+        }
+        uint32_t fd = (uint32_t)(dt * 256.0f + 0.5f);
+        if (fd > 65535u)
+            fd = 65535u;
+        if (fd >= 127u) {
+            w.u8((uint8_t)(127u | (quatFlip << 7)));
+            w.u16((uint16_t)fd);
+        } else {
+            w.u8((uint8_t)(fd | (quatFlip << 7)));
+        }
+        pred_ts += (float)fd * (1.0f / 256.0f);
+    }
+
+    uint32_t endBits;
+    memcpy(&endBits, &pred_ts, 4);
+    payload[endTimeOffset + 0] = (uint8_t)endBits;
+    payload[endTimeOffset + 1] = (uint8_t)(endBits >> 8);
+    payload[endTimeOffset + 2] = (uint8_t)(endBits >> 16);
+    payload[endTimeOffset + 3] = (uint8_t)(endBits >> 24);
+
+    outFlags = flags;
+    return true;
+}
+
+bool ParseAnp23(const uint8_t *data, size_t n, bool isAnp3, Block &block, std::string &why)
+{
+    Reader r(data, n);
+    if (!r.take(8)) {
+        why = "cut short";
+        return false;
+    }
+    const uint8_t *hdr = r.take(28);
+    if (!hdr) {
+        why = "cut short";
+        return false;
+    }
+    if (!ReadCName(hdr, 24, block.name)) {
+        why = "block name too long";
+        return false;
+    }
+    int32_t numAnims = I32(hdr + 24);
+    if (numAnims < 0 || numAnims > 100000) {
+        why = "animation count out of range";
+        return false;
+    }
+
+    block.anims.resize((size_t)numAnims);
+    for (int32_t a = 0; a < numAnims; a++) {
+        Animation &anim = block.anims[(size_t)a];
+        const uint8_t *ah = r.take(isAnp3 ? 36 : 28);
+        if (!ah) {
+            why = "cut short";
+            return false;
+        }
+        if (!ReadCName(ah, 24, anim.name)) {
+            why = "animation name too long";
+            return false;
+        }
+        int32_t numNodes = I32(ah + 24);
+        if (numNodes < 0 || numNodes > 10000) {
+            why = "node count out of range";
+            return false;
+        }
+        anim.seqs.resize((size_t)numNodes);
+        for (int32_t j = 0; j < numNodes; j++) {
+            Sequence &seq = anim.seqs[(size_t)j];
+            const uint8_t *nh = r.take(36);
+            if (!nh) {
+                why = "cut short";
+                return false;
+            }
+            if (!ReadCName(nh, 24, seq.name)) {
+                why = "node name too long";
+                return false;
+            }
+            int32_t type = I32(nh + 24);
+            int32_t numKeys = I32(nh + 28);
+            seq.boneTag = I32(nh + 32);
+            if (numKeys < 0 || numKeys > 1000000) {
+                why = "keyframe count out of range";
+                return false;
+            }
+            size_t keySize = 0;
+            bool compressed = false;
+            switch (type) {
+            case 1: seq.hasTrans = false; compressed = false; keySize = 20; break;
+            case 2: seq.hasTrans = true;  compressed = false; keySize = 32; break;
+            case 3: seq.hasTrans = false; compressed = true;  keySize = 10; break;
+            case 4: seq.hasTrans = true;  compressed = true;  keySize = 16; break;
+            default:
+                why = "unknown ANP3 keyframe type";
+                return false;
+            }
+            const uint8_t *kd = numKeys > 0 ? r.take((size_t)numKeys * keySize) : NULL;
+            if (numKeys > 0 && !kd) {
+                why = "cut short";
+                return false;
+            }
+            seq.rots.resize((size_t)numKeys);
+            seq.times.resize((size_t)numKeys);
+            if (seq.hasTrans)
+                seq.trans.resize((size_t)numKeys);
+            for (int32_t k = 0; k < numKeys; k++) {
+                const uint8_t *kp = kd + (size_t)k * keySize;
+                Quat q;
+                if (compressed) {
+                    // ANP2/ANP3 quaternions are already inverted on disk.
+                    q.x = (float)I16(kp + 0) / 4096.0f;
+                    q.y = (float)I16(kp + 2) / 4096.0f;
+                    q.z = (float)I16(kp + 4) / 4096.0f;
+                    q.w = (float)I16(kp + 6) / 4096.0f;
+                    seq.times[(size_t)k] = (float)I16(kp + 8) / 60.0f;
+                    if (seq.hasTrans) {
+                        seq.trans[(size_t)k] = Vec3{
+                            SanitizeFloat((float)I16(kp + 10) / 1024.0f),
+                            SanitizeFloat((float)I16(kp + 12) / 1024.0f),
+                            SanitizeFloat((float)I16(kp + 14) / 1024.0f)
+                        };
+                    }
+                } else {
+                    q.x = F32(kp + 0);
+                    q.y = F32(kp + 4);
+                    q.z = F32(kp + 8);
+                    q.w = F32(kp + 12);
+                    seq.times[(size_t)k] = SanitizeFloat(F32(kp + 16));
+                    if (seq.hasTrans) {
+                        seq.trans[(size_t)k] = Vec3{
+                            SanitizeFloat(F32(kp + 20)),
+                            SanitizeFloat(F32(kp + 24)),
+                            SanitizeFloat(F32(kp + 28))
+                        };
+                    }
+                }
+                NormalizeQuat(q);
+                seq.rots[(size_t)k] = q;
+            }
+            RemoveQuaternionFlips(seq.rots);
+        }
+    }
+    return true;
+}
+
+bool ParseAnpk(const uint8_t *data, size_t n, Block &block, std::string &why)
+{
     Reader r(data, n);
     char tag[5];
     uint32_t size;
@@ -167,34 +576,23 @@ bool convert(const uint8_t *data, size_t n, const std::vector<std::string> &unco
         return false;
     }
     int32_t numAnims = I32(info);
-    std::string blockName;
-    if (!Name(info + 4, size - 4, blockName)) {
-        why = "its name is too long";
+    if (!ReadCName(info + 4, size - 4, block.name)) {
+        why = "block name too long";
         return false;
     }
     if (numAnims < 0 || numAnims > 100000) {
-        why = "its animation count is wrong";
+        why = "animation count out of range";
         return false;
     }
 
-    std::vector<uint8_t> res;
-    Writer w(res);
-    w.raw("ANP3", 4);
-    w.i32(0);  // (the size, below)
-    w.name(blockName);
-    w.i32(numAnims);
-
+    block.anims.resize((size_t)numAnims);
     for (int32_t a = 0; a < numAnims; a++) {
+        Animation &anim = block.anims[(size_t)a];
         const uint8_t *nameData;
-        std::string animName;
-        if (!r.header(tag, size) || !(nameData = r.take(size)) || !Name(nameData, size, animName)) {
-            why = r.ok ? "an animation's name is too long" : "cut short";
+        if (!r.header(tag, size) || !(nameData = r.take(size)) || !ReadCName(nameData, size, anim.name)) {
+            why = r.ok ? "animation name too long" : "cut short";
             return false;
         }
-        bool compressed = true;
-        for (const std::string &u : uncompressed)
-            if (u == Upper(animName))
-                compressed = false;
         const uint8_t *nodeInfo;
         if (!r.header(tag, size) /* DGAN */ || !r.header(tag, size) || size < 4 || !(nodeInfo = r.take(size))) {
             why = "cut short";
@@ -202,94 +600,163 @@ bool convert(const uint8_t *data, size_t n, const std::vector<std::string> &unco
         }
         int32_t numNodes = I32(nodeInfo);
         if (numNodes < 0 || numNodes > 10000) {
-            why = "a node count is wrong";
+            why = "node count out of range";
             return false;
         }
-
-        struct Node {
-            std::string name;
-            int32_t type, keys, bone;
-            const uint8_t *data;
-            int keySize;  // PC's
-        };
-        std::vector<Node> nodes(numNodes);
-        int32_t keyBytes = 0;
-        for (Node &node : nodes) {
-            const uint8_t *anim;
-            if (!r.header(tag, size) /* CPAN */ || !r.header(tag, size) || size < 28 || !(anim = r.take(size))) {
+        anim.seqs.resize((size_t)numNodes);
+        for (int32_t j = 0; j < numNodes; j++) {
+            Sequence &seq = anim.seqs[(size_t)j];
+            const uint8_t *animChunk;
+            if (!r.header(tag, size) /* CPAN */ || !r.header(tag, size) || size < 28 || !(animChunk = r.take(size))) {
                 why = "cut short";
                 return false;
             }
-            if (!Name(anim, 24, node.name)) {
-                why = "a node's name is too long";
+            if (!ReadCName(animChunk, 24, seq.name)) {
+                why = "node name too long";
                 return false;
             }
-            node.bone = size == 44 ? I32(anim + 40) : -1;
-            node.keys = size >= 32 ? I32(anim + 28) : 0;
-            if (node.keys <= 0) {
-                why = "a node has no keys";
+            seq.boneTag = size == 44 ? I32(animChunk + 40) : -1;
+            int32_t numKeys = size >= 32 ? I32(animChunk + 28) : 0;
+            if (numKeys < 0 || numKeys > 1000000) {
+                why = "keyframe count out of range";
                 return false;
             }
+            if (numKeys == 0)
+                continue;
             if (!r.header(tag, size)) {
                 why = "cut short";
                 return false;
             }
-            bool trans;
-            if (!strcmp(tag, "KR00"))
-                trans = false, node.keySize = 20;
-            else if (!strcmp(tag, "KRT0"))
-                trans = true, node.keySize = 32;
-            else {
-                why = std::string("keys of type ") + tag;
+            size_t keySize = 0;
+            if (!strcmp(tag, "KR00")) {
+                seq.hasTrans = false;
+                keySize = 20;
+            } else if (!strcmp(tag, "KRT0")) {
+                seq.hasTrans = true;
+                keySize = 32;
+            } else if (!strcmp(tag, "KRTS")) {
+                seq.hasTrans = true;
+                keySize = 44;
+            } else {
+                why = std::string("unknown key type ") + tag;
                 return false;
             }
-            if (!(node.data = r.take((size_t)node.keys * node.keySize))) {
+            const uint8_t *kd = r.take((size_t)numKeys * keySize);
+            if (!kd) {
                 why = "cut short";
                 return false;
             }
-            node.type = compressed ? (trans ? 4 : 3) : (trans ? 2 : 1);
-            keyBytes += node.keys * (compressed ? (trans ? 16 : 10) : (trans ? 32 : 20));
-        }
-
-        w.name(animName);
-        w.i32(numNodes);
-        w.i32(keyBytes);
-        w.i32(compressed ? 1 : 0);
-        for (const Node &node : nodes) {
-            w.name(node.name);
-            w.i32(node.type);
-            w.i32(node.keys);
-            w.i32(node.bone);
-            bool trans = node.type == 2 || node.type == 4;
-            for (int32_t k = 0; k < node.keys; k++) {
-                const uint8_t *key = node.data + (size_t)k * node.keySize;
-                // the quaternion inverted, as LoadAnimFile's q.Invert() (x, y and z negated)
-                float q[4] = {-F32(key), -F32(key + 4), -F32(key + 8), F32(key + 12)};
-                float t[3] = {0, 0, 0};
-                if (trans)
-                    t[0] = F32(key + 16), t[1] = F32(key + 20), t[2] = F32(key + 24);
-                float time = F32(key + node.keySize - 4);
-                if (node.type >= 3) {
-                    for (int c = 0; c < 4; c++)
-                        w.i16(CompressNormalFloat(q[c]));
-                    w.i16(CompressKeyframeTimeFloat(time));
-                    if (trans)
-                        for (int c = 0; c < 3; c++)
-                            w.i16(CompressAnimTranslationFloat(t[c]));
-                } else {
-                    for (int c = 0; c < 4; c++)
-                        w.f32(q[c]);
-                    w.f32(time);
-                    if (trans)
-                        for (int c = 0; c < 3; c++)
-                            w.f32(t[c]);
+            seq.rots.resize((size_t)numKeys);
+            seq.times.resize((size_t)numKeys);
+            if (seq.hasTrans)
+                seq.trans.resize((size_t)numKeys);
+            for (int32_t k = 0; k < numKeys; k++) {
+                const uint8_t *kp = kd + (size_t)k * keySize;
+                // ANPK quaternions are inverted on load (CQuaternion::Invert: negate x, y, z).
+                Quat q{-F32(kp + 0), -F32(kp + 4), -F32(kp + 8), F32(kp + 12)};
+                NormalizeQuat(q);
+                seq.rots[(size_t)k] = q;
+                if (seq.hasTrans) {
+                    seq.trans[(size_t)k] = Vec3{
+                        SanitizeFloat(F32(kp + 16)),
+                        SanitizeFloat(F32(kp + 20)),
+                        SanitizeFloat(F32(kp + 24))
+                    };
                 }
+                seq.times[(size_t)k] = SanitizeFloat(F32(kp + keySize - 4));
             }
+            RemoveQuaternionFlips(seq.rots);
         }
     }
-    uint32_t total = (uint32_t)(res.size() - 8);
-    res[4] = (uint8_t)total, res[5] = (uint8_t)(total >> 8), res[6] = (uint8_t)(total >> 16),
-    res[7] = (uint8_t)(total >> 24);
+    return true;
+}
+
+}  // namespace
+
+bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &stats, std::string &why)
+{
+    stats.files++;
+    stats.bytesIn += (int64_t)n;
+
+    if (n < 8) {
+        stats.kept++;
+        stats.bytesOut += (int64_t)n;
+        why = "file too small";
+        return false;
+    }
+
+    Block block;
+    bool parsed = false;
+    if (memcmp(data, "ANPV", 4) == 0) {
+        stats.kept++;
+        stats.bytesOut += (int64_t)n;
+        why = "already ANPV";
+        return false;
+    } else if (memcmp(data, "ANP3", 4) == 0) {
+        parsed = ParseAnp23(data, n, true, block, why);
+    } else if (memcmp(data, "ANP2", 4) == 0) {
+        parsed = ParseAnp23(data, n, false, block, why);
+    } else if (memcmp(data, "ANPK", 4) == 0) {
+        parsed = ParseAnpk(data, n, block, why);
+    } else {
+        why = "unknown IFP header";
+        parsed = false;
+    }
+
+    if (!parsed) {
+        stats.kept++;
+        stats.bytesOut += (int64_t)n;
+        return false;
+    }
+
+    std::vector<uint8_t> res;
+    res.reserve(n / 2 + 256);
+    Writer w(res);
+    w.raw("ANPV", 4);
+    w.u32(0);  // patched below
+    w.name(block.name);
+    w.i32((int32_t)block.anims.size());
+
+    for (size_t a = 0; a < block.anims.size(); a++) {
+        const Animation &anim = block.anims[a];
+        const size_t numNodes = anim.seqs.size();
+
+        std::vector<uint16_t> nodeFlags(numNodes, 0);
+        std::vector<std::vector<uint8_t>> payloads(numNodes);
+        uint32_t allocBytes = 0;
+        for (size_t j = 0; j < numNodes; j++) {
+            if (!EncodeSequence(anim.seqs[j], nodeFlags[j], payloads[j], why)) {
+                stats.kept++;
+                stats.bytesOut += (int64_t)n;
+                return false;
+            }
+            allocBytes += (uint32_t)payloads[j].size();
+        }
+
+        w.name(anim.name);
+        w.i32((int32_t)numNodes);
+        w.u32(allocBytes);
+
+        for (size_t j = 0; j < numNodes; j++) {
+            const Sequence &seq = anim.seqs[j];
+            w.name(seq.name);
+            w.i32((int32_t)seq.rots.size());
+            w.i32(seq.boneTag);
+            w.u16(nodeFlags[j]);
+            w.u16(0);  // pad
+            w.u32((uint32_t)payloads[j].size());
+            if (!payloads[j].empty())
+                w.raw(payloads[j].data(), payloads[j].size());
+        }
+    }
+
+    uint32_t bodySize = (uint32_t)(res.size() - 8);
+    res[4] = (uint8_t)bodySize;
+    res[5] = (uint8_t)(bodySize >> 8);
+    res[6] = (uint8_t)(bodySize >> 16);
+    res[7] = (uint8_t)(bodySize >> 24);
+
+    stats.bytesOut += (int64_t)res.size();
     out.swap(res);
     return true;
 }

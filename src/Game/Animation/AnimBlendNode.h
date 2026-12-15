@@ -7,6 +7,9 @@ class CAnimBlendAssociation;
 class CAnimBlendSequence;
 class CQuaternion;
 class CVector;
+#ifdef PLATFORM_PSP
+struct CAnimBlendPlayer;
+#endif
 
 class CAnimBlendNode
 {
@@ -17,10 +20,24 @@ class CAnimBlendNode
     float m_fTimeRemaining;
     CAnimBlendSequence *m_pSequence;
     CAnimBlendAssociation *m_pAssociation;
+#ifdef PLATFORM_PSP
+    CAnimBlendPlayer *m_pPlayer;
+#endif
 
 public:
     void Init();
+#ifdef PLATFORM_PSP
+    void Destroy();
+    void ClearPlayerOnCopy() { m_pPlayer = NULL; }
+    void SetSequence(CAnimBlendSequence *pSequence)
+    {
+        if (pSequence == NULL && m_pPlayer != NULL)
+            Destroy();
+        m_pSequence = pSequence;
+    }
+#else
     void SetSequence(CAnimBlendSequence *pSequence) { m_pSequence = pSequence; }
+#endif
     CAnimBlendSequence *GetSequence() const { return m_pSequence; }
     void SetAssociation(CAnimBlendAssociation *pAssociation) { m_pAssociation = pAssociation; }
     CAnimBlendAssociation *GetAssociation() const { return m_pAssociation; }

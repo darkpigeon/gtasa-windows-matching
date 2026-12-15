@@ -17,9 +17,82 @@
 #define ABS_FLAG_DOESNT_OWN_KEYMEM 8  // the keyframes are in the animation block's memory
 #define ABS_FLAG_USE_BONE_TAG 0x10
 
+#ifdef PLATFORM_PSP
+// Spherical-quaternion + variable-length delta-compressed animation flags (bits 8..15 of m_bitsFlag;
+// bits 0..1 match ABS_FLAG_HASROTATION / ABS_FLAG_HASTRANSLATION, ported from reVC-psp / dca3-game).
+#define ABS_DELTA_HAS_ROT_Y       (1 << 8)
+#define ABS_DELTA_HAS_ROT_P       (1 << 9)
+#define ABS_DELTA_HAS_ROT_R       (1 << 10)
+#define ABS_DELTA_HAS_TRANS_X     (1 << 11)
+#define ABS_DELTA_HAS_TRANS_Y     (1 << 12)
+#define ABS_DELTA_HAS_TRANS_Z     (1 << 13)
+#define ABS_DELTA_HAS_TRANS_ANY   (7 << 11)
+#define ABS_DELTA_HAS_TRANS_LARGE (1 << 14)
+#define ABS_DELTA_QUAT0_NEG       (1 << 15)
+#define ABS_DELTA_FLAGS_MASK      0xFF00
+#endif
+
 // a compressed keyframe's fixed-point scales. Real names unknown: Android has the literals
 #define COMPRESSED_KEYFRAME_TIME_SCALE 60.0f  // real name unknown: a keyframe's time, in 60ths of a second
 #define COMPRESSED_ANIM_TRANSLATION_SCALE 1024.0f  // real name unknown: a keyframe's translation, in 1024ths
+
+#ifdef PLATFORM_PSP
+#include <string.h>
+
+// Streaming decoder for spherical-quaternion + variable-length delta-compressed animations (ANPV).
+struct CAnimBlendPlayer
+{
+    uint16 flags;
+    uint8 *keyFrames;
+    int32 curFrame;
+    int32 numFrames;
+    CQuaternion currentRotation;
+    CQuaternion nextRotation;
+    CVector currentTranslation;
+    CVector nextTranslation;
+
+    uint32 readOffset;
+
+    uint16 predicted_y, predicted_p, predicted_r;
+    float predicted_tx, predicted_ty, predicted_tz;
+    float nextDeltaTime;
+
+    static CAnimBlendPlayer *Alloc();
+    static void Free(CAnimBlendPlayer *p);
+    static void ShutdownPool();
+
+    static CQuaternion FromSphericalFixed(uint16 y, uint16 p, uint16 r);
+
+    template <typename T>
+    inline T read()
+    {
+        T rv;
+        memcpy(&rv, keyFrames + readOffset, sizeof(T));
+        readOffset += sizeof(T);
+        return rv;
+    }
+
+    void SeekToStart();
+    void AdvanceFrame();
+
+    void Init(uint8 *kf, uint16 f, int32 nF)
+    {
+        keyFrames = kf;
+        flags = f;
+        numFrames = nF;
+        predicted_tx = predicted_ty = predicted_tz = 0.0f;
+        SeekToStart();
+        currentTranslation = nextTranslation;
+        currentRotation = nextRotation;
+    }
+
+    const CQuaternion &GetPrevRotation() const { return currentRotation; }
+    const CQuaternion &GetNextRotation() const { return nextRotation; }
+    float GetNextTimeDelta() const { return nextDeltaTime; }
+    const CVector &GetPrevTranslation() const { return currentTranslation; }
+    CVector GetNextTranslationDelta() const { return nextTranslation - currentTranslation; }
+};
+#endif
 
 class CAnimBlendSequence
 {
@@ -74,6 +147,21 @@ public:
     void CompressKeyframes(uint8 *pDataBlock);
     void Print();
     bool MoveMemory();
+#ifdef PLATFORM_PSP
+    struct DeltaInitData
+    {
+        CVector startTranslation;
+        CVector endTranslation;
+        float endTime;
+    };
+    DeltaInitData GetDeltaInitData() const;
+    CVector GetStartTranslation() const { return GetDeltaInitData().startTranslation; }
+    CVector GetEndTranslation() const { return GetDeltaInitData().endTranslation; }
+    float GetEndTime() const { return GetDeltaInitData().endTime; }
+    void SetDeltaFrames(int32 iNumKeyFrames, uint16 deltaFlags, uint8 *pKeyMem, bool bInBlock);
+    uint32 EncodeDeltaKeyframes(const CQuaternion *rots, const CVector *trans, const float *times, int32 nFrames,
+                                bool hasTrans);
+#endif
 };
 
 inline CAnimBlendKeyFrame &CAnimBlendSequence::GetKeyFrame(int32 i)

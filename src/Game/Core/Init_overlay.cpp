@@ -2033,7 +2033,9 @@ void CAnimManager::Initialise()
     ms_numAnimations = 0;
     ms_numAnimBlocks = 0;
     ms_numAnimAssocDefinitions = ANIM_NUM_ASSOCGROUPS;
+#ifndef PLATFORM_PSP
     ms_animCache.Init(50);  // the cache's 50 links: one use, as Android writes it
+#endif
     ReadAnimAssociationDefinitions();
     RegisterAnimBlock("ped");
 }
