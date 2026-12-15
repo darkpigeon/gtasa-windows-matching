@@ -52,6 +52,7 @@
 #include "Weapons/WeaponInfo.h"
 #include "Core/Main.h"
 #include "FrontEnd/Frontend.h"
+#include "FrontEnd/MenuSystem.h"
 #include "FrontEnd/loadingscreen.h"
 #include "RwStuff/MemoryMgr.h"
 #include "RwStuff/setup.h"
@@ -65,6 +66,7 @@
 #include "Core/Clock.h"
 #include "Core/player.h"
 #include "Core/Stats.h"
+#include "Control/gamelogic.h"
 #include "Control/script.h"
 #include "Control/cheat.h"
 #include "Control/replay.h"
@@ -1318,17 +1320,38 @@ static bool PspMelee(CPed *pPed)
     return pInfo && pInfo->GetWeaponFireType() == FIRETYPE_MELEE;
 }
 
+extern CSelectableMenu *MenuNumber[MAX_NUM_MENUS];
+
 // for the pad mapping (window_psp.cpp): 0 the menus, 1 on foot, 2 in a vehicle, 3 on foot with a third-person gun,
 // 4 on foot with fists or a melee weapon
 int PspPadContext()
 {
     if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c || !FindPlayerPed())
         return 0;
+    if (CMenuSystem::CurrentMenuInUse >= 0 && CMenuSystem::CurrentMenuInUse < MAX_NUM_MENUS &&
+        CMenuSystem::MenuInUse[CMenuSystem::CurrentMenuInUse] &&
+        MenuNumber[CMenuSystem::CurrentMenuInUse] && MenuNumber[CMenuSystem::CurrentMenuInUse]->InputEnabled)
+        return 0;
     if (FindPlayerVehicle())
         return 2;
     if (PspThirdPersonGun(FindPlayerPed()))
         return 3;
     return PspMelee(FindPlayerPed()) ? 4 : 1;
+}
+
+bool PspInHelicopter()
+{
+    if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c)
+        return false;
+    CVehicle *pVeh = FindPlayerVehicle();
+    return pVeh && pVeh->GetVehicleType() == VEHICLE_TYPE_HELI;
+}
+
+bool PspTripSkipAvailable()
+{
+    if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c)
+        return false;
+    return CGameLogic::SkipCanBeActivated();
 }
 
 // whether L + analog camera rotation should be disabled: true when on foot and moving in any way (walking, jogging,

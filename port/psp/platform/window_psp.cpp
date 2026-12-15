@@ -8,10 +8,12 @@
 // and Vice City Stories (and reVC-psp's skel/psp/psp.cpp):
 //   - L + stick: the right stick (the camera on foot; in a vehicle, left/right/down look left, right and behind, as
 //     PC's L2, R2 and both, up the right stick's up: hydraulics, a turret's elevation); the left stick is still then
-//   - L + d-pad left/right: L2/R2 (the previous and next weapon on foot; look left and right in a vehicle)
-//   - L + d-pad down: L3 (crouch, the horn); L + d-pad up: R3 (look behind, a sub-mission)
+//   - L + d-pad left/right: L2/R2 (the previous and next weapon on foot; look left and right / yaw in a vehicle)
+//   - on foot: L + d-pad down is L3 (crouch), L + d-pad up is R3 (look behind); d-pad alone is the d-pad
+//   - in a vehicle: d-pad left/right cycle radio stations (B_DOWN/B_UP), d-pad up is sub-mission toggle (R3), d-pad
+//     down is horn/toggle siren (L3), L + d-pad down looks behind (L2 + R2, except helicopters), L + d-pad up triggers
+//     trip skip (DPadRight) when available
 //   - L on its own (pressed and let go with nothing else): L1, for two frames (the action button, the conversations)
-//   - the d-pad otherwise is the d-pad (the conversations' yes and no, the group's orders, the radio)
 #include "platform.h"
 #include "psptune.h"
 
@@ -28,6 +30,8 @@
 // osw_psp.cpp's: 0 the menus (the pad is plain), 1 on foot, 2 in a vehicle
 int PspPadContext();
 bool PspPlayerMoving();
+bool PspInHelicopter();
+bool PspTripSkipAvailable();
 
 namespace {
 
@@ -225,9 +229,10 @@ struct PadMapper
         if (l) {
             if (lookBehind)
                 lUsed = true;  // (no L1 tap when L is let go)
+            bool vehLookBehind = context == 2 && !PspInHelicopter() && (b & PSP_CTRL_DOWN);
             if (PspPlayerMoving())
                 lCamLockedOut = true;
-            if (!lCamLockedOut) {
+            if (!lCamLockedOut && !vehLookBehind) {
                 const int dead = 32767 * 3 / 10;
                 bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
                 if (stick) {
@@ -236,21 +241,45 @@ struct PadMapper
                     // joypad's cameras, which the PSP has: FrontEndMenuManager's control method is the joypad's). Its
                     // up and down as R + triangle and cross: the right stick's up is the axis' plus here, so the stick's
                     // own up (minus) is turned round. In a vehicle, looking left, right and behind is L + d-pad left,
-                    // right, and both (L2, R2)
+                    // right, and down (L2, R2, and L2 + R2, except helicopters)
                     state->axes[PORT_PAD_AXIS_Z] = sx;
                     state->axes[PORT_PAD_AXIS_RZ] = sy < -32767 ? 32767 : -sy;
                 }
             } else {
-                // player is moving (walking, running, driving, etc.): keep the analog stick on movement
+                // player is moving (walking, running, helicopter) or looking behind in a vehicle:
+                // keep the analog stick on movement / steering
                 state->axes[PORT_PAD_AXIS_X] = sx;
                 state->axes[PORT_PAD_AXIS_Y] = sy;
             }
-            if (b & PSP_CTRL_LEFT) { bt[B_L2] = 0x80; lUsed = true; }
-            if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; }
-            if (b & PSP_CTRL_DOWN) { bt[B_L3] = 0x80; lUsed = true; }
-            // (aiming with fists or a melee weapon, L + the d-pad is the aiming d-pad: left, right and down are the
-            // same, up stays up)
-            if (b & PSP_CTRL_UP) { bt[aimDpad ? B_UP : B_R3] = 0x80; lUsed = true; }
+            if (context == 2) {
+                // in a vehicle, keep any L + d-pad direction suppressed via aimHeld until let go so releasing L first
+                // doesn't fire the unshifted radio / sub-mission / horn action
+                if (b & PSP_CTRL_LEFT) { bt[B_L2] = 0x80; lUsed = true; aimHeld |= PSP_CTRL_LEFT; }
+                if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; aimHeld |= PSP_CTRL_RIGHT; }
+                if (vehLookBehind) {
+                    bt[B_L2] = 0x80;
+                    bt[B_R2] = 0x80;
+                    lUsed = true;
+                    aimHeld |= PSP_CTRL_DOWN;
+                } else if (b & PSP_CTRL_DOWN) {
+                    // helicopter: L + d-pad down does not look behind, and stays quiet on release
+                    lUsed = true;
+                    aimHeld |= PSP_CTRL_DOWN;
+                }
+                if (b & PSP_CTRL_UP) {
+                    if (PspTripSkipAvailable())
+                        bt[B_RIGHT] = 0x80;  // PC/PS2 trip skip is DPadRightJustDown()
+                    lUsed = true;
+                    aimHeld |= PSP_CTRL_UP;
+                }
+            } else {
+                if (b & PSP_CTRL_LEFT) { bt[B_L2] = 0x80; lUsed = true; }
+                if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; }
+                if (b & PSP_CTRL_DOWN) { bt[B_L3] = 0x80; lUsed = true; }
+                // (aiming with fists or a melee weapon, L + the d-pad is the aiming d-pad: left, right and down are the
+                // same, up stays up)
+                if (b & PSP_CTRL_UP) { bt[aimDpad ? B_UP : B_R3] = 0x80; lUsed = true; }
+            }
             if (b & (PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_RTRIGGER))
                 lUsed = true;
             // with the stick taken, the left stick stays still
@@ -258,16 +287,25 @@ struct PadMapper
             lCamLockedOut = false;
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
-            if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;
-            if (aimDpad) {
-                if (b & PSP_CTRL_LEFT) bt[B_L2] = 0x80;
-                if (b & PSP_CTRL_RIGHT) bt[B_R2] = 0x80;
-                if (b & PSP_CTRL_DOWN) bt[B_L3] = 0x80;
+            unsigned own = b & ~aimHeld;
+            if (context == 2) {
+                // in a vehicle: d-pad left/right cycle radio stations (Last/NextStationJustUp = DPadDown/Up),
+                // d-pad up toggles sub-missions (R3), d-pad down is horn / toggle siren (L3)
+                if (own & PSP_CTRL_LEFT) bt[B_DOWN] = 0x80;
+                if (own & PSP_CTRL_RIGHT) bt[B_UP] = 0x80;
+                if (own & PSP_CTRL_UP) bt[B_R3] = 0x80;
+                if (own & PSP_CTRL_DOWN) bt[B_L3] = 0x80;
             } else {
-                unsigned own = b & ~aimHeld;
-                if (own & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
-                if (own & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
-                if (own & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
+                if (own & PSP_CTRL_UP) bt[B_UP] = 0x80;
+                if (aimDpad) {
+                    if (b & PSP_CTRL_LEFT) bt[B_L2] = 0x80;
+                    if (b & PSP_CTRL_RIGHT) bt[B_R2] = 0x80;
+                    if (b & PSP_CTRL_DOWN) bt[B_L3] = 0x80;
+                } else {
+                    if (own & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
+                    if (own & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
+                    if (own & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
+                }
             }
         }
         if (l1Frames > 0) {
