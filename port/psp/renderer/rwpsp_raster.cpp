@@ -48,7 +48,7 @@ struct VramBlock
     unsigned int start, size;
     bool used;
 };
-const int MAX_VRAM_BLOCKS = 512;
+const int MAX_VRAM_BLOCKS = 768;
 VramBlock vramBlocks[MAX_VRAM_BLOCKS];
 int numVramBlocks;
 
@@ -65,6 +65,7 @@ void VramInit()
 }  // namespace
 
 unsigned int rwPspVramMinFree = ~0u;  // the least VRAM left after an allocation (the log's)
+bool rwPspVramAutoStream = false;     // enabled after permanent TXDs claim VRAM first
 
 void *rwPspVramAlloc(unsigned int size)
 {
@@ -905,7 +906,7 @@ RwBool rwPspRasterUnlock(void *, void *rasterIn, RwInt32)
     RwRaster *raster = (RwRaster *)rasterIn;
     RwRaster *top = raster->parent ? raster->parent : raster;
     RwPspRaster *ext = RWPSPRASTER(top);
-    if (ext->lockBuffer && ext->lockedWrite && !ext->vram && ext->data) {
+    if (ext->lockBuffer && ext->lockedWrite && (!ext->vram || top->cType == rwRASTERTYPETEXTURE) && ext->data) {
         int level = ext->lockedLevel;
         unsigned int rowBytes = LevelBufferBytes(ext->psm, ext->levelWidth[level]);
         unsigned int rows = (ext->levelHeight[level] + 7) & ~7u;
@@ -1275,6 +1276,31 @@ RwBool ReadPspTexture(RwStream *stream, RwUInt32 length, RwTexture **out)
     ext->hasAlpha = header.hasAlpha != 0;
     sceKernelDcacheWritebackRange(ext->data, ext->dataSize);
     ShareTexture(ext);
+#ifdef GTASA_PSP_LITE
+    // Spill streamed/cutscene native textures into any remaining free VRAM (after permanent TXDs claim VRAM first),
+    // reclaiming up to ~467 KB of main heap and reducing dlmalloc fragmentation.
+    if (pspTune.vramTextures && rwPspVramAutoStream && !ext->vram && ext->data &&
+        (!ext->share || ext->share->refs == 1)) {
+        unsigned int reserve = (pspTune.shadows < 2 && !pspTune.heatHaze) ? 64 * 1024 : 192 * 1024;
+        unsigned int sz = (ext->dataSize + 15) & ~15u;
+        if (rwPspVramFreeBytes() >= sz + reserve) {
+            uint8_t *vram = (uint8_t *)rwPspVramAlloc(sz);
+            if (vram) {
+                if (ext->share) {
+                    ShareUnlink(ext->share);
+                    free(ext->share);
+                    ext->share = NULL;
+                }
+                memcpy(vram, ext->data, ext->dataSize);
+                sceKernelDcacheWritebackRange(vram, ext->dataSize);
+                rwPspFree16(ext->data);
+                ext->data = vram;
+                ext->vram = 1;
+                ext->ownsData = 1;
+            }
+        }
+    }
+#endif
     // the raster's format, as the game asks it (RwRasterGetFormat): the GE's in RenderWare's terms
     RwUInt32 format = header.rasterFormat & (rwRASTERFORMATMIPMAP | rwRASTERFORMATAUTOMIPMAP);
     switch (header.psm) {

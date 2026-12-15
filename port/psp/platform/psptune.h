@@ -144,6 +144,8 @@ extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspP
 
 // the textures kept loaded the whole time (fonts, HUD, particles) moved into VRAM, once the game has loaded them
 void pspTexturesToVram(void);
+// free cached GE instances and flush deferred frees (e.g. before cutscenes on PSP-1000)
+void pspDrasticTidyUp(void);
 // the sound effect packs are the converter's 4-bit ADPCM (audio/config/sfxadpcm.dat is there)
 bool pspSfxAdpcm(void);
 

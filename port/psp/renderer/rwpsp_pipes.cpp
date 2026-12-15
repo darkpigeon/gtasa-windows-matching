@@ -1226,6 +1226,10 @@ void BuildChunks(RwPspInstance *inst)
     if (inst->chunksTried)
         return;
     inst->chunksTried = true;
+#ifdef GTASA_PSP_LITE
+    if (pspFreeHeapKB() < 2560)
+        return;
+#endif
     if (inst->skinned || inst->numMeshes <= 0 || inst->numVertices == 0)
         return;
     bool strip = inst->meshes[0].primitive == GU_TRIANGLE_STRIP;

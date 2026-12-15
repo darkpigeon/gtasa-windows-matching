@@ -539,16 +539,15 @@ int pspStreamingBudget(void)
     // the fixed data still to come after stream.ini is read (the IPLs' buildings, the paths, the collision's boxes),
     // the audio's and a reserve, then spare_kb
 #ifdef GTASA_PSP_LITE
-    // After Init2 (~3.0-3.5 MB remaining fixed data once permanent TXDs move to VRAM), leave ~1.8-2.0 MB of heap
-    // headroom for cutscenes/allocations and give the rest to streaming so permanent/cutscene models (~3.8 MB)
-    // never starve world buildings and roads or cause streaming thrashing.
-    int budget = free - 4 * 1024 - 1024 - pspTune.spareKB;
+    // Sweet spot between 2.5 MB (starves buildings/roads during cutscenes) and 4.7 MB (fragments heap under 1 MB):
+    // ~3.75 MB RAM + ~467 KB auto-VRAM streamed textures keeps scenery loaded while preserving ~2.5 MB free heap.
+    int budget = free - 5 * 1024 - 1024 - pspTune.spareKB;
     if (pspTune.audio)
         budget -= 512;
-    if (budget < 3 * 1024)
-        budget = 3 * 1024;
-    if (budget > 5 * 1024)
-        budget = 5 * 1024;
+    if (budget < 2816)
+        budget = 2816;
+    if (budget > 3840)
+        budget = 3840;
 #else
     // (the fixed data and reserve were 12 MB: a Ryder and Tagging up Turf run, cutscenes included, never had less than
     // 11.8 MB free in play while the streaming churned at its budget, so 2 MB of them went to the streaming)
@@ -668,7 +667,13 @@ static void PspLiteOomFailSafe(const char *reason, size_t size)
 #endif
 
 extern bool rwPspFlushDeferredOnOom();
+extern bool rwPspPurgeInstancesOnOom();
 extern int rwPspDeferredCount();
+
+void pspDrasticTidyUp(void)
+{
+    rwPspPurgeInstancesOnOom();
+}
 
 static bool MemFailed(int attempt)
 {
@@ -695,6 +700,9 @@ static bool MemFailed(int attempt)
         freed = CStreaming::RemoveLeastUsedModel(0x06);
     if (!freed && gGameState == GS_PLAYING_GAME)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x06);
+    // Final emergency resort: purge all cached GE geometry/index/chunk instances (re-created automatically next draw).
+    if (!freed)
+        freed = rwPspPurgeInstancesOnOom();
     // Immediately return the evicted model/TXD's GE buffers to malloc before retrying the allocation.
     if (freed)
         rwPspFlushDeferredOnOom();

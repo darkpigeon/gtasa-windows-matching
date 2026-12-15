@@ -885,6 +885,11 @@ void CGame::DrasticTidyUpMemory(bool bWait)
         TidyUpMemory(false, false);  // FAKEMATCH (#4398)
     D3DPoolsReleaseTextures(GAME_TIDY_UP_NUM_TEXTURES);
     D3DPoolsReleaseIndexBuffers(GAME_TIDY_UP_NUM_INDEX_BUFFERS);
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    CStreaming::RemoveBuildingsNotInArea(CGame::currArea);
+    CStreaming::RemoveUnusedModelsInLoadedList();
+    pspDrasticTidyUp();
+#endif
 }
 
 void CGame::TidyUpMemory(bool bMoveTextures, bool bWait)

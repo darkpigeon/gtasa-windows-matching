@@ -73,6 +73,7 @@ void pspTexturesToVram(void)
         // Reclaim the moved textures' main-RAM copies immediately (critical before PED.IFP loads on PSP-1000)
         rwPspSyncAndFlushFrees();
     }
+    rwPspVramAutoStream = true;
     if (!loggedOnce || movedTextures > prevMoved) {
         loggedOnce = true;
         pspLog("VRAM: %d textures (+%d this pass, %u KB total) moved there from %d TXDs, %d kept in main memory; "

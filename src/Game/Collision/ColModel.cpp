@@ -291,10 +291,17 @@ void CCollisionData::CalculateTrianglePlanes()
 }
 
 #if defined(PLATFORM_PSP)
+#if defined(GTASA_PSP_LITE)
+extern int pspFreeHeapKB(void);
+#endif
 CColGrid *CCollisionData::PspBuildGrid()
 {
     if (m_nNoOfTriangles < 48 || !m_pTriangleArray || !m_pTriCompressedVectorArray)
         return NULL;
+#if defined(GTASA_PSP_LITE)
+    if (pspFreeHeapKB() < 2560)
+        return NULL;
+#endif
 
     const float s = 1.0f / COMPRESSED_TRANSLATION_SCALE;
     float minx = 1.0e30f, miny = 1.0e30f, maxx = -1.0e30f, maxy = -1.0e30f;

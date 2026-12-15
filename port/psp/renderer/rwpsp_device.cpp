@@ -44,8 +44,8 @@ int __wrap_sceGeListUpdateStallAddr(int qid, void *stall);
 }
 
 #ifdef GTASA_PSP_LITE
-// Real-PSP peak GE list usage in dense gameplay is ~163 KB; 320 KB leaves ~2x headroom while saving 448 KB of .bss
-#define LIST_SIZE (320 * 1024)
+// Real-PSP peak GE list usage in full-detail gameplay is ~163 KB; 224 KB leaves headroom while saving 544 KB of .bss
+#define LIST_SIZE (224 * 1024)
 #else
 #define LIST_SIZE (1536 * 1024)
 #endif
@@ -413,6 +413,20 @@ bool rwPspFlushDeferredOnOom()
         GeSync();
     FlushDeferredFrees();
     return true;
+}
+
+bool rwPspPurgeInstancesOnOom()
+{
+    if (frameOpen)
+        return false;
+    unsigned int before = pspHeapInUse();
+    if (geBusy)
+        GeSync();
+    FlushDeferredFrees();
+    RwResourcesEmptyArena();
+    rwPspBakeInvalidate();
+    FlushDeferredFrees();
+    return pspHeapInUse() < before;
 }
 
 int rwPspDeferredCount()
@@ -788,8 +802,8 @@ void rwPspSetIdentityWorld()
 // ---- baked static models (GE CALL subroutines) & half-rate 2D HUD overlay cache ----
 
 #ifdef GTASA_PSP_LITE
-#define BAKE_POOL_BYTES (128 * 1024)
-#define OVERLAY_MAX_WORDS (64 * 1024 / 4)
+#define BAKE_POOL_BYTES (64 * 1024)
+#define OVERLAY_MAX_WORDS (32 * 1024 / 4)
 #else
 #define BAKE_POOL_BYTES (448 * 1024)
 #define OVERLAY_MAX_WORDS (96 * 1024 / 4)
