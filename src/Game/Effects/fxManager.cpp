@@ -3,7 +3,7 @@
 
 #include "fxManager.h"
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
-#include "psptune.h"
+#include "../../../port/psp/platform/psptune.h"
 #endif
 #include "fx.h"
 #include "fxEmitter.h"

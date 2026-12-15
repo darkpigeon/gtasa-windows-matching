@@ -16,7 +16,7 @@
 #include "../Renderer/weather.h"
 #include <stdlib.h>
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
-#include "psptune.h"
+#include "../../../port/psp/platform/psptune.h"
 #endif
 
 // how far back along this frame's move the i-th of n particles goes, as AddSparks, AddWheelSand and AddWheelDust write

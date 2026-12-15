@@ -7,7 +7,7 @@
 #include "fxManager.h"
 #include "fxUtils.h"
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
-#include "psptune.h"
+#include "../../../port/psp/platform/psptune.h"
 #endif
 #include "../Core/KeyGen.h"
 #include "../RwStuff/TxdStore.h"
