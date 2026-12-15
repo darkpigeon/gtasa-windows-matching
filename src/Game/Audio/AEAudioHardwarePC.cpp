@@ -24,6 +24,56 @@
 
 #include "AESmoothFadeThread.h"
 
+#if defined(PLATFORM_PSP)
+#include <math.h>
+// Fast LUTs replacing 64x powf + 64x log10f per frame in RescaleChannelVolumes() on PSP
+static float pspDbToLinLut[257];
+static float pspLog2MantLut[65];
+static bool pspAudioMathLutsReady;
+
+static void PspInitAudioMathLuts()
+{
+    if (pspAudioMathLutsReady)
+        return;
+    for (int i = 0; i <= 256; i++)
+    {
+        float dB = -100.0f + (100.0f / 256.0f) * (float)i;
+        pspDbToLinLut[i] = powf(10.0f, dB * 0.05f);
+    }
+    pspDbToLinLut[0] = 0.0f;
+    pspDbToLinLut[256] = 1.0f;
+    for (int i = 0; i <= 64; i++)
+        pspLog2MantLut[i] = logf(1.0f + (float)i * (1.0f / 64.0f)) * 1.44269504089f;
+    pspAudioMathLutsReady = true;
+}
+
+static inline float PspDbToLinear(float dB)
+{
+    if (dB <= -100.0f)
+        return 0.0f;
+    if (dB >= 0.0f)
+        return 1.0f;
+    float pos = (dB + 100.0f) * 2.56f;
+    int idx = (int)pos;
+    float frac = pos - (float)idx;
+    return pspDbToLinLut[idx] + (pspDbToLinLut[idx + 1] - pspDbToLinLut[idx]) * frac;
+}
+
+static inline float PspFastLog10(float x)
+{
+    if (x < 0.00001f)
+        return -5.0f;
+    union { float f; unsigned int u; } bits;
+    bits.f = x;
+    int exp = (int)((bits.u >> 23) & 0xffu) - 127;
+    unsigned int mant = bits.u & 0x7fffffu;
+    unsigned int idx = mant >> 17;  // top 6 bits [0..63]
+    float frac = (float)(mant & 0x1ffffu) * (1.0f / 131072.0f);
+    float log2m = pspLog2MantLut[idx] + (pspLog2MantLut[idx + 1] - pspLog2MantLut[idx]) * frac;
+    return ((float)exp + log2m) * 0.30102999566f;
+}
+#endif
+
 // The numbers left bare in this file (#4452), with no name in Android's or the SDKs' headers: the wave formats'
 // (16-bit samples, 44100 and 48000 Hz, a 1024-byte probe buffer), the decibel conversions (10 to the dB / 20),
 // the volume compression's scale (16383.0f full scale, 6.4f and 0.8f its headroom, 1.2f dB a frame for the loudest
@@ -387,6 +437,9 @@ void CAEAudioHardware::RescaleChannelVolumes()
             fLoudestFrontend = MAX(m_fLoudestFrontendSoundVolumeLastFrame - AE_DUCKING_RELEASE(1.2f), fLoudestFrontend);
     }
 
+#if defined(PLATFORM_PSP)
+    PspInitAudioMathLuts();
+#endif
     for (Channel = 0; Channel < m_nNumAudioChannels; Channel++)
     {
         if (m_nRequestedChannelSoundFlagsList[Channel] & AE_CHANNEL_UNDUCKABLE)
@@ -401,7 +454,11 @@ void CAEAudioHardware::RescaleChannelVolumes()
                 m_fRequestedChannelVolumeList[Channel] -= fLoudest;
         }
 
+#if defined(PLATFORM_PSP)
+        m_fLinearChannelVolumeList[Channel] = PspDbToLinear(m_fRequestedChannelVolumeList[Channel]);
+#else
         m_fLinearChannelVolumeList[Channel] = CMaths::Pow(10.0f, m_fRequestedChannelVolumeList[Channel] / 20.0f);
+#endif
 
         if (m_nRequestedChannelSoundFlagsList[Channel] & AE_CHANNEL_UNCOMPRESSABLE)
             fTotalUncompressableVolume += m_fLinearChannelVolumeList[Channel];
@@ -458,13 +515,23 @@ void CAEAudioHardware::RescaleChannelVolumes()
         if (m_fLinearChannelVolumeList[Channel] == 0.0f)
         {
             if (m_pPhysicalAudioChannels[Channel])
-                m_pPhysicalAudioChannels[Channel]->SetVolume(AE_VOLUME_SILENT);
+            {
+#if defined(PLATFORM_PSP)
+                if (m_pPhysicalAudioChannels[Channel]->GetVolume() != AE_VOLUME_SILENT)
+#endif
+                    m_pPhysicalAudioChannels[Channel]->SetVolume(AE_VOLUME_SILENT);
+            }
         }
         else
         {
             if (m_pPhysicalAudioChannels[Channel])
+#if defined(PLATFORM_PSP)
+                m_pPhysicalAudioChannels[Channel]->SetVolume(
+                    PspFastLog10(m_fLinearChannelVolumeList[Channel] * (1.0f / 16383.0f)) * 20.0f);
+#else
                 m_pPhysicalAudioChannels[Channel]->SetVolume(
                     CAEAudioUtility::AudioLog10(m_fLinearChannelVolumeList[Channel] / 16383.0f) * 20.0f);
+#endif
         }
 
         if (m_pPhysicalAudioChannels[Channel])

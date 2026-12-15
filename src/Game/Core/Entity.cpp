@@ -871,10 +871,20 @@ void CEntity::PreRender()
         // took the alpha below 0, whose uint8 conversion is undefined (UBSan, #4427)
         // Written out, not CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back) this difference is
         // negative and the frame takes no step, where GetStepsElapsed counts the wrap's steps (docs/timers.md)
+#if defined(PLATFORM_PSP)
+        if (pBaseModel->GetAlpha() < MI_ALPHA_OPAQUE)
+        {
+            int32 FadeSteps = MAX(0, (int32)(CTimer::GetTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS -
+                                             CTimer::GetPreviousTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS));
+            pBaseModel->SetAlpha(
+                (uint8)CMaths::Min(MI_ALPHA_OPAQUE, pBaseModel->GetAlpha() + MI_ALPHA_FADE_IN_STEP * FadeSteps));
+        }
+#else
         int32 FadeSteps = MAX(0, (int32)(CTimer::GetTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS -
                                          CTimer::GetPreviousTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS));
         pBaseModel->SetAlpha(
             (uint8)CMaths::Min(MI_ALPHA_OPAQUE, pBaseModel->GetAlpha() + MI_ALPHA_FADE_IN_STEP * FadeSteps));
+#endif
 
         if (pAtomicModel)
             UpdateAtomicDNColours(pAtomicModel->GetAtomic(), false);
@@ -888,11 +898,22 @@ void CEntity::PreRender()
     if (pAtomicModel && pAtomicModel->GetIsAnyTree() &&
         !(GetIsTypeObject() && ((CObject *)this)->m_nObjectFlags.bHasExploded))
     {
+#if defined(PLATFORM_PSP)
+        float dx = TheCamera.GetPosition().x - GetPosition().x;
+        float dy = TheCamera.GetPosition().y - GetPosition().y;
+        float distSqr = dx * dx + dy * dy;
+        if (distSqr < CObject::fDistToNearestTree * CObject::fDistToNearestTree)
+            CObject::fDistToNearestTree = CMaths::Sqrt(distSqr);
+        // Only sway nearby trees (< 45 m) and stagger at 15 Hz so distant trees don't thrash sinf + UpdateRwFrame
+        if (distSqr < 45.0f * 45.0f && (((CTimer::m_FrameCounter + RandomSeed) & 1) == 0))
+            ModifyMatrixForTreeInWind();
+#else
         float Distance =
             CMaths::Sqrt((TheCamera.GetPosition().x - GetPosition().x) * (TheCamera.GetPosition().x - GetPosition().x) +
                          (TheCamera.GetPosition().y - GetPosition().y) * (TheCamera.GetPosition().y - GetPosition().y));
         CObject::fDistToNearestTree = MIN(CObject::fDistToNearestTree, Distance);
         ModifyMatrixForTreeInWind();
+#endif
     }
 
     switch (GetType())

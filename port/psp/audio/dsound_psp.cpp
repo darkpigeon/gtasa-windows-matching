@@ -44,6 +44,35 @@ SceUID mixLock = -1;
 void MixLock() { sceKernelWaitSema(mixLock, 1, NULL); }
 void MixUnlock() { sceKernelSignalSema(mixLock, 1); }
 
+// Precomputed lookup tables (initialised once in OpenOutput) to avoid software powf/sinf/cosf every frame per channel
+int16_t volGainLut[257];
+int16_t panLeftLut[129];
+int16_t panRightLut[129];
+bool audioLutsReady;
+
+void InitAudioLuts()
+{
+    if (audioLutsReady)
+        return;
+    for (int i = 0; i <= 256; i++) {
+        // index 0 -> -10000 cB (silent), index 256 -> 0 cB (4096)
+        float db100 = -10000.0f + (10000.0f / 256.0f) * i;
+        int g = (int)(4096.0f * powf(10.0f, db100 / 2000.0f) + 0.5f);
+        volGainLut[i] = (int16_t)(g > 4096 ? 4096 : g < 0 ? 0 : g);
+    }
+    volGainLut[0] = 0;
+    volGainLut[256] = 4096;
+    for (int i = 0; i <= 128; i++) {
+        float pan = -1.0f + (2.0f / 128.0f) * i;
+        float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
+        int l = (int)(cosf(angle) * 1.41421356f * 4096.0f + 0.5f);
+        int r = (int)(sinf(angle) * 1.41421356f * 4096.0f + 0.5f);
+        panLeftLut[i] = (int16_t)(l > 4096 ? 4096 : l < 0 ? 0 : l);
+        panRightLut[i] = (int16_t)(r > 4096 ? 4096 : r < 0 ? 0 : r);
+    }
+    audioLutsReady = true;
+}
+
 // DirectSound's volume (hundredths of a decibel, -10000 to 0) as a gain in 1/4096ths
 int VolumeGain(LONG volume)
 {
@@ -51,7 +80,14 @@ int VolumeGain(LONG volume)
         return 4096;
     if (volume <= -10000)
         return 0;
-    return (int)(4096.0f * powf(10.0f, volume / 2000.0f));
+    // Map [0..10000] onto [0..256] in fixed point (65536 / 10000 ≈ 16777216 / 2560000)
+    unsigned int u = (unsigned int)(volume + 10000);
+    unsigned int scaled = (u * 256u);
+    unsigned int idx = scaled / 10000u;
+    unsigned int rem = scaled - idx * 10000u;
+    int a = volGainLut[idx];
+    int b = volGainLut[idx + 1];
+    return a + (int)(((b - a) * (int)rem) / 10000);
 }
 
 class Buffer;
@@ -260,32 +296,100 @@ public:
         unsigned long long pos = position;
         unsigned int step = (unsigned int)(((unsigned long long)frequency << 16) / outputRate);
         int gl = gain * panLeft >> 12, gr = gain * panRight >> 12;
-        const int16_t *samples = (const int16_t *)data;
         unsigned long long end = (unsigned long long)frames << 16;
-        for (int i = 0; i < count; i++) {
+
+        // O(1) advance for silent/muted channels (no sample decode or interpolation needed)
+        if (gl == 0 && gr == 0) {
+            pos += (unsigned long long)step * (unsigned int)count;
             if (pos >= end) {
                 if (!looping) {
                     playing = false;
                     pos = end;
-                    break;
+                } else {
+                    pos %= end;
                 }
-                pos -= end;
             }
-            unsigned int frame = (unsigned int)(pos >> 16);
-            int frac = (int)(pos & 0xffff) >> 4;  // 12 bits
-            unsigned int next = frame + 1 < frames ? frame + 1 : (looping ? 0 : frame);
+            position = pos;
+            return;
+        }
+
+        const int16_t *samples = (const int16_t *)data;
+        uint32_t frame = (uint32_t)(pos >> 16);
+        uint32_t frac16 = (uint32_t)(pos & 0xffffu);
+        uint32_t stepInt = step >> 16;
+        uint32_t stepFrac = step & 0xffffu;
+        uint32_t maxStep = stepInt + (stepFrac != 0 ? 1u : 0u);
+        if (maxStep == 0)
+            maxStep = 1;
+
+        int i = 0;
+        bool isStereo = (channels == 2);
+        while (i < count) {
+            if (frame >= frames) {
+                if (!looping) {
+                    playing = false;
+                    position = end;
+                    return;
+                }
+                frame %= frames;
+            }
+            // Branch-free 32-bit inner chunk while frame + 1 < frames is guaranteed
+            if (frame + 1 < frames) {
+                uint32_t avail = (frames - 1u) - frame;
+                uint32_t chunk = avail / maxStep;
+                if (chunk > 0) {
+                    int n = count - i;
+                    if ((uint32_t)n > chunk)
+                        n = (int)chunk;
+                    int *m = mix + i * 2;
+                    if (isStereo) {
+                        for (int k = 0; k < n; k++) {
+                            int frac = (int)(frac16 >> 4);
+                            const int16_t *s = samples + frame * 2;
+                            int l = s[0] + (((s[2] - s[0]) * frac) >> 12);
+                            int r = s[1] + (((s[3] - s[1]) * frac) >> 12);
+                            m[0] += l * gl;
+                            m[1] += r * gr;
+                            m += 2;
+                            frac16 += stepFrac;
+                            frame += stepInt + (frac16 >> 16);
+                            frac16 &= 0xffffu;
+                        }
+                    } else {
+                        for (int k = 0; k < n; k++) {
+                            int frac = (int)(frac16 >> 4);
+                            int s0 = samples[frame];
+                            int v = s0 + (((samples[frame + 1] - s0) * frac) >> 12);
+                            m[0] += v * gl;
+                            m[1] += v * gr;
+                            m += 2;
+                            frac16 += stepFrac;
+                            frame += stepInt + (frac16 >> 16);
+                            frac16 &= 0xffffu;
+                        }
+                    }
+                    i += n;
+                    continue;
+                }
+            }
+            // Boundary sample (at most 1-2 per wrap)
+            int frac = (int)(frac16 >> 4);
+            uint32_t next = frame + 1 < frames ? frame + 1 : (looping ? 0u : frame);
             int l, r;
-            if (channels == 2) {
-                l = samples[frame * 2] + ((samples[next * 2] - samples[frame * 2]) * frac >> 12);
-                r = samples[frame * 2 + 1] + ((samples[next * 2 + 1] - samples[frame * 2 + 1]) * frac >> 12);
+            if (isStereo) {
+                l = samples[frame * 2] + (((samples[next * 2] - samples[frame * 2]) * frac) >> 12);
+                r = samples[frame * 2 + 1] + (((samples[next * 2 + 1] - samples[frame * 2 + 1]) * frac) >> 12);
             } else {
-                l = r = samples[frame] + ((samples[next] - samples[frame]) * frac >> 12);
+                l = r = samples[frame] + (((samples[next] - samples[frame]) * frac) >> 12);
             }
             mix[i * 2] += l * gl;
             mix[i * 2 + 1] += r * gr;
-            pos += step;
+            frac16 += stepFrac;
+            frame += stepInt + (frac16 >> 16);
+            frac16 &= 0xffffu;
+            i++;
         }
-        position = pos;
+        position = ((unsigned long long)frame << 16) | frac16;
     }
 };
 
@@ -296,13 +400,13 @@ ULONG STDMETHODCALLTYPE Buffer3D::Release() { return owner->Release(); }
 // source's direction (its distance is the game's own volume)
 HRESULT STDMETHODCALLTYPE Buffer3D::SetPosition(D3DVALUE x, D3DVALUE, D3DVALUE z, DWORD)
 {
-    float d = sqrtf(x * x + z * z);
-    float pan = d > 0.001f ? x / d : 0.0f;  // -1 left, 1 right
-    float angle = (pan + 1.0f) * 0.25f * 3.14159265f;
-    owner->panLeft = (int)(cosf(angle) * 1.41421356f * 4096.0f);
-    owner->panRight = (int)(sinf(angle) * 1.41421356f * 4096.0f);
-    if (owner->panLeft > 4096) owner->panLeft = 4096;
-    if (owner->panRight > 4096) owner->panRight = 4096;
+    float d2 = x * x + z * z;
+    float pan = d2 > 1e-6f ? x / sqrtf(d2) : 0.0f;  // -1 left, 1 right
+    int idx = (int)((pan + 1.0f) * 64.0f + 0.5f);
+    if (idx < 0) idx = 0;
+    else if (idx > 128) idx = 128;
+    owner->panLeft = panLeftLut[idx];
+    owner->panRight = panRightLut[idx];
     return DS_OK;
 }
 
@@ -410,6 +514,7 @@ bool OpenOutput()
 {
     if (deviceOpen)
         return true;
+    InitAudioLuts();
     outputRate = pspTune.audioRate;
     mixLock = sceKernelCreateSema("dsound mix", 0, 1, 1, NULL);
     silent = !pspTune.audio;

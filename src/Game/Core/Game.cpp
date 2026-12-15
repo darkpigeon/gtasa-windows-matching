@@ -666,7 +666,10 @@ void CGame::Process()
             CGarages::Update();
             CEntryExitManager::Update();
             CStuntJumpManager::Update();
-            CBirds::Update();
+#if defined(PLATFORM_PSP)
+            if (pspTune.particles)
+#endif
+                CBirds::Update();
 
             CSpecialFX::Update();
             CRopes::Update();
@@ -707,6 +710,7 @@ void CGame::Process()
 
         CCustomBuildingRenderer::Update();
 
+#if !defined(PLATFORM_PSP)
         CVector vecShadowDir(
             CTimeCycle::m_fShadowFrontX[CTimeCycle::m_CurrentStoredValue] * GAME_STENCIL_SHADOW_DIR_SCALE,
             CTimeCycle::m_fShadowFrontY[CTimeCycle::m_CurrentStoredValue] * GAME_STENCIL_SHADOW_DIR_SCALE,
@@ -714,6 +718,7 @@ void CGame::Process()
         SetStencilShadowLightDirection(vecShadowDir);
 
         CStencilShadows__Process(TheCamera.GetPosition());
+#endif
 
         if (CReplay::Mode != REPLAY_MODE_PLAYBACK)
         {
@@ -736,7 +741,10 @@ void CGame::Process()
 
         g_procObjMan.Update();
 
-        g_waterCreatureMan.Update(CTimer::GetTimeStepInSeconds());
+#if defined(PLATFORM_PSP)
+        if (pspTune.particles)
+#endif
+            g_waterCreatureMan.Update(CTimer::GetTimeStepInSeconds());
 #if defined(PLATFORM_PSP)
         pspProf[PSPPROF_FX] += pspTimeUs() - pspFxStart;
 #endif

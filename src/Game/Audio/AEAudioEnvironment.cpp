@@ -8,6 +8,9 @@
 #include "../Peds/PlayerPed.h"
 #include "../Maths/Vector.h"
 #include "../Renderer/weather.h"
+#if defined(PLATFORM_PSP)
+#include "../Core/Timer.h"
+#endif
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (84c1b0-84c250, #383)
 #include "../Vehicles/handlingMgr.h"
 
@@ -73,6 +76,49 @@ float CAEAudioEnvironment::GetDopplerRelativeFrequency(float fOldDistance, float
 // default). The player test's lines (148, CamToPlayer at 154, the clamp at 157) leave room for the fallback arm first.
 void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition, CVector *pOriginalPosition)
 {
+#if defined(PLATFORM_PSP)
+    if (!pOriginalPosition)
+        return;
+    static uint32 s_lastFrame = ~0u;
+    static int16 s_lastMode = -1;
+    static CVector s_lastCamPos(0.0f, 0.0f, 0.0f);
+    static CVector s_mikePos(0.0f, 0.0f, 0.0f);
+    static CVector s_camRight(1.0f, 0.0f, 0.0f);
+    static CVector s_camFwd(0.0f, 1.0f, 0.0f);
+    static CVector s_camUp(0.0f, 0.0f, 1.0f);
+
+    const CVector &camPos = TheCamera.GetPosition();
+    int16 mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+    if (s_lastFrame != CTimer::m_FrameCounter || s_lastMode != mode ||
+        s_lastCamPos.x != camPos.x || s_lastCamPos.y != camPos.y || s_lastCamPos.z != camPos.z)
+    {
+        s_lastFrame = CTimer::m_FrameCounter;
+        s_lastMode = mode;
+        s_lastCamPos = camPos;
+        const CMatrix &camMat = TheCamera.GetMatrix();
+        s_camRight = camMat.GetRight();
+        s_camFwd = camMat.GetForward();
+        s_camUp = camMat.GetUp();
+        if (mode == CCam::MODE_SNIPER || mode == CCam::MODE_ROCKETLAUNCHER || mode == CCam::MODE_1STPERSON)
+        {
+            s_mikePos = camPos - AE_1ST_PERSON_PULLBACK_DIST * s_camFwd;
+        }
+        else
+        {
+            CPlayerPed *pPlayer = FindPlayerPed();
+            float fDistToPlayer = AE_MIN_MIKE_DIST_TO_PLAYER;
+            if (pPlayer)
+                fDistToPlayer = (pPlayer->GetPosition() - camPos).Magnitude();
+            float fBoomMikeLength = MAX(0.0f, MIN(fDistToPlayer - AE_MIN_MIKE_DIST_TO_PLAYER, AE_BOOM_MIKE_LENGTH));
+            s_mikePos = camPos + fBoomMikeLength * s_camFwd;
+        }
+    }
+    CVector tr = *pOriginalPosition - s_mikePos;
+    pRelativePosition->x = -(tr.x * s_camRight.x + tr.y * s_camRight.y + tr.z * s_camRight.z);
+    pRelativePosition->y = tr.x * s_camFwd.x + tr.y * s_camFwd.y + tr.z * s_camFwd.z;
+    pRelativePosition->z = tr.x * s_camUp.x + tr.y * s_camUp.y + tr.z * s_camUp.z;
+    return;
+#endif
     CMatrix CameraMatrix;
     CVector TranslatedPosition;
     CVector CamToPlayer;
@@ -252,6 +298,19 @@ float CAEAudioEnvironment::GetDistanceAttenuation(float fDistance)
 
 float CAEAudioEnvironment::GetDirectionalMikeAttenuation(const CVector &RelativePosition)
 {
+#if defined(PLATFORM_PSP)
+    if (AE_COS_CONE_ANGLE == -1.0f)
+        return 0.0f;
+    float magSq = RelativePosition.x * RelativePosition.x + RelativePosition.y * RelativePosition.y +
+                  RelativePosition.z * RelativePosition.z;
+    float fCosAngle = magSq > 0.0f ? RelativePosition.y / CMaths::Sqrt(magSq) : 0.0f;
+    if (fCosAngle >= AE_COS_CONE_ANGLE)
+        return 0.0f;
+    if (fCosAngle <= AE_COS_REAR_CONE_ANGLE)
+        return AE_MAX_DIRNL_MIKE_ATTN;
+    return ((AE_COS_CONE_ANGLE - fCosAngle) * (1.0f / (AE_COS_CONE_ANGLE - AE_COS_REAR_CONE_ANGLE))) *
+           AE_MAX_DIRNL_MIKE_ATTN;
+#endif
     CVector vFront(0.0f, 1.0f, 0.0f);
     float fCosAngle;
     float fTranslatedRatio;

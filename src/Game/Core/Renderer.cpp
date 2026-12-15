@@ -93,6 +93,10 @@ EntityInfo *CRenderer::ms_pLodRenderList;
 EntityInfo *CRenderer::ms_pLodDontRenderList;
 // Set when the camera hardly moved since the last ScanWorld, and read by nothing here (the name is ours)
 static bool gbCameraStill;
+#if defined(PLATFORM_PSP)
+static float pspCamFwdX;
+static float pspCamFwdY = 1.0f;
+#endif
 static int32 gStreamingFlags;
 bool CRenderer::ms_bRenderOutsideTunnels;
 bool CRenderer::ms_bRenderTunnels;
@@ -653,16 +657,32 @@ void CRenderer::ScanWorld()
     oldCameraPosn = TheCamera.GetPosition();
     oldCameraView = TheCamera.m_cameraMatrix.GetForward();
 
+#if defined(PLATFORM_PSP)
+    pspCamFwdX = -CMaths::Sin(ms_fCameraHeading);
+    pspCamFwdY = CMaths::Cos(ms_fCameraHeading);
+    // Clamp near-sector scan radius to farPlane + 80 m (covers building bounding radii + 50 m streaming lookahead)
+    // so lowered draw distances scan ~55% fewer sectors instead of always walking out to 300 m.
+    float pspScanDist = CMaths::Min(SECTOR_SCAN_DIST, farPlane + 80.0f);
+    float pspScanScale = pspScanDist / farPlane;
+    frustumPoints[5] = CVector(frustumPoints[1]) * pspScanScale;
+    frustumPoints[6] = CVector(frustumPoints[2]) * pspScanScale;
+#else
     frustumPoints[5] = CVector(frustumPoints[1]) * SECTOR_SCAN_DIST / farPlane;
     frustumPoints[6] = CVector(frustumPoints[2]) * SECTOR_SCAN_DIST / farPlane;
+#endif
     frustumPoints[7] = frustumPoints[5];
     frustumPoints[8] = frustumPoints[6];
     frustumPoints[7].x *= 0.2f;
     frustumPoints[8].x *= 0.2f;
     frustumPoints[7].y *= 0.2f;
     frustumPoints[8].y *= 0.2f;
+#if defined(PLATFORM_PSP)
+    frustumPoints[9] = CVector(frustumPoints[3]) * pspScanScale;
+    frustumPoints[10] = CVector(frustumPoints[4]) * pspScanScale;
+#else
     frustumPoints[9] = CVector(frustumPoints[3]) * SECTOR_SCAN_DIST / farPlane;
     frustumPoints[10] = CVector(frustumPoints[4]) * SECTOR_SCAN_DIST / farPlane;
+#endif
     frustumPoints[11] = frustumPoints[9];
     frustumPoints[12] = frustumPoints[10];
     frustumPoints[11].x *= 0.2f;
@@ -966,7 +986,20 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
     else
         distV = pEntity->GetPosition();
     distV -= ms_vecCameraPosition;
+#if defined(PLATFORM_PSP)
+    float distSqr = distV.MagnitudeSqr();
+    if (pLod == NULL && !pEntity->m_nFlags.bIsBIGBuilding)
+    {
+        float maxVis = CMaths::Min(pModelInfo->GetLodDistance(),
+                                   ms_fFarClipPlane + pModelInfo->GetColModel().GetBoundRadius()) +
+                       (LOD_FADE_LENGTH + LOD_FADE_LENGTH + 10.0f);
+        if (distSqr >= maxVis * maxVis)
+            return ENTITY_INVISIBLE;
+    }
+    dist = CMaths::Sqrt(distSqr);
+#else
     dist = distV.Magnitude();
+#endif
 
     if (dist > 300.0f)
     {
@@ -1098,9 +1131,16 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
         bPrioritySector = true;
     else
     {
+#if defined(PLATFORM_PSP)
+        // cos^2(0.36 rad) = 0.875902: exact cone check without atan2f
+        float dot = diffX * pspCamFwdX + diffY * pspCamFwdY;
+        if (dot > 0.0f && dot * dot > 0.875902f * distSqr)
+            bPrioritySector = true;
+#else
         float angle = CMaths::ATan2(-diffX, diffY) - ms_fCameraHeading;
         if (CMaths::Abs(CGeneral::LimitRadianAngle(angle)) < 0.36f)
             bPrioritySector = true;
+#endif
     }
 
     ConstructPtrList(BlockX, BlockY);
@@ -1198,9 +1238,16 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY)
             bPrioritySector = true;
         else
         {
+#if defined(PLATFORM_PSP)
+            // cos^2(0.70 rad) = 0.584983: exact cone check without atan2f
+            float dot = diffX * pspCamFwdX + diffY * pspCamFwdY;
+            if (dot > 0.0f && dot * dot >= 0.584983f * distSqr)
+                bPrioritySector = true;
+#else
             float angle = CMaths::ATan2(-diffX, diffY) - ms_fCameraHeading;
             if (CMaths::Abs(CGeneral::LimitRadianAngle(angle)) <= 0.7f)
                 bPrioritySector = true;
+#endif
         }
 
         for (; pNode; pNode = pNode->GetNextPtr())

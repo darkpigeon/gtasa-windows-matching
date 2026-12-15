@@ -63,6 +63,9 @@
 #include "../Renderer/HierarchyIds.h"
 #include "PopCycle.h"
 #include "../Animation/AnimBlendClumpData.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "../Audio/PC/GameAudioEvents.h"
 #include "../Audio/PC/GlobalSpeechContexts.h"
 #include "../Animation/AnimManagerData.h"
@@ -3633,7 +3636,11 @@ void CPed::PreRenderAfterTest()
         }
     }
 
+#if defined(PLATFORM_PSP)
+    if (pspTune.shadows >= 1 && m_nFlags.bIsVisible && CTimeCycle::GetShadowStrength() != 0)
+#else
     if (m_nFlags.bIsVisible && CTimeCycle::GetShadowStrength() != 0)
+#endif
     {
         bool8 enteringCar = false;
         bool8 leavingCar = false;

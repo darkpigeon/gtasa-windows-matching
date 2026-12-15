@@ -41,6 +41,10 @@ float gMinXInOccluder;
 float gMaxXInOccluder;
 float gMinYInOccluder;
 float gMaxYInOccluder;
+#if defined(PLATFORM_PSP)
+static float pspOccScaleX = 480.0f;
+static float pspOccScaleY = 272.0f;
+#endif
 
 bool CalcScreenCoors(const COccVector &In, COccVector *pResult, float *pScaleX, float *pScaleY)
 {
@@ -52,6 +56,10 @@ bool CalcScreenCoors(const COccVector &In, COccVector *pResult, float *pScaleX, 
         pResult->x = pResult->x * (recipZ * RsGlobal.screenWidth);
         pResult->y = pResult->y * (recipZ * RsGlobal.screenHeight);
 
+#if defined(PLATFORM_PSP)
+        *pScaleX = recipZ * pspOccScaleX;
+        *pScaleY = recipZ * pspOccScaleY;
+#else
         *pScaleX = recipZ * RsGlobal.screenWidth;
         *pScaleY = recipZ * RsGlobal.screenHeight;
 
@@ -59,6 +67,7 @@ bool CalcScreenCoors(const COccVector &In, COccVector *pResult, float *pScaleX, 
         // a pixel across is as wide as one down with the Hor+ view (#5554): PC's stretched 4:3
         *pScaleX /= CDraw::GetWideScreenScale();
         *pScaleY *= DEFAULT_FOV / CDraw::GetFOV();
+#endif
 
         return true;
     }
@@ -554,6 +563,10 @@ bool CActiveOccluder::IsPointBehindOccluder(CVector Pos, float Radius)
 //   and 1046:23 are.
 bool CEntity::IsEntityOccluded()
 {
+#if defined(PLATFORM_PSP)
+    if (!COcclusion::NumActiveOccluders)
+        return false;
+#endif
     COccVector OnScreenCoors;
     float ScaleX, ScaleY, Size;
     Int32 ActiveOcc;
@@ -561,8 +574,10 @@ bool CEntity::IsEntityOccluded()
     CVector Coors;
     GetBoundCentre(Coors);
 
+#if !defined(PLATFORM_PSP)
     if (!COcclusion::NumActiveOccluders)
         return false;
+#endif
 
     if (CalcScreenCoors(Coors, &OnScreenCoors, &ScaleX, &ScaleY))
     {
@@ -696,6 +711,13 @@ void COcclusion::ProcessBeforeRendering()
     Int16 ListWalkThrough, PreviousListWalkThrough;
 
     NumActiveOccluders = 0;
+#if defined(PLATFORM_PSP)
+    {
+        float fovScale = DEFAULT_FOV / CDraw::GetFOV();
+        pspOccScaleX = (RsGlobal.screenWidth * fovScale) / CDraw::GetWideScreenScale();
+        pspOccScaleY = RsGlobal.screenHeight * fovScale;
+    }
+#endif
 
     if (CGame::currArea == AREA_MAIN_MAP)
     {
