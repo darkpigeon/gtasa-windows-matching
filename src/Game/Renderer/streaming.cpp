@@ -2515,6 +2515,39 @@ bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
     }
     return false;
 }
+
+// Ported from reVC-psp's pspLetStreetsGo(): detach RwObjects from non-rendered buildings and dummies across the map
+// (skipping player's standing entity and active escalators) so their models become unreferenced and evictable during
+// cutscenes or low-memory emergencies. Never called mid-frame.
+void CStreaming::PspLetStreetsGo()
+{
+    CPlayerPed *pPlayerPed = FindPlayerPed();
+    for (int32 i = 0; i < NUM_SECTORS_X; i++)
+    {
+        for (int32 j = 0; j < NUM_SECTORS_Y; j++)
+        {
+            CSector &sect = CWorld::GetSector(i, j);
+            CPtrList *lists[2] = {&sect.GetOverlapBuildingPtrList(), &sect.GetOverlapDummyPtrList()};
+            for (int32 l = 0; l < 2; l++)
+            {
+                CPtrNode *pNode = lists[l]->GetHeadPtr();
+                while (pNode)
+                {
+                    CEntity *pEntity = (CEntity *)pNode->GetPtr();
+                    pNode = pNode->GetNextPtr();
+                    if (!pEntity || !pEntity->m_pRwObject || pEntity->m_nFlags.bImBeingRendered ||
+                        pEntity->m_nFlags.bStreamingDontDelete)
+                        continue;
+                    if (pPlayerPed && pPlayerPed->m_pEntityStandingOn == pEntity)
+                        continue;
+                    if (EntityOwnsActiveEscalator(pEntity))
+                        continue;
+                    pEntity->DeleteRwObject();
+                }
+            }
+        }
+    }
+}
 #endif
 
 bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
