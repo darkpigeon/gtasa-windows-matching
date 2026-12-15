@@ -920,7 +920,10 @@ void CGame::DrasticTidyUpMemory(bool bWait)
         {
             CVehicle *v = vpool.GetSlot(i);
             if (!v || v == playerCar || v == ownCar || v->m_nVehicleFlags.bIsLocked || !v->CanBeDeleted() ||
-                v->VehicleCreatedBy == MISSION_VEHICLE || CGarages::IsPointWithinAnyGarage(v->GetPosition()))
+                v->GetVehicleCreatedBy() == MISSION_VEHICLE)
+                continue;
+            CVector vpos = v->GetPosition();
+            if (CGarages::IsPointWithinAnyGarage(vpos))
                 continue;
             bool hasPlayer = v->pDriver && v->pDriver->IsPlayer();
             for (int32 j = 0; j < v->m_nMaxPassengers && j < MAX_PASSENGERS; j++)
@@ -956,7 +959,7 @@ void CGame::DrasticTidyUpMemory(bool bWait)
         for (int32 i = ppool.GetSize() - 1; i >= 0; i--)
         {
             CPed *p = ppool.GetSlot(i);
-            if (!p || p->IsPlayer() || !p->CanBeDeleted() || p->CharCreatedBy == MISSION_CHAR)
+            if (!p || p->IsPlayer() || !p->CanBeDeleted() || p->GetCharCreatedBy() == MISSION_CHAR)
                 continue;
             CPopulation::RemovePed(p);
             peds++;
