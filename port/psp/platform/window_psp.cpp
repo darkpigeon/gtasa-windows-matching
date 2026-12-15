@@ -9,7 +9,7 @@
 //   - L + stick: the right stick (the camera on foot; in a vehicle, left/right/down look left, right and behind, as
 //     PC's L2, R2 and both, up the right stick's up: hydraulics, a turret's elevation); the left stick is still then
 //   - L + d-pad left/right: L2/R2 (the previous and next weapon on foot; look left and right in a vehicle)
-//   - L + d-pad down: L3 (crouch, the horn); L + d-pad up: look behind in a vehicle (L2 + R2), R3 on foot
+//   - L + d-pad down: L3 (crouch, the horn); L + d-pad up: R3 (look behind, a sub-mission)
 //   - L on its own (pressed and let go with nothing else): L1, for two frames (the action button, the conversations)
 //   - the d-pad otherwise is the d-pad (the conversations' yes and no, the group's orders, the radio)
 #include "platform.h"
@@ -181,14 +181,6 @@ struct PadMapper
             bt[B_R3] = 0x80;
             aimHeld |= PSP_CTRL_SQUARE;
         }
-        // in a vehicle, L + d-pad up looks behind (L2 + R2) instead of radio up / R3; d-pad up stays quiet until let go
-        // so releasing L first doesn't switch the radio station
-        bool vehLookBehind = l && context == 2 && (b & PSP_CTRL_UP);
-        if (vehLookBehind) {
-            bt[B_L2] = 0x80;
-            bt[B_R2] = 0x80;
-            aimHeld |= PSP_CTRL_UP;
-        }
         const unsigned aimFace = PSP_CTRL_TRIANGLE | PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE;
         if (aimStick && (b & aimFace)) {
             int amount = AimAmount(pad.TimeStamp);
@@ -231,11 +223,11 @@ struct PadMapper
         }
 
         if (l) {
-            if (lookBehind || vehLookBehind)
+            if (lookBehind)
                 lUsed = true;  // (no L1 tap when L is let go)
             if (PspPlayerMoving())
                 lCamLockedOut = true;
-            if (!lCamLockedOut && !vehLookBehind) {
+            if (!lCamLockedOut) {
                 const int dead = 32767 * 3 / 10;
                 bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
                 if (stick) {
@@ -244,13 +236,12 @@ struct PadMapper
                     // joypad's cameras, which the PSP has: FrontEndMenuManager's control method is the joypad's). Its
                     // up and down as R + triangle and cross: the right stick's up is the axis' plus here, so the stick's
                     // own up (minus) is turned round. In a vehicle, looking left, right and behind is L + d-pad left,
-                    // right, and up (L2, R2, and L2 + R2)
+                    // right, and both (L2, R2)
                     state->axes[PORT_PAD_AXIS_Z] = sx;
                     state->axes[PORT_PAD_AXIS_RZ] = sy < -32767 ? 32767 : -sy;
                 }
             } else {
-                // player is moving (walking, running, driving, etc.) or looking behind in a vehicle:
-                // keep the analog stick on movement / steering
+                // player is moving (walking, running, driving, etc.): keep the analog stick on movement
                 state->axes[PORT_PAD_AXIS_X] = sx;
                 state->axes[PORT_PAD_AXIS_Y] = sy;
             }
@@ -258,8 +249,8 @@ struct PadMapper
             if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; }
             if (b & PSP_CTRL_DOWN) { bt[B_L3] = 0x80; lUsed = true; }
             // (aiming with fists or a melee weapon, L + the d-pad is the aiming d-pad: left, right and down are the
-            // same, up stays up; in a vehicle, L + d-pad up already handled look behind above)
-            if ((b & PSP_CTRL_UP) && !vehLookBehind) { bt[aimDpad ? B_UP : B_R3] = 0x80; lUsed = true; }
+            // same, up stays up)
+            if (b & PSP_CTRL_UP) { bt[aimDpad ? B_UP : B_R3] = 0x80; lUsed = true; }
             if (b & (PSP_CTRL_CROSS | PSP_CTRL_SQUARE | PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_RTRIGGER))
                 lUsed = true;
             // with the stick taken, the left stick stays still
@@ -267,13 +258,13 @@ struct PadMapper
             lCamLockedOut = false;
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
-            unsigned own = b & ~aimHeld;
-            if (own & PSP_CTRL_UP) bt[B_UP] = 0x80;
+            if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;
             if (aimDpad) {
                 if (b & PSP_CTRL_LEFT) bt[B_L2] = 0x80;
                 if (b & PSP_CTRL_RIGHT) bt[B_R2] = 0x80;
                 if (b & PSP_CTRL_DOWN) bt[B_L3] = 0x80;
             } else {
+                unsigned own = b & ~aimHeld;
                 if (own & PSP_CTRL_RIGHT) bt[B_RIGHT] = 0x80;
                 if (own & PSP_CTRL_DOWN) bt[B_DOWN] = 0x80;
                 if (own & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
