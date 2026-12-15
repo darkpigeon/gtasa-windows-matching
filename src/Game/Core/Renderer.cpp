@@ -760,6 +760,12 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     float fadeDist = LOD_FADE_LENGTH;
     float lodDist =
         CMaths::Min(pModelInfo->GetLodDistance(), ms_fFarClipPlane + pModelInfo->GetColModel().GetBoundRadius());
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    // Buildings that have a low-poly LOD keep showing their LOD beyond 85 m instead of streaming ~100 extra
+    // hi-detail DFF/TXD pairs that thrash the PSP-1000 streaming budget and evict nearby buildings.
+    if (pLod != NULL && lodDist > 85.0f)
+        lodDist = 85.0f;
+#endif
 
     if (!pEntity->m_nFlags.bTunnelTransition)
     {
@@ -864,7 +870,11 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     }
 #endif
 
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (dist - 15.0f < lodDist && doStream && pEntity->m_nFlags.bIsVisible)
+#else
     if (dist - (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) < lodDist && doStream && pEntity->m_nFlags.bIsVisible)
+#endif
     {
         if (pEntity->GetRwObject() == NULL)
             pEntity->CreateRwObject();

@@ -60,6 +60,12 @@ inline void AccountInstanceHeap(RwPspInstance *inst, unsigned int bytes)
     rwPspInstanceHeapBytes += bytes;
 }
 
+struct PspSoftAllocScope
+{
+    PspSoftAllocScope() { pspSoftAllocDepth++; }
+    ~PspSoftAllocScope() { pspSoftAllocDepth--; }
+};
+
 void DestroyInstance(RwResEntry *entry)
 {
     RwPspInstance *inst = (RwPspInstance *)(entry + 1);
@@ -709,9 +715,10 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
     unsigned int start = pspTimeUs();
 #ifdef GTASA_PSP_LITE
     // Cap main-RAM vertex/index/chunk buffers held by cached GE instances so stale geometries are evicted from
-    // RenderWare's freeEntries LRU instead of accumulating ~600+ KB while the 128 KB header arena stays mostly empty.
-    while (rwPspInstanceHeapBytes > 384 * 1024 && pspRwArenaEvictOldest())
+    // RenderWare's freeEntries LRU instead of accumulating ~600+ KB while the header arena stays mostly empty.
+    while (rwPspInstanceHeapBytes > 256 * 1024 && pspRwArenaEvictOldest())
         ;
+    PspSoftAllocScope softAlloc;
 #endif
     entry = RwResourcesAllocateResEntry(geometry, &geometry->repEntry, sizeof(RwPspInstance), DestroyInstance);
     if (!entry)
@@ -1252,6 +1259,7 @@ void BuildChunks(RwPspInstance *inst)
 #ifdef GTASA_PSP_LITE
     if (pspFreeHeapKB() < 2560)
         return;
+    PspSoftAllocScope softAlloc;
 #endif
     if (inst->skinned || inst->numMeshes <= 0 || inst->numVertices == 0)
         return;

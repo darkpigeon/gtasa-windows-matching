@@ -311,7 +311,11 @@ static bool bLoadVehiclesWhenLoadingScene = true;
 #define STREAMING_HIGH_CAMERA_HEIGHT 50.0f  // real name unknown
 // AddModelsToRequestList's and InstanceLoadedModels' reach round the camera, on the main map and in an interior. Real
 // names unknown: Android has the literals
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#define STREAMING_RADIUS 45.0f
+#else
 #define STREAMING_RADIUS 80.0f  // real name unknown
+#endif
 #define STREAMING_INTERIOR_RADIUS 40.0f  // real name unknown
 // the fewest zone ped models StreamZoneModels loads and RemoveLeastUsedModel keeps, and the fewest vehicle models it
 // keeps on the main map, or with the camera high or in an interior. Real names unknown: Android has the literals
@@ -827,6 +831,17 @@ void CStreaming::ProcessEntitiesInSectorList(CPtrList &list, float CenterX, floa
                               (CenterY - pEntity->GetPosition().y) * (CenterY - pEntity->GetPosition().y);
                 if (DistanceSqr < maxDist)
                 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+                    if (!bLoadingScene && reqFlag == 0)
+                    {
+                        const CVector &camPos = TheCamera.GetPosition();
+                        float dx = pEntity->GetPosition().x - camPos.x;
+                        float dy = pEntity->GetPosition().y - camPos.y;
+                        if (dx * TheCamera.GetMatrix().xy + dy * TheCamera.GetMatrix().yy <
+                            -25.0f - pEntity->GetBoundRadius())
+                            continue;
+                    }
+#endif
                     if (pModelInfo->GetRwObject() && !pEntity->GetRwObject())
                         pEntity->CreateRwObject();
                     RequestModel(pEntity->GetModelIndex(), reqFlag);
@@ -863,6 +878,17 @@ void CStreaming::ProcessEntitiesInSectorList(CPtrList &list, uint32 reqFlag)
             pTimeInfo = pModelInfo->GetTimeInfo();
             if (pTimeInfo && !CClock::GetIsTimeInRange(pTimeInfo->GetTimeOn(), pTimeInfo->GetTimeOff()))
                 continue;
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+            if (!bLoadingScene && reqFlag == 0)
+            {
+                const CVector &camPos = TheCamera.GetPosition();
+                float dx = pEntity->GetPosition().x - camPos.x;
+                float dy = pEntity->GetPosition().y - camPos.y;
+                if (dx * TheCamera.GetMatrix().xy + dy * TheCamera.GetMatrix().yy <
+                    -25.0f - pEntity->GetBoundRadius())
+                    continue;
+            }
+#endif
 
             if (pModelInfo->GetRwObject() && !pEntity->GetRwObject())
                 pEntity->CreateRwObject();

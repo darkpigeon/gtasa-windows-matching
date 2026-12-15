@@ -85,6 +85,8 @@ void pspCrashStart(void);
 void pspInitFpu(void);
 extern volatile unsigned int pspFramesDone;
 extern volatile int pspAllocDepth, pspMemFailures;
+extern volatile int pspSoftAllocDepth;
+extern volatile bool pspDeferredOomPurge;
 unsigned int pspTimeUs(void);
 
 // the frame profiler (microseconds a frame, logged with showFps): what the game spends its frame on

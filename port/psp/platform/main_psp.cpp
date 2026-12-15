@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "Renderer/Streaming.h"
+#include "Collision/Collision.h"
 #include "Core/Game.h"
 #include "Core/Renderer.h"
 #include "Peds/population.h"
@@ -257,8 +258,9 @@ int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
 // psp_settings.txt's version: 2 has rw_arena_kb's default of 512 (version 1, and files without a version, were written
 // with 1024, the default before 7aed13f; their 1024 becomes 512); 3 has spare_kb in place of sfx_cache_kb (whose
 // value, which only ever held memory back from the streaming budget, becomes the spare_kb it amounted to); 4 lowers
-// GTASA_PSP_LITE's rw_arena_kb default from 512 to 128 (peak arena use in play is ~70 KB)
-#define PSP_SETTINGS_VERSION 4
+// GTASA_PSP_LITE's rw_arena_kb default from 512 to 128; 5 lowers it from 128 to 32 (peak arena use is ~12 KB under
+// the 256 KB GE instance heap cap, reclaiming 96 KB of permanent contiguous heap)
+#define PSP_SETTINGS_VERSION 5
 // what sfx_cache_kb held back with the converter's ADPCM sound packs (2/7 of it): the spare_kb of an older file
 #define PSP_SPARE_FROM_SFX_CACHE(kb) ((kb) * 2 / 7)
 
@@ -313,7 +315,7 @@ static void TuneDefaults(PspTune *t)
     t->farBones = 1;
     t->vfpu = 1;
 #ifdef GTASA_PSP_LITE
-    t->rwArenaKB = 128;
+    t->rwArenaKB = 32;
 #else
     t->rwArenaKB = 512;
 #endif
@@ -436,6 +438,8 @@ void pspLoadTune(void)
 #ifdef GTASA_PSP_LITE
     if (pspTune.settingsVersion < 4 && pspTune.rwArenaKB == 512)
         pspTune.rwArenaKB = 128;
+    if (pspTune.settingsVersion < 5 && pspTune.rwArenaKB == 128)
+        pspTune.rwArenaKB = 32;
 #endif
     if (pspTune.settingsVersion < PSP_SETTINGS_VERSION) {
         pspTune.settingsVersion = PSP_SETTINGS_VERSION;
@@ -508,7 +512,7 @@ void pspMemMark(const char *what)
 unsigned int pspRwArenaBytes(void)
 {
 #ifdef GTASA_PSP_LITE
-    int kb = pspTune.rwArenaKB < 128 ? 128 : pspTune.rwArenaKB;
+    int kb = pspTune.rwArenaKB < 32 ? 32 : pspTune.rwArenaKB;
 #else
     int kb = pspTune.rwArenaKB < 256 ? 256 : pspTune.rwArenaKB;
 #endif
@@ -579,6 +583,8 @@ extern "C" void *__real_memalign(size_t align, size_t size);
 static volatile int guardDepth;
 volatile int pspAllocDepth;     // inside the allocator now (the freeze report's)
 volatile int pspMemFailures;    // allocations refused so far
+volatile int pspSoftAllocDepth; // recoverable mid-frame renderer allocations (skip 1 frame instead of OOM exit)
+volatile bool pspDeferredOomPurge;
 
 // A refusal in the log, with what's needed to tell why: the call and its arguments, the thread, the code that asked
 // (an address port/psp/tools/crash2line.sh looks up), and the heap's state. "largest block" small with much "free in
@@ -684,10 +690,10 @@ extern int rwPspDeferredCount();
 // Ported from reVC-psp's PSP_LITE memory guard: pre-allocated contiguous 512 KB emergency lifeline + dynamic
 // streaming budget following real free heap + proactive low-memory eviction.
 #define PSP_LITE_RESERVE_BYTES (512 * 1024)
-// Keep ~1152 KB free heap (+ 512 KB emergency reserve) so largest contiguous block stays > 256 KB for 140 KB DFFs
-// during heavy outdoor cutscenes (PROLOG3), while still allowing streaming up to 5888 KB (~25+ world models).
-#define PSP_LITE_MIN_FREE_KB 1152
-#define PSP_LITE_TRIGGER_OUTDOOR_KB 768
+// Keep ~1280 KB free heap (+ 512 KB emergency reserve) so largest contiguous block stays > 256 KB for 140 KB DFFs
+// during heavy outdoor cutscenes (PROLOG3) and gameplay.
+#define PSP_LITE_MIN_FREE_KB 1280
+#define PSP_LITE_TRIGGER_OUTDOOR_KB 896
 #define PSP_LITE_TRIGGER_INDOOR_KB 640
 #define PSP_LITE_RESERVE_MARGIN_KB 768
 static void *emergencyReserve;
@@ -754,19 +760,27 @@ static bool MemFailed(int attempt)
         return true;
     }
     // Stage 2: evict a batch of up to 8 unused models (coalescing contiguous blocks much faster than 1 at a time)
-    // and immediately flush their GE buffers back to malloc.
+    // and immediately flush their GE buffers back to malloc. Mid-frame (frameOpen), deferred GE buffers can't be
+    // flushed yet, so only report progress if real heap actually increased.
+    int freeBeforeEvict = pspFreeHeapKB();
     int evicted = 0;
     while (evicted < 8 && EvictOneModel())
         evicted++;
     if (evicted > 0) {
         rwPspFlushDeferredOnOom();
-        guardDepth--;
-        return true;
+        if (!rwPspFrameOpen() || pspFreeHeapKB() - freeBeforeEvict >= 8) {
+            guardDepth--;
+            return true;
+        }
     }
-    // Stage 3: purge all cached GE geometry/index/chunk instances (re-created automatically next draw).
-    if (rwPspPurgeInstancesOnOom()) {
-        guardDepth--;
-        return true;
+    // Stage 3: purge cached collision triangle planes, GE geometry/index/chunk instances, and empty RW freelists.
+    if (!rwPspFrameOpen()) {
+        int freeBeforePurge = pspFreeHeapKB();
+        CCollision::PspFlushColModelCache();
+        if (rwPspPurgeInstancesOnOom() || pspFreeHeapKB() > freeBeforePurge) {
+            guardDepth--;
+            return true;
+        }
     }
 #ifdef GTASA_PSP_LITE
     // Stage 4 (reVC-psp's pspLetStreetsGo): when all loaded models are referenced by buildings/dummies, detach
@@ -810,6 +824,13 @@ extern "C" void *__wrap_malloc(size_t size)
     pspAllocDepth++;
     void *p = __real_malloc(size);
     if (p == NULL && size) {
+#ifdef GTASA_PSP_LITE
+        if (pspSoftAllocDepth > 0) {
+            pspDeferredOomPurge = true;
+            pspAllocDepth--;
+            return NULL;
+        }
+#endif
         LogRefusal("malloc", size, (size_t)-1, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
             p = __real_malloc(size);
@@ -829,6 +850,13 @@ extern "C" void *__wrap_calloc(size_t n, size_t size)
     pspAllocDepth++;
     void *p = __real_calloc(n, size);
     if (p == NULL && n && size) {
+#ifdef GTASA_PSP_LITE
+        if (pspSoftAllocDepth > 0) {
+            pspDeferredOomPurge = true;
+            pspAllocDepth--;
+            return NULL;
+        }
+#endif
         LogRefusal("calloc", n, size, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
             p = __real_calloc(n, size);
@@ -848,6 +876,13 @@ extern "C" void *__wrap_realloc(void *ptr, size_t size)
     pspAllocDepth++;
     void *p = __real_realloc(ptr, size);
     if (p == NULL && size) {
+#ifdef GTASA_PSP_LITE
+        if (pspSoftAllocDepth > 0) {
+            pspDeferredOomPurge = true;
+            pspAllocDepth--;
+            return NULL;
+        }
+#endif
         LogRefusal("realloc", size, (size_t)-1, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
             p = __real_realloc(ptr, size);
@@ -867,6 +902,13 @@ extern "C" void *__wrap_memalign(size_t align, size_t size)
     pspAllocDepth++;
     void *p = __real_memalign(align, size);
     if (p == NULL && size) {
+#ifdef GTASA_PSP_LITE
+        if (pspSoftAllocDepth > 0) {
+            pspDeferredOomPurge = true;
+            pspAllocDepth--;
+            return NULL;
+        }
+#endif
         LogRefusal("memalign", align, size, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
             p = __real_memalign(align, size);
@@ -924,7 +966,7 @@ static void PspLiteFollowFreeMemory(bool failed)
         FOLLOW_STEP_KB = 384,
         FOLLOW_HOLD_FRAMES = 300, // 10 s hold after an OOM
         FOLLOW_MIN_KB = 3072,
-        FOLLOW_MAX_KB = 5888
+        FOLLOW_MAX_KB = 5376
     };
     static int frame, hold, lastLoggedKB;
     if (pspTune.streamingKB > 0 || gGameState != GS_PLAYING_GAME)
@@ -1001,6 +1043,17 @@ static void PspLiteMemoryMaintenance(void)
     streetsLetGoThisFrame = false;
     if (gGameState != GS_PLAYING_GAME)
         return;
+    if (pspDeferredOomPurge && !rwPspFrameOpen()) {
+        pspDeferredOomPurge = false;
+        CCollision::PspFlushColModelCache();
+        rwPspPurgeInstancesOnOom();
+        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
+        if (pspTune.streamingKB == 0 && CStreaming::ms_memoryAvailable > 3584 * 1024 && pspFreeHeapKB() < PSP_LITE_MIN_FREE_KB)
+            CStreaming::ms_memoryAvailable -= 256 * 1024;
+        pspLog("memory: deferred mid-frame OOM purge: %d KB free (largest %d KB), streaming %u KB / %u KB\n",
+               pspFreeHeapKB(), pspLargestFreeKB(), (unsigned)(CStreaming::PspMemoryUsed() / 1024),
+               (unsigned)(CStreaming::ms_memoryAvailable / 1024));
+    }
     if (pspMemFailures != lastFailures) {
         lastFailures = pspMemFailures;
         PspLiteFollowFreeMemory(true);
@@ -1010,8 +1063,19 @@ static void PspLiteMemoryMaintenance(void)
         if ((++maintFrame % 10) == 0) {
             bool interior = (CGame::currArea != AREA_MAIN_MAP);
             int trigger = interior ? PSP_LITE_TRIGGER_INDOOR_KB : PSP_LITE_TRIGGER_OUTDOOR_KB;
-            if (pspFreeHeapKB() < trigger || pspLargestFreeKB() < 256)
+            int freeNow = pspFreeHeapKB();
+            int largestNow = pspLargestFreeKB();
+            if (largestNow < 256 && !rwPspFrameOpen()) {
+                // Proactively defragment before dlmalloc's largest contiguous block decays below 128 KB.
+                CCollision::PspFlushColModelCache();
+                rwPspPurgeInstancesOnOom();
+                if (pspTune.streamingKB == 0 && freeNow < PSP_LITE_MIN_FREE_KB &&
+                    CStreaming::ms_memoryAvailable > 3584 * 1024)
+                    CStreaming::ms_memoryAvailable -= 256 * 1024;
                 PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
+            } else if (freeNow < trigger) {
+                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
+            }
             // Re-acquire the 512 KB emergency reserve once heap has generous contiguous headroom again.
             if (!emergencyReserve &&
                 pspFreeHeapKB() >= PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024 + PSP_LITE_RESERVE_MARGIN_KB &&

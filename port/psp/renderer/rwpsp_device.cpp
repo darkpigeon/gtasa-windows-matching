@@ -431,6 +431,7 @@ bool rwPspPurgeInstancesOnOom()
     RwResourcesEmptyArena();
     rwPspBakeInvalidate();
     FlushDeferredFrees();
+    RwFreeListPurgeAllFreeLists();
     return pspHeapInUse() < before;
 }
 
