@@ -31,15 +31,16 @@ class CVehicle;
 // CPools::Initialise's pool sizes. Real names unknown: neither Android's text nor libGTASA's DWARF names them (Android
 // has the same literals, with larger PtrNode, building and dummy pools); named in Android's NUM_ convention
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
-// Trimmed pool caps for PSP-1000 (24 MB user RAM), sized with headroom above observed gameplay peaks (~865 KB saved)
-#define NUM_PTRNODE_SINGLES 55000
-#define NUM_PTRNODE_DOUBLES 2000
-#define NUM_ENTRYINFONODES 350
+// Trimmed pool caps for PSP-1000 (24 MB user RAM), sized with real headroom above Los Santos gameplay peaks
+// (observed peaks: 11070 buildings, 1704 dummies, 54391 single ptr nodes, 2069 double ptr nodes, 169 objects, 265 entry info)
+#define NUM_PTRNODE_SINGLES 60000
+#define NUM_PTRNODE_DOUBLES 2600
+#define NUM_ENTRYINFONODES 400
 #define NUM_PEDS 48
 #define NUM_VEHICLES 36
-#define NUM_BUILDINGS 10800
-#define NUM_OBJECTS 220
-#define NUM_DUMMIES 1350
+#define NUM_BUILDINGS 12200
+#define NUM_OBJECTS 240
+#define NUM_DUMMIES 2100
 #define NUM_COLMODELS 10650
 #define NUM_TASKS 200
 #define NUM_EVENTS 80

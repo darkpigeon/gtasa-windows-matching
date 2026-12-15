@@ -979,6 +979,10 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
     if (pModel->IsDynamic())
     {
         pEntity = new CDummyObject;
+#ifdef PLATFORM_PSP
+        if (!pEntity)
+            return NULL;
+#endif
         pEntity->SetModelIndexNoCreate(pObject->instanceIndex);
         if (CGlass::IsObjectGlass(pEntity) && !CGlass::GlassObjectKeepsOwnModel(pEntity))
             pEntity->m_nFlags.bIsVisible = false;
@@ -989,6 +993,10 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
             pEntity = new CAnimatedBuilding;
         else
             pEntity = new CBuilding;
+#ifdef PLATFORM_PSP
+        if (!pEntity)
+            return NULL;
+#endif
 
         pEntity->SetModelIndexNoCreate(pObject->instanceIndex);
 

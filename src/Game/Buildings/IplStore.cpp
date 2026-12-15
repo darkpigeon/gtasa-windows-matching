@@ -247,6 +247,10 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
             for (UInt32 i = 0; i < p_Header->iNumObjectInstance; i++)
             {
                 pEntity = CFileLoader::LoadObjectInstance(&p_Header->pObjectInstances[i], NULL);
+#ifdef PLATFORM_PSP
+                if (!pEntity)
+                    continue;
+#endif
                 pEntity->SetIplIndex(index);
 
                 if (pEntity->GetLodIndex() != -1)
@@ -297,6 +301,10 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
                     {
                     case LOADING_INSTANCES:
                         pEntity = CFileLoader::LoadObjectInstance(pLine);
+#ifdef PLATFORM_PSP
+                        if (!pEntity)
+                            break;
+#endif
                         pEntity->SetIplIndex(index);
 
                         if (pEntity->GetLodIndex() != -1)
@@ -360,6 +368,10 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
             for (UInt32 i = 0; i < p_Header->iNumObjectInstance; i++)
             {
                 pEntity = CFileLoader::LoadObjectInstance(&p_Header->pObjectInstances[i], NULL);
+#ifdef PLATFORM_PSP
+                if (!pEntity)
+                    continue;
+#endif
                 pEntity->SetIplIndex(index);
 
                 if (pEntity->GetLodIndex() != -1)
@@ -414,6 +426,10 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
                     {
                     case LOADING_INSTANCES:
                         pEntity = CFileLoader::LoadObjectInstance(pLine);
+#ifdef PLATFORM_PSP
+                        if (!pEntity)
+                            break;
+#endif
                         pEntity->SetIplIndex(index);
 
                         if (pEntity->GetLodIndex() != -1)

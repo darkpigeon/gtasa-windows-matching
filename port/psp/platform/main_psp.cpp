@@ -880,6 +880,17 @@ extern "C" float __wrap_cosf(float x) { return __real_cosf(ReduceAngle(x)); }
 
 volatile unsigned int pspFramesDone;  // the frames shown (the freeze watchdog's)
 
+void pspLogPoolFull(int size, int slotBytes)
+{
+    static unsigned lastLogged;
+    unsigned now = sceKernelGetSystemTimeLow();
+    if (lastLogged && now - lastLogged < 2000000u)
+        return;
+    lastLogged = now | 1;
+    pspLog("pools: FULL (%d slots x %d bytes), heap free %d KB\n", size, slotBytes, pspFreeHeapKB());
+    pspLogFlush();
+}
+
 #ifdef GTASA_PSP_LITE
 // Ported from reVC-psp's followFreeMemory() + memoryMaintenance(): dynamically adjust CStreaming::ms_memoryAvailable
 // to real free heap so permanent/cutscene assets never starve world buildings & roads, proactively trim before heap
@@ -941,19 +952,21 @@ static void PspLiteFollowFreeMemory(bool failed)
     }
 }
 
-static void PspLiteEnsureFreeMemory(int targetKB)
+static void PspLiteEnsureFreeMemory(int targetKB, int minLargestKB)
 {
     if (guardDepth > 0 || gGameState != GS_PLAYING_GAME)
         return;
     guardDepth++;
     int n = 0;
-    while (n < 32 && pspFreeHeapKB() < targetKB) {
+    while (n < 32 && (pspFreeHeapKB() < targetKB || (minLargestKB > 0 && pspLargestFreeKB() < minLargestKB))) {
         bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
         if (!freed)
             freed = CStreaming::RemoveLeastUsedModel(0x20);
         if (!freed)
             break;
         n++;
+        if ((n & 7) == 0)
+            rwPspFlushDeferredOnOom();
     }
     if (n > 0)
         rwPspFlushDeferredOnOom();
@@ -970,14 +983,14 @@ static void PspLiteMemoryMaintenance(void)
     if (pspMemFailures != lastFailures) {
         lastFailures = pspMemFailures;
         PspLiteFollowFreeMemory(true);
-        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024);
+        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024, 320);
     } else {
         PspLiteFollowFreeMemory(false);
         if ((++maintFrame % 10) == 0) {
             bool interior = (CGame::currArea != AREA_MAIN_MAP);
             int trigger = interior ? PSP_LITE_TRIGGER_INDOOR_KB : PSP_LITE_TRIGGER_OUTDOOR_KB;
             if (pspFreeHeapKB() < trigger || pspLargestFreeKB() < 256)
-                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB);
+                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
             // Re-acquire the 512 KB emergency reserve once heap has generous contiguous headroom again.
             if (!emergencyReserve &&
                 pspFreeHeapKB() >= PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024 + PSP_LITE_RESERVE_MARGIN_KB &&

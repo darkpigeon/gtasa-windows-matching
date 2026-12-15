@@ -2,6 +2,9 @@
 
 #include <stddef.h>
 #include "../Core/dma.h"
+#ifdef PLATFORM_PSP
+extern void pspLogPoolFull(int size, int slotBytes);
+#endif
 
 // The members are declared in libGTASA's DWARF order (Pool.h:46-97), and only the bodies the DWARF has in the class
 // are in it: GetStorageSize, GetSize, GetIsFree, GetReference, SetCanDealWithNoMemory, SetIsFree and SetReference. The
@@ -88,6 +91,9 @@ inline CPool<T, S>::CPool(const char *pName)
     m_aFlags = NULL;
     m_nSize = 0;
     m_nFreeIndex = 0;
+#ifdef PLATFORM_PSP
+    m_bDealWithNoMemory = false;
+#endif
 }
 
 template <typename T, typename S>
@@ -96,6 +102,9 @@ inline CPool<T, S>::CPool(int32 nSize, const char *pName)
     m_aStorage = new StorageType[nSize];
     m_aFlags = new uint8[nSize];
     m_bOwnsArrays = true;
+#ifdef PLATFORM_PSP
+    m_bDealWithNoMemory = false;
+#endif
     m_nSize = nSize;
     m_nFreeIndex = -1;
     for (int32 i = 0; i < nSize; i++)
@@ -129,6 +138,9 @@ inline void CPool<T, S>::Init(int32 nSize, ReturnType *pPool, uint8 *pFlags)
     m_aStorage = (StorageType *)pPool;
     m_aFlags = pFlags;
     m_bOwnsArrays = false;
+#ifdef PLATFORM_PSP
+    m_bDealWithNoMemory = false;
+#endif
     m_nSize = nSize;
     m_nFreeIndex = -1;
     for (int32 i = 0; i < nSize; i++)
@@ -175,7 +187,13 @@ inline T *CPool<T, S>::New()
         {
             m_nFreeIndex = 0;
             if (wrap)
+            {
+#ifdef PLATFORM_PSP
+                if (!m_bDealWithNoMemory)
+                    pspLogPoolFull((int)m_nSize, (int)sizeof(S));
+#endif
                 return NULL;
+            }
             wrap = true;
         }
     } while (!GetIsFree(m_nFreeIndex));
