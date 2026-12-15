@@ -27,6 +27,7 @@
 
 // osw_psp.cpp's: 0 the menus (the pad is plain), 1 on foot, 2 in a vehicle
 int PspPadContext();
+bool PspPlayerMoving();
 
 namespace {
 
@@ -91,6 +92,7 @@ struct PadMapper
     unsigned lastSample;
     unsigned aimSince;  // when the face buttons started moving the aim (0: they aren't)
     bool lFired;        // L held as fire while aiming, until it's let go
+    bool lCamLockedOut; // player was moving while L was held: don't hijack the stick for camera until L is released
     unsigned aimHeld;   // face buttons pressed as the aim, kept from being themselves until let go (R let go first
                         // with triangle still down mustn't get into a car)
 
@@ -212,7 +214,7 @@ struct PadMapper
             if (b & PSP_CTRL_LEFT) bt[B_LEFT] = 0x80;
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
-            lDown = lUsed = l1Held = false;
+            lDown = lUsed = l1Held = lCamLockedOut = false;
             l1Frames = 0;
             lastTapAt = 0;
             aimSince = 0;
@@ -223,17 +225,25 @@ struct PadMapper
         if (l) {
             if (lookBehind)
                 lUsed = true;  // (no L1 tap when L is let go)
-            const int dead = 32767 * 3 / 10;
-            bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
-            if (stick) {
-                lUsed = true;
-                // on foot and in a vehicle: the right stick, the camera turned round the player or the car (the
-                // joypad's cameras, which the PSP has: FrontEndMenuManager's control method is the joypad's). Its
-                // up and down as R + triangle and cross: the right stick's up is the axis' plus here, so the stick's
-                // own up (minus) is turned round. In a vehicle, looking left, right and behind is L + d-pad left,
-                // right, and both (L2, R2)
-                state->axes[PORT_PAD_AXIS_Z] = sx;
-                state->axes[PORT_PAD_AXIS_RZ] = sy < -32767 ? 32767 : -sy;
+            if (PspPlayerMoving())
+                lCamLockedOut = true;
+            if (!lCamLockedOut) {
+                const int dead = 32767 * 3 / 10;
+                bool stick = sx > dead || sx < -dead || sy > dead || sy < -dead;
+                if (stick) {
+                    lUsed = true;
+                    // on foot and in a vehicle: the right stick, the camera turned round the player or the car (the
+                    // joypad's cameras, which the PSP has: FrontEndMenuManager's control method is the joypad's). Its
+                    // up and down as R + triangle and cross: the right stick's up is the axis' plus here, so the stick's
+                    // own up (minus) is turned round. In a vehicle, looking left, right and behind is L + d-pad left,
+                    // right, and both (L2, R2)
+                    state->axes[PORT_PAD_AXIS_Z] = sx;
+                    state->axes[PORT_PAD_AXIS_RZ] = sy < -32767 ? 32767 : -sy;
+                }
+            } else {
+                // player is moving (walking, running, driving, etc.): keep the analog stick on movement
+                state->axes[PORT_PAD_AXIS_X] = sx;
+                state->axes[PORT_PAD_AXIS_Y] = sy;
             }
             if (b & PSP_CTRL_LEFT) { bt[B_L2] = 0x80; lUsed = true; }
             if (b & PSP_CTRL_RIGHT) { bt[B_R2] = 0x80; lUsed = true; }
@@ -245,6 +255,7 @@ struct PadMapper
                 lUsed = true;
             // with the stick taken, the left stick stays still
         } else {
+            lCamLockedOut = false;
             state->axes[PORT_PAD_AXIS_X] = sx;
             state->axes[PORT_PAD_AXIS_Y] = sy;
             if (b & PSP_CTRL_UP) bt[B_UP] = 0x80;

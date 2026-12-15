@@ -1327,6 +1327,23 @@ int PspPadContext()
     return PspMelee(FindPlayerPed()) ? 4 : 1;
 }
 
+// whether the player (on foot or in a vehicle) is currently moving in any way (walking, jogging, running, sprinting,
+// turning, swimming, falling, or driving): window_psp.cpp disables L + analog camera rotation while true
+bool PspPlayerMoving()
+{
+    if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c)
+        return false;
+    CVehicle *pVeh = FindPlayerVehicle();
+    if (pVeh)
+        return pVeh->GetMoveSpeed().MagnitudeSqr() > 0.0004f;
+    CPlayerPed *pPed = FindPlayerPed();
+    if (!pPed)
+        return false;
+    if (pPed->GetMoveState() > PEDMOVE_STILL)
+        return true;
+    return pPed->GetMoveSpeed().MagnitudeSqr() > 0.0004f;
+}
+
 unsigned long long PortNanoseconds() { return (unsigned long long)sceKernelGetSystemTimeWide() * 1000ull; }
 
 
