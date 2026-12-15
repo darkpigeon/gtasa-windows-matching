@@ -27,6 +27,9 @@
 #include "../ModelInfo/AtomicModelInfo.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../Peds/PlayerPed.h"
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#include "../Peds/copped.h"
+#endif
 #include "../Vehicles/Vehicle.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Renderer/color.h"
