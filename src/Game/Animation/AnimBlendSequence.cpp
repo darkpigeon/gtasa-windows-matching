@@ -273,7 +273,7 @@ static void InitAnimSinLut()
     gAnimSinLutReady = true;
 }
 
-CQuaternion CAnimBlendPlayer::FromSphericalFixed(uint16 y, uint16 p, uint16 r)
+void CAnimBlendPlayer::FromSphericalFixed(CQuaternion &out, uint16 y, uint16 p, uint16 r)
 {
     if (!gAnimSinLutReady)
         InitAnimSinLut();
@@ -294,7 +294,7 @@ CQuaternion CAnimBlendPlayer::FromSphericalFixed(uint16 y, uint16 p, uint16 r)
     float rs = gAnimSinLut[ri] + rf * (gAnimSinLut[ri + 1] - gAnimSinLut[ri]);
     float rc = gAnimSinLut[ri + 128] + rf * (gAnimSinLut[ri + 129] - gAnimSinLut[ri + 128]);
 
-    return CQuaternion(yc * ps, ys * rc, ys * rs, yc * pc);
+    out.Set(yc * ps, ys * rc, ys * rs, yc * pc);
 }
 
 // Chunked freelist pool for CAnimBlendPlayer (64 players/chunk, avoids PSP heap fragmentation)
@@ -517,7 +517,7 @@ void CAnimBlendPlayer::SeekToStart()
     predicted_y = read<uint16>();
     predicted_p = read<uint16>();
     predicted_r = read<uint16>();
-    nextRotation = FromSphericalFixed(predicted_y, predicted_p, predicted_r);
+    FromSphericalFixed(nextRotation, predicted_y, predicted_p, predicted_r);
 
     if (flags & ABS_DELTA_QUAT0_NEG)
         nextRotation.Set(-nextRotation.x, -nextRotation.y, -nextRotation.z, -nextRotation.w);
@@ -564,7 +564,7 @@ void CAnimBlendPlayer::AdvanceFrame()
             predicted_r = (uint16)(predicted_r + (int)(int8)byteVal * 8);
     }
 
-    nextRotation = FromSphericalFixed(predicted_y, predicted_p, predicted_r);
+    FromSphericalFixed(nextRotation, predicted_y, predicted_p, predicted_r);
 
     // translation
     if (flags & ABS_FLAG_HASTRANSLATION)
@@ -714,7 +714,8 @@ uint32 CAnimBlendSequence::EncodeDeltaKeyframes(const CQuaternion *rots, const C
     uint16 fr0 = AngleToFixed(sr0.r);
 
     {
-        CQuaternion q0 = CAnimBlendPlayer::FromSphericalFixed(fy0, fp0, fr0);
+        CQuaternion q0;
+        CAnimBlendPlayer::FromSphericalFixed(q0, fy0, fp0, fr0);
         if (DotProduct(rots[0], q0) < 0.0f)
             flags |= ABS_DELTA_QUAT0_NEG;
     }
@@ -827,7 +828,8 @@ uint32 CAnimBlendSequence::EncodeDeltaKeyframes(const CQuaternion *rots, const C
 
         uint8 quatFlip = 0;
         {
-            CQuaternion q1 = CAnimBlendPlayer::FromSphericalFixed(pred_y, pred_p, pred_r);
+            CQuaternion q1;
+            CAnimBlendPlayer::FromSphericalFixed(q1, pred_y, pred_p, pred_r);
             if (DotProduct(rots[i], q1) < 0.0f)
                 quatFlip = 1;
         }

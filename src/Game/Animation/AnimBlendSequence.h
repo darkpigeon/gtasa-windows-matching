@@ -61,7 +61,7 @@ struct CAnimBlendPlayer
     static void Free(CAnimBlendPlayer *p);
     static void ShutdownPool();
 
-    static CQuaternion FromSphericalFixed(uint16 y, uint16 p, uint16 r);
+    static void FromSphericalFixed(CQuaternion &out, uint16 y, uint16 p, uint16 r);
 
     template <typename T>
     inline T read()

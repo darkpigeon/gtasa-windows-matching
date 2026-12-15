@@ -654,7 +654,7 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
         if (animIndex > ms_numAnimations)
             ms_numAnimations = animIndex;
-        pspLog("ANPV %s: %d anims, %u KB\n", pAnimBlock->m_name, iNumAnims, totalBytes / 1024);
+        pspLog("ANPV %s: %d anims, %u KB\n", pAnimBlock->m_name, (int)iNumAnims, (unsigned)(totalBytes / 1024));
         return;
     }
 
@@ -794,7 +794,8 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
                 if (iNumKeys >= 2)
                 {
-                    CQuaternion last = rotsBuf[0];
+                    CQuaternion last;
+                    last = rotsBuf[0];
                     for (int32 k = 1; k < iNumKeys; k++)
                     {
                         if (DotProduct(last, rotsBuf[k]) < 0.0f)
@@ -815,8 +816,8 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
         if (animIndex > ms_numAnimations)
             ms_numAnimations = animIndex;
-        pspLog("ANP3->delta %s: %d anims, %u KB -> %u KB\n", pAnimBlock->m_name, iNumAnims, rawBytes / 1024,
-               deltaBytes / 1024);
+        pspLog("ANP3->delta %s: %d anims, %u KB -> %u KB\n", pAnimBlock->m_name, (int)iNumAnims,
+               (unsigned)(rawBytes / 1024), (unsigned)(deltaBytes / 1024));
         return;
     }
 
@@ -948,7 +949,8 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
                 if (iNumKeys >= 2)
                 {
-                    CQuaternion last = rotsBuf[0];
+                    CQuaternion last;
+                    last = rotsBuf[0];
                     for (int32 k = 1; k < iNumKeys; k++)
                     {
                         if (DotProduct(last, rotsBuf[k]) < 0.0f)
@@ -970,13 +972,13 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
     if (animIndex > ms_numAnimations)
         ms_numAnimations = animIndex;
-    pspLog("ANPK->delta %s: %d anims, %u KB -> %u KB\n", pAnimBlock->m_name, pAnimBlock->m_numAnims, rawBytes / 1024,
-           deltaBytes / 1024);
+    pspLog("ANPK->delta %s: %d anims, %u KB -> %u KB\n", pAnimBlock->m_name, (int)pAnimBlock->m_numAnims,
+           (unsigned)(rawBytes / 1024), (unsigned)(deltaBytes / 1024));
     (void)bLoadCompressed;
     (void)pLoadUncompressed;
     (void)bLoadThisAnimCompressed;
     return;
-#endif
+#else
 
     if (!strncmp(anpkblock.tag, "ANP2", 4) || !strncmp(anpkblock.tag, "ANP3", 4))
     {
@@ -1349,6 +1351,7 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
     if (animIndex > ms_numAnimations)
         ms_numAnimations = animIndex;
+#endif
 }
 
 void CAnimManager::LoadAnimFile(const char *pShortName)
