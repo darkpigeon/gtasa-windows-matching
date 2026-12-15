@@ -52,7 +52,7 @@
 #include "Weapons/WeaponInfo.h"
 #include "Core/Main.h"
 #include "FrontEnd/Frontend.h"
-#include "FrontEnd/MenuSystem.h"
+#include "FrontEnd/menusystem.h"
 #include "FrontEnd/loadingscreen.h"
 #include "RwStuff/MemoryMgr.h"
 #include "RwStuff/setup.h"
