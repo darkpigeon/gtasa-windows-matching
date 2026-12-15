@@ -47,6 +47,7 @@
 #include "Core/Pools.h"
 #include "Renderer/Streaming.h"
 #include "Peds/PlayerPed.h"
+#include "ModelInfo/VehicleModelInfo.h"
 #include "Vehicles/Vehicle.h"
 #include "Weapons/WeaponInfo.h"
 #include "Core/Main.h"
@@ -1327,15 +1328,16 @@ int PspPadContext()
     return PspMelee(FindPlayerPed()) ? 4 : 1;
 }
 
-// whether the player (on foot or in a vehicle) is currently moving in any way (walking, jogging, running, sprinting,
-// turning, swimming, falling, or driving): window_psp.cpp disables L + analog camera rotation while true
+// whether L + analog camera rotation should be disabled: true when on foot and moving in any way (walking, jogging,
+// running, sprinting, turning, swimming, falling) or when piloting a helicopter; false in other vehicles so the player
+// can still rotate the camera with L + analog while driving
 bool PspPlayerMoving()
 {
     if (gGameState != GS_PLAYING_GAME || FrontEndMenuManager.m_field5c)
         return false;
     CVehicle *pVeh = FindPlayerVehicle();
     if (pVeh)
-        return pVeh->GetMoveSpeed().MagnitudeSqr() > 0.0004f;
+        return pVeh->GetVehicleType() == VEHICLE_TYPE_HELI;
     CPlayerPed *pPed = FindPlayerPed();
     if (!pPed)
         return false;
