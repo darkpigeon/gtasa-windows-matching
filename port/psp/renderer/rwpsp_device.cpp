@@ -434,6 +434,20 @@ bool rwPspPurgeInstancesOnOom()
     return pspHeapInUse() < before;
 }
 
+void rwPspPurgeForRestart()
+{
+    if (frameOpen)
+        FinishFrame();
+    if (geBusy)
+        GeSync();
+    FlushDeferredFrees();
+    RwResourcesEmptyArena();
+    rwPspBakeInvalidate();
+    rwPspOverlayInvalidate();
+    FlushDeferredFrees();
+    RwFreeListPurgeAllFreeLists();
+}
+
 bool rwPspFrameOpen()
 {
     return frameOpen;

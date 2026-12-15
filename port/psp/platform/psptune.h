@@ -146,6 +146,8 @@ extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspP
 void pspTexturesToVram(void);
 // free cached GE instances and flush deferred frees (e.g. before cutscenes on PSP-1000)
 void pspDrasticTidyUp(void);
+// full PSP heap and streaming clean-up when restarting / loading a game
+void pspOnRestart(void);
 // PSP-1000 init hook after Init2: pre-allocate emergency reserve and log free RAM outside the C heap
 void pspPostInit2(void);
 // the sound effect packs are the converter's 4-bit ADPCM (audio/config/sfxadpcm.dat is there)

@@ -191,17 +191,43 @@ struct PspWaitScope
 extern "C" RwUInt32 rwPspPackedSavedBytes;
 static uint16 sPspSavedKB[RESOURCE_ID_TXD];
 static RwUInt32 sPspSavedMark;
+#ifdef GTASA_PSP_LITE
+// Streamed textures auto-spilled into VRAM (rwpsp_raster.cpp) don't occupy main RAM: credit them back out of
+// ms_memoryUsed (mirroring sPspSavedKB) so VRAM textures don't starve main-RAM building/road streaming.
+extern "C" RwUInt32 rwPspVramStreamBytes;
+static uint16 sPspVramTxdKB[RESOURCE_ID_COL - RESOURCE_ID_TXD];
+static RwUInt32 sPspVramMark;
+#endif
 static void PspSavedStart(int32 index, bool first)
 {
     sPspSavedMark = rwPspPackedSavedBytes;
     if (first && index < RESOURCE_ID_TXD)
         sPspSavedKB[index] = 0;
+#ifdef GTASA_PSP_LITE
+    sPspVramMark = rwPspVramStreamBytes;
+    if (first && index >= RESOURCE_ID_TXD && index < RESOURCE_ID_COL)
+        sPspVramTxdKB[index - RESOURCE_ID_TXD] = 0;
+#endif
 }
-// what this stage of a model's load read, added to the model's; its total in bytes
+// what this stage of a model's load read, added to the model's; its total in bytes (negative for TXD VRAM credit)
 static int32 PspSavedTake(int32 index)
 {
     RwUInt32 bytes = rwPspPackedSavedBytes - sPspSavedMark;
     sPspSavedMark = rwPspPackedSavedBytes;
+#ifdef GTASA_PSP_LITE
+    RwUInt32 vbytes = rwPspVramStreamBytes - sPspVramMark;
+    sPspVramMark = rwPspVramStreamBytes;
+    if (index >= RESOURCE_ID_TXD && index < RESOURCE_ID_COL)
+    {
+        int32 slot = index - RESOURCE_ID_TXD;
+        uint32 maxKB = CStreaming::ms_aInfoForModel[index].GetCdSize() * (CDSTREAM_SECTOR_SIZE / 1024);
+        uint32 kb = sPspVramTxdKB[slot] + vbytes / 1024;
+        if (kb > maxKB)
+            kb = maxKB;
+        sPspVramTxdKB[slot] = (uint16)kb;
+        return -(int32)(kb * 1024);
+    }
+#endif
     if (index >= RESOURCE_ID_TXD)
         return 0;
     uint32 kb = sPspSavedKB[index] + (bytes + 1023) / 1024;
@@ -210,6 +236,15 @@ static int32 PspSavedTake(int32 index)
 }
 static int32 PspSavedRelease(int32 index)
 {
+#ifdef GTASA_PSP_LITE
+    if (index >= RESOURCE_ID_TXD && index < RESOURCE_ID_COL)
+    {
+        int32 slot = index - RESOURCE_ID_TXD;
+        int32 bytes = -(int32)(sPspVramTxdKB[slot] * 1024);
+        sPspVramTxdKB[slot] = 0;
+        return bytes;
+    }
+#endif
     if (index >= RESOURCE_ID_TXD)
         return 0;
     int32 bytes = sPspSavedKB[index] * 1024;
@@ -263,7 +298,11 @@ static int32 gGta3ImageIndex;
 static int32 gGtaIntImageIndex;  // not in Android's
 static CLink<CEntity *> *pCurrentRenderLink;
 uint32 CStreaming::ms_memoryAvailable = 25600000;
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+int32 CStreaming::desiredNumVehiclesLoaded = 5;
+#else
 int32 CStreaming::desiredNumVehiclesLoaded = 12;
+#endif
 
 static bool bLoadVehiclesWhenLoadingScene = true;
 // the camera's height over the ground from which Update requests only the LODs (on the main map) and streams no
@@ -276,9 +315,15 @@ static bool bLoadVehiclesWhenLoadingScene = true;
 #define STREAMING_INTERIOR_RADIUS 40.0f  // real name unknown
 // the fewest zone ped models StreamZoneModels loads and RemoveLeastUsedModel keeps, and the fewest vehicle models it
 // keeps on the main map, or with the camera high or in an interior. Real names unknown: Android has the literals
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#define STREAMING_MIN_ZONE_PEDS 2
+#define STREAMING_MIN_VEHICLES 3
+#define STREAMING_MIN_VEHICLES_HIGH 2
+#else
 #define STREAMING_MIN_ZONE_PEDS 4  // real name unknown
 #define STREAMING_MIN_VEHICLES 7  // real name unknown
 #define STREAMING_MIN_VEHICLES_HIGH 4  // real name unknown
+#endif
 // a request bigger than this many CdStream sectors is a large file (bIsLoadingLargeFile): RequestModelStream reads no
 // other large file or vehicle with it. Real name unknown: Android has the literal
 #define STREAMING_LARGE_FILE_SECTORS 200  // real name unknown
@@ -452,6 +497,72 @@ void CStreaming::ReInit()
         RemoveModel(i);
         CModelInfo::GetModelInfo(i)->SetModelName("");
     }
+#ifdef PLATFORM_PSP
+    // Clear zone peds, vehicles, streamed IPLs/COLs, models 0..999, TXDs, and IFPs now that STRFLAG_MISSION_REQUIRED
+    // has been cleared, so Start New Game / Load Game starts with a clean, unfragmented heap.
+    for (int32 i = 0; i < MAX_PEDS_LOADED; i++)
+    {
+        if (ms_pedsLoaded[i] >= 0)
+        {
+            SetModelIsDeletable(ms_pedsLoaded[i]);
+            SetModelTxdIsDeletable(ms_pedsLoaded[i]);
+            ms_pedsLoaded[i] = -1;
+        }
+    }
+    ms_numPedsLoaded = 0;
+    ms_loadedGangs = 0;
+    ms_loadedGangCars = 0;
+
+    for (int32 i = 0; i < 50; i++)
+    {
+        if (!RemoveLoadedVehicle())
+            break;
+    }
+
+    CIplStore::RemoveAllIpls();
+    CColStore::RemoveAllCollision();
+
+    for (int32 i = 0; i < RESOURCE_ID_TXD; i++)
+    {
+        if (ms_aInfoForModel[i].GetStatus() == STRINFO_LOADED &&
+            !ms_aInfoForModel[i].IsFlagSet(STRFLAG_DONTDELETE) &&
+            CModelInfo::GetModelInfo(i)->GetNumRefs() == 0)
+        {
+            RemoveModel(i);
+            ms_aInfoForModel[i].ClearFlags();
+        }
+    }
+
+    for (int32 pass = 0; pass < 4; pass++)
+    {
+        bool anyTxd = false;
+        for (int32 i = 0; i < TXDSTORE_SIZE; i++)
+        {
+            int32 res = i + RESOURCE_ID_TXD;
+            if (ms_aInfoForModel[res].GetStatus() == STRINFO_LOADED &&
+                !ms_aInfoForModel[res].IsFlagSet(STRFLAG_DONTDELETE) &&
+                CTxdStore::IsValidSlot(i) && CTxdStore::GetTxd(i) && CTxdStore::GetNumRefs(i) == 0)
+            {
+                RemoveModel(res);
+                ms_aInfoForModel[res].ClearFlags();
+                anyTxd = true;
+            }
+        }
+        if (!anyTxd)
+            break;
+    }
+
+    for (int32 i = RESOURCE_ID_IFP; i < RESOURCE_ID_RRR; i++)
+    {
+        if (ms_aInfoForModel[i].GetStatus() == STRINFO_LOADED &&
+            !ms_aInfoForModel[i].IsFlagSet(STRFLAG_DONTDELETE) &&
+            CAnimManager::GetNumRefsToAnimBlock(i - RESOURCE_ID_IFP) == 0)
+        {
+            RemoveModel(i);
+            ms_aInfoForModel[i].ClearFlags();
+        }
+    }
+#endif
 }
 
 void CStreaming::UpdateMemoryUsed()
@@ -1891,7 +2002,11 @@ void CStreaming::LoadScene(const CVector &posn)
         if (bLoadVehiclesWhenLoadingScene &&
             CTheZones::GetZoneInfo(&posn, NULL) != CTheZones::GetZoneInfo(&playerCoors, NULL))
         {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+            for (int32 i = 0; i < 3; i++)
+#else
             for (int32 i = 0; i < 5; i++)
+#endif
                 LoadZoneVehicle(posn);
         }
         StreamCopModels(level);
@@ -2129,6 +2244,70 @@ void CStreaming::RemoveAllUnusedModels()
 
 void CStreaming::RemoveUnusedModelsInLoadedList()
 {
+#ifdef PLATFORM_PSP
+    if (ms_pStartLoadedList == NULL || ms_pEndLoadedList == NULL)
+        return;
+    bool removedAny = true;
+    for (int32 pass = 0; pass < 4 && removedAny; pass++)
+    {
+        removedAny = false;
+        CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev();
+        while (pInfo && pInfo != ms_pStartLoadedList)
+        {
+            CStreamingInfo *pPrev = pInfo->GetPrev();
+            int32 index = (int32)(pInfo - ms_aInfoForModel);
+            bool removed = false;
+            if (!pInfo->IsFlagSet(STRFLAG_DONTDELETE | STRFLAG_MISSION_REQUIRED))
+            {
+                if (index < RESOURCE_ID_TXD)
+                {
+                    if (CModelInfo::GetModelInfo(index)->GetNumRefs() == 0)
+                    {
+                        RemoveModel(index);
+                        removed = true;
+                    }
+                }
+                else if (index < RESOURCE_ID_COL)
+                {
+                    int32 txd = index - RESOURCE_ID_TXD;
+                    if (CTxdStore::GetNumRefs(txd) == 0 && !IsTxdUsedByRequestedModels(txd))
+                    {
+                        RemoveTxd(txd);
+                        removed = true;
+                    }
+                }
+                else if (index >= RESOURCE_ID_IFP && index < RESOURCE_ID_RRR)
+                {
+                    int32 ifp = index - RESOURCE_ID_IFP;
+                    if (CAnimManager::GetNumRefsToAnimBlock(ifp) == 0 && !AreAnimsUsedByRequestedModels(ifp))
+                    {
+                        RemoveAnimations(ifp);
+                        removed = true;
+                    }
+                }
+                else if (index >= RESOURCE_ID_SCM)
+                {
+                    int32 scm = index - RESOURCE_ID_SCM;
+                    if (CTheScripts::StreamedScripts.GetNumUsersOfStreamedScript(scm) == 0)
+                    {
+                        RemoveScript(scm);
+                        removed = true;
+                    }
+                }
+            }
+            if (removed)
+            {
+                removedAny = true;
+                // RemoveModel may cascade via CTxdStore::RemoveRef and unlink pPrev from the loaded list.
+                pInfo = (pPrev && pPrev != ms_pStartLoadedList && !pPrev->InList()) ? ms_pEndLoadedList->GetPrev() : pPrev;
+            }
+            else
+            {
+                pInfo = pPrev;
+            }
+        }
+    }
+#endif
 }
 
 void CStreaming::MakeSpaceFor(int32 bytes)
@@ -2618,6 +2797,15 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
 
     if (!bLoadingScene)
     {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+        // Evict excess vehicles and zone peds before detaching visible buildings and roads on PSP-1000.
+        if ((ms_vehiclesLoaded.CountMembers() > STREAMING_MIN_VEHICLES ||
+             (CGame::currArea != AREA_MAIN_MAP && ms_vehiclesLoaded.CountMembers() > STREAMING_MIN_VEHICLES_HIGH)) &&
+            RemoveLoadedVehicle())
+            return true;
+        if (ms_numPedsLoaded > STREAMING_MIN_ZONE_PEDS && RemoveLoadedZoneModel())
+            return true;
+#endif
         if (DeleteLeastUsedEntityRwObject(false, ignoreFlags))
             return true;
         if (ms_numPedsLoaded > STREAMING_MIN_ZONE_PEDS && RemoveLoadedZoneModel())
@@ -3306,12 +3494,22 @@ void CStreaming::StreamZoneModels(const CVector &posn)
 
     if (timeBeforeNextLoad < 0)
     {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+        for (i = 0; i < MAX_PEDS_LOADED; i++)
+        {
+            index = ms_pedsLoaded[i];
+            if ((ms_numPedsLoaded < 4 && index == -1) ||
+                (index >= 0 && CModelInfo::GetModelInfo(index)->GetNumRefs() == 0))
+                break;
+        }
+#else
         for (i = 0; i < MAX_PEDS_LOADED; i++)
         {
             index = ms_pedsLoaded[i];
             if (index == -1 || CModelInfo::GetModelInfo(index)->GetNumRefs() == 0)
                 break;
         }
+#endif
 
         if (i != MAX_PEDS_LOADED)
         {
@@ -3320,7 +3518,11 @@ void CStreaming::StreamZoneModels(const CVector &posn)
             {
                 RequestModel(index2, STRFLAG_DONTDELETE | STRFLAG_FORCE_LOAD);
                 ms_aInfoForModel[index2].ClearFlag(STRFLAG_DONTDELETE);
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+                if (ms_numPedsLoaded >= 4 && index >= 0)
+#else
                 if (ms_numPedsLoaded == MAX_PEDS_LOADED)
+#endif
                 {
                     SetModelIsDeletable(index);
                     SetModelTxdIsDeletable(index);
@@ -3910,7 +4112,11 @@ void CStreaming::StreamVehiclesAndPeds()
 
     if (timeBeforeNextLoad < 0)
     {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+        if (ms_vehiclesLoaded.CountMembers() < desiredNumVehiclesLoaded && CPopCycle::m_pCurrZoneInfo)
+#else
         if (ms_vehiclesLoaded.CountMembers() <= desiredNumVehiclesLoaded && CPopCycle::m_pCurrZoneInfo)
+#endif
         {
             StreamOneNewCar();
             timeBeforeNextLoad = 350;

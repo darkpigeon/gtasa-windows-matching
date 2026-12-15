@@ -2279,6 +2279,9 @@ void CStreaming::ReadIniFile()
 #if defined(PLATFORM_PSP)
     // the PSP's memory for streamed models and textures (platform/main_psp.cpp's budget), whatever stream.ini says
     ms_memoryAvailable = pspStreamingBudget();
+#if defined(GTASA_PSP_LITE)
+    desiredNumVehiclesLoaded = STREAMING_DEFAULT_VEHICLES_LOADED;
+#endif
 #endif
 }
 

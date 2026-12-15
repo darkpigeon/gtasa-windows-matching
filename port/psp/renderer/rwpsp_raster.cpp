@@ -66,6 +66,7 @@ void VramInit()
 
 unsigned int rwPspVramMinFree = ~0u;  // the least VRAM left after an allocation (the log's)
 bool rwPspVramAutoStream = false;     // enabled after permanent TXDs claim VRAM first
+extern "C" { RwUInt32 rwPspVramStreamBytes = 0; }
 
 void *rwPspVramAlloc(unsigned int size)
 {
@@ -1297,6 +1298,7 @@ RwBool ReadPspTexture(RwStream *stream, RwUInt32 length, RwTexture **out)
                 ext->data = vram;
                 ext->vram = 1;
                 ext->ownsData = 1;
+                rwPspVramStreamBytes += ext->dataSize;
             }
         }
     }

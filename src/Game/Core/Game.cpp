@@ -458,6 +458,9 @@ void CGame::ShutDownForRestart()
     CGameLogic::ClearSkip(false);
     CTimer::Shutdown();
 
+#ifdef PLATFORM_PSP
+    CCollision::PspFlushColModelCache();
+#endif
     CStreaming::ReInit();
 
     CRadar::RemoveRadarSections();
@@ -489,6 +492,9 @@ void CGame::ShutDownForRestart()
     CStuntJumpManager::ShutdownForRestart();
 
     TidyUpMemory(false, false);
+#ifdef PLATFORM_PSP
+    pspOnRestart();
+#endif
 
     CVehicle::ms_forceVehicleLightsOff = false;
 }

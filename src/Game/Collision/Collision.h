@@ -103,6 +103,9 @@ protected:
 public:
     static void Init();
     static void Shutdown();
+#ifdef PLATFORM_PSP
+    static void PspFlushColModelCache();
+#endif
     static void Update();
     // libGTASA's DWARF declares this (Collision.h:148); no libGTASA unit defines it: a payment (#3499)
     static void LoadCollisionScreen(eLevelName);

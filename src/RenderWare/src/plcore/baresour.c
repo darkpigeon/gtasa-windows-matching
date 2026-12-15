@@ -324,3 +324,17 @@ RwBool RwResourcesEmptyArena(void)
 
     return TRUE;
 }
+
+#ifdef PLATFORM_PSP
+RwBool pspRwArenaEvictOldest(void)
+{
+    RwLLLink *cur = rwLinkListGetLastLLLink(RWRESOURCESGLOBAL(res.freeEntries));
+    RwLLLink *end = rwLinkListGetTerminator(RWRESOURCESGLOBAL(res.freeEntries));
+    if (cur != end)
+    {
+        RwResourcesFreeResEntry(rwLLLinkGetData(cur, RwResEntry, link));
+        return TRUE;
+    }
+    return FALSE;
+}
+#endif

@@ -134,6 +134,21 @@ void CCollision::Shutdown()
     CColStore::Shutdown();
 }
 
+#ifdef PLATFORM_PSP
+void CCollision::PspFlushColModelCache()
+{
+    CLink<CCollisionData *> *pNextLink = ms_colModelCache.GetLast()->GetPrevious();
+    while (pNextLink != ms_colModelCache.GetFirst())
+    {
+        CLink<CCollisionData *> *pPrev = pNextLink->GetPrevious();
+        if (pNextLink->item)
+            pNextLink->item->RemoveTrianglePlanes();
+        ms_colModelCache.Remove(pNextLink);
+        pNextLink = pPrev;
+    }
+}
+#endif
+
 void CCollision::Update()
 {
 }

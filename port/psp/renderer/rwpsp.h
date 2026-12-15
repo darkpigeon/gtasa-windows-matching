@@ -190,6 +190,7 @@ void rwPspDeferVramFree(void *p);
 void rwPspSyncAndFlushFrees();
 bool rwPspFlushDeferredOnOom();
 bool rwPspPurgeInstancesOnOom();
+void rwPspPurgeForRestart();
 bool rwPspFrameOpen();
 int rwPspDeferredCount();
 extern bool rwPspVramAutoStream;
@@ -292,6 +293,7 @@ struct RwPspInstance
     uint32_t bakeTris;
     uint16_t bakeDraws;
     uint8_t bakeNext, bakeRecords;
+    unsigned int heapBytes;
 };
 
 RwPspInstance *rwPspInstanceGeometry(RpAtomic *atomic, RpGeometry *geometry, bool skinned);

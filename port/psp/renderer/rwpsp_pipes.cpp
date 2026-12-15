@@ -32,6 +32,8 @@ extern "C" {
 #include <string.h>
 
 unsigned int rwPspCompactStats[3];
+unsigned int rwPspInstanceHeapBytes;
+extern "C" RwBool pspRwArenaEvictOldest(void);
 
 namespace {
 
@@ -52,9 +54,19 @@ inline unsigned int GeColour(const RwRGBA &c)
     return c.red | c.green << 8 | c.blue << 16 | (unsigned int)c.alpha << 24;
 }
 
+inline void AccountInstanceHeap(RwPspInstance *inst, unsigned int bytes)
+{
+    inst->heapBytes += bytes;
+    rwPspInstanceHeapBytes += bytes;
+}
+
 void DestroyInstance(RwResEntry *entry)
 {
     RwPspInstance *inst = (RwPspInstance *)(entry + 1);
+    if (inst->heapBytes) {
+        rwPspInstanceHeapBytes = rwPspInstanceHeapBytes >= inst->heapBytes ? rwPspInstanceHeapBytes - inst->heapBytes : 0;
+        inst->heapBytes = 0;
+    }
     // the GE may still be drawing with them (this frame's list, or the last one's): freed once it's done
     rwPspDeferFree(inst->vertices);
     rwPspDeferFree(inst->indices);
@@ -577,6 +589,8 @@ bool InstanceSkinned(RwPspInstance *inst, RpGeometry *geometry, RpSkin *skin)
     inst->batches = (RwPspBatch *)realloc(batches, sizeof(RwPspBatch) * (numBatches ? numBatches : 1));
     inst->numBatches = numBatches;
     inst->skinned = true;
+    AccountInstanceHeap(inst, total + 16 + numIndices * sizeof(uint16_t) + 16 +
+                                  (unsigned int)(numBatches ? numBatches : 1) * sizeof(RwPspBatch));
     free(tris);
     free(remap);
     free(pending);
@@ -616,6 +630,8 @@ bool InstanceRigid(RwPspInstance *inst, RpGeometry *geometry)
     }
     sceKernelDcacheWritebackRange(inst->vertices, geometry->numVertices * inst->stride);
     sceKernelDcacheWritebackRange(inst->indices, index * sizeof(uint16_t));
+    AccountInstanceHeap(inst, (unsigned int)geometry->numVertices * inst->stride + 16 +
+                                  (unsigned int)header->totalIndicesInMesh * sizeof(uint16_t) + 16);
     return true;
 }
 
@@ -691,6 +707,12 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
         }
     }
     unsigned int start = pspTimeUs();
+#ifdef GTASA_PSP_LITE
+    // Cap main-RAM vertex/index/chunk buffers held by cached GE instances so stale geometries are evicted from
+    // RenderWare's freeEntries LRU instead of accumulating ~600+ KB while the 128 KB header arena stays mostly empty.
+    while (rwPspInstanceHeapBytes > 384 * 1024 && pspRwArenaEvictOldest())
+        ;
+#endif
     entry = RwResourcesAllocateResEntry(geometry, &geometry->repEntry, sizeof(RwPspInstance), DestroyInstance);
     if (!entry)
         return NULL;
@@ -702,6 +724,7 @@ RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skin
     inst->meshes = (RwPspMesh *)calloc(header->numMeshes, sizeof(RwPspMesh));
     bool ok = inst->meshes != NULL;
     if (ok) {
+        AccountInstanceHeap(inst, (unsigned int)header->numMeshes * sizeof(RwPspMesh));
         RpSkin *skin = skinned ? RpSkinGeometryGetSkin(geometry) : NULL;
         ok = skin ? InstanceSkinned(inst, geometry, skin) : InstanceRigid(inst, geometry);
     }
@@ -1399,6 +1422,11 @@ void BuildChunks(RwPspInstance *inst)
         inst->chunks = chunks;
         inst->numCells = numCells;
         inst->numChunks = (int)numChunks;
+        unsigned int extra = (unsigned int)numCells * sizeof(RwPspTessCell) +
+                             (unsigned int)numChunks * sizeof(RwPspTessChunk);
+        if (strip)
+            extra += listPos * sizeof(uint16_t) + 16;
+        AccountInstanceHeap(inst, extra);
     } else {
         free(cells);
         free(chunks);

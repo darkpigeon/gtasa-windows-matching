@@ -534,10 +534,14 @@ void pspMemStep(const char *what)
 // CD stream and the audio's streams need, a reserve the memory guard keeps free for the game's own allocations, and
 // spare_kb. (The sound effects' memory, sized by the converted sound packs' BANKSLOT.DAT, is taken at the sound's start,
 // before this: it's already out of the free heap)
+static int initialStreamingBudget;
+
 int pspStreamingBudget(void)
 {
-    if (pspTune.streamingKB > 0)
-        return pspTune.streamingKB * 1024;
+    if (pspTune.streamingKB > 0) {
+        initialStreamingBudget = pspTune.streamingKB * 1024;
+        return initialStreamingBudget;
+    }
     int free = pspFreeHeapKB();
     // the fixed data still to come after stream.ini is read (the IPLs' buildings, the paths, the collision's boxes),
     // the audio's and a reserve, then spare_kb
@@ -561,7 +565,8 @@ int pspStreamingBudget(void)
         budget = 10 * 1024;
 #endif
     pspLog("streaming budget: %d KB (heap free %d KB)\n", budget, free);
-    return budget * 1024;
+    initialStreamingBudget = budget * 1024;
+    return initialStreamingBudget;
 }
 
 // The memory guard: when an allocation fails on the main thread, streamed models are let go of (as CStreaming's own
@@ -671,6 +676,7 @@ static void PspLiteOomFailSafe(const char *reason, size_t size)
 
 extern bool rwPspFlushDeferredOnOom();
 extern bool rwPspPurgeInstancesOnOom();
+extern void rwPspPurgeForRestart();
 extern bool rwPspFrameOpen();
 extern int rwPspDeferredCount();
 
@@ -702,6 +708,21 @@ void pspPostInit2(void)
 void pspDrasticTidyUp(void)
 {
     rwPspPurgeInstancesOnOom();
+}
+
+void pspOnRestart(void)
+{
+    rwPspPurgeForRestart();
+#ifdef GTASA_PSP_LITE
+    if (pspTune.streamingKB == 0 && initialStreamingBudget > 0)
+        CStreaming::ms_memoryAvailable = (uint32)initialStreamingBudget;
+    if (!emergencyReserve && pspFreeHeapKB() >= PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024)
+        emergencyReserve = __real_malloc(PSP_LITE_RESERVE_BYTES);
+    pspLog("memory: restart clean-up: %d KB free (largest %d KB), streaming %u KB / %u KB, emergency reserve %d KB\n",
+           pspFreeHeapKB(), pspLargestFreeKB(), (unsigned)(CStreaming::PspMemoryUsed() / 1024),
+           (unsigned)(CStreaming::ms_memoryAvailable / 1024),
+           emergencyReserve ? PSP_LITE_RESERVE_BYTES / 1024 : 0);
+#endif
 }
 
 static bool EvictOneModel(void)
