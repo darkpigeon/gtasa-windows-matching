@@ -690,11 +690,11 @@ extern int rwPspDeferredCount();
 // Ported from reVC-psp's PSP_LITE memory guard: pre-allocated contiguous 512 KB emergency lifeline + dynamic
 // streaming budget following real free heap + proactive low-memory eviction.
 #define PSP_LITE_RESERVE_BYTES (512 * 1024)
-// Keep ~1280 KB free heap (+ 512 KB emergency reserve) so largest contiguous block stays > 256 KB for 140 KB DFFs
-// during heavy outdoor cutscenes (PROLOG3) and gameplay.
-#define PSP_LITE_MIN_FREE_KB 1280
-#define PSP_LITE_TRIGGER_OUTDOOR_KB 896
-#define PSP_LITE_TRIGGER_INDOOR_KB 640
+// Keep ~768 KB free heap (+ 192 KB follow margin + 512 KB emergency reserve = ~1.47 MB total cushion);
+// GE-native .dff models eliminate first-draw instancing spikes so we can give the extra ~1.5 MB to streaming.
+#define PSP_LITE_MIN_FREE_KB 768
+#define PSP_LITE_TRIGGER_OUTDOOR_KB 576
+#define PSP_LITE_TRIGGER_INDOOR_KB 448
 #define PSP_LITE_RESERVE_MARGIN_KB 768
 static void *emergencyReserve;
 static bool streetsLetGoThisFrame;
@@ -966,7 +966,7 @@ static void PspLiteFollowFreeMemory(bool failed)
         FOLLOW_STEP_KB = 384,
         FOLLOW_HOLD_FRAMES = 300, // 10 s hold after an OOM
         FOLLOW_MIN_KB = 3072,
-        FOLLOW_MAX_KB = 5376
+        FOLLOW_MAX_KB = 9216
     };
     static int frame, hold, lastLoggedKB;
     if (pspTune.streamingKB > 0 || gGameState != GS_PLAYING_GAME)
