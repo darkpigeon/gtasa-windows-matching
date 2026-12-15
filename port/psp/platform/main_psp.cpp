@@ -690,11 +690,11 @@ extern int rwPspDeferredCount();
 // Ported from reVC-psp's PSP_LITE memory guard: pre-allocated contiguous 512 KB emergency lifeline + dynamic
 // streaming budget following real free heap + proactive low-memory eviction.
 #define PSP_LITE_RESERVE_BYTES (512 * 1024)
-// Keep ~768 KB free heap (+ 192 KB follow margin + 512 KB emergency reserve = ~1.47 MB total cushion);
-// GE-native .dff models eliminate first-draw instancing spikes so we can give the extra ~1.5 MB to streaming.
-#define PSP_LITE_MIN_FREE_KB 768
-#define PSP_LITE_TRIGGER_OUTDOOR_KB 576
-#define PSP_LITE_TRIGGER_INDOOR_KB 448
+// Keep ~1024 KB free heap (+ 192 KB follow margin + 512 KB emergency reserve) so dlmalloc stays unfragmented
+// (avoiding 55 KB largest-block decay) while still giving streaming ~6.5-6.7 MB with GE-native .dff models.
+#define PSP_LITE_MIN_FREE_KB 1024
+#define PSP_LITE_TRIGGER_OUTDOOR_KB 768
+#define PSP_LITE_TRIGGER_INDOOR_KB 576
 #define PSP_LITE_RESERVE_MARGIN_KB 768
 static void *emergencyReserve;
 static bool streetsLetGoThisFrame;
@@ -1021,15 +1021,23 @@ static void PspLiteEnsureFreeMemory(int targetKB, int minLargestKB)
         return;
     guardDepth++;
     int n = 0;
+    int startLargest = minLargestKB > 0 ? pspLargestFreeKB() : 0;
     while (n < 32 && (pspFreeHeapKB() < targetKB || (minLargestKB > 0 && pspLargestFreeKB() < minLargestKB))) {
-        bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
+        // 0x26 = LOADSCENE (0x20) | PRIORITY_REQUEST (0x04) | MISSION_REQUIRED (0x02): never evict mission/script assets.
+        bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x26);
         if (!freed)
-            freed = CStreaming::RemoveLeastUsedModel(0x20);
+            freed = CStreaming::RemoveLeastUsedModel(0x26);
         if (!freed)
             break;
         n++;
-        if ((n & 7) == 0)
+        if ((n & 7) == 0) {
             rwPspFlushDeferredOnOom();
+            // If we already have enough total free RAM and 8 evictions didn't improve the largest block, a pinned
+            // allocation is splitting the heap — stop evicting instead of thrashing streaming models.
+            if (minLargestKB > 0 && pspFreeHeapKB() >= targetKB && pspLargestFreeKB() <= startLargest)
+                break;
+            startLargest = pspLargestFreeKB();
+        }
     }
     if (n > 0)
         rwPspFlushDeferredOnOom();
@@ -1040,14 +1048,17 @@ static void PspLiteMemoryMaintenance(void)
 {
     static int lastFailures;
     static int maintFrame;
+    static int defragCooldown;
     streetsLetGoThisFrame = false;
     if (gGameState != GS_PLAYING_GAME)
         return;
+    if (defragCooldown > 0)
+        defragCooldown--;
     if (pspDeferredOomPurge && !rwPspFrameOpen()) {
         pspDeferredOomPurge = false;
         CCollision::PspFlushColModelCache();
         rwPspPurgeInstancesOnOom();
-        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
+        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 256);
         if (pspTune.streamingKB == 0 && CStreaming::ms_memoryAvailable > 3584 * 1024 && pspFreeHeapKB() < PSP_LITE_MIN_FREE_KB)
             CStreaming::ms_memoryAvailable -= 256 * 1024;
         pspLog("memory: deferred mid-frame OOM purge: %d KB free (largest %d KB), streaming %u KB / %u KB\n",
@@ -1057,7 +1068,7 @@ static void PspLiteMemoryMaintenance(void)
     if (pspMemFailures != lastFailures) {
         lastFailures = pspMemFailures;
         PspLiteFollowFreeMemory(true);
-        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024, 320);
+        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024, 256);
     } else {
         PspLiteFollowFreeMemory(false);
         if ((++maintFrame % 10) == 0) {
@@ -1065,16 +1076,18 @@ static void PspLiteMemoryMaintenance(void)
             int trigger = interior ? PSP_LITE_TRIGGER_INDOOR_KB : PSP_LITE_TRIGGER_OUTDOOR_KB;
             int freeNow = pspFreeHeapKB();
             int largestNow = pspLargestFreeKB();
-            if (largestNow < 256 && !rwPspFrameOpen()) {
-                // Proactively defragment before dlmalloc's largest contiguous block decays below 128 KB.
+            if (largestNow < 160 && defragCooldown == 0 && !rwPspFrameOpen()) {
+                // Proactively defragment when largest contiguous block drops below 160 KB, with a cooldown so a pinned
+                // allocation can never trigger an infinite eviction loop.
                 CCollision::PspFlushColModelCache();
                 rwPspPurgeInstancesOnOom();
                 if (pspTune.streamingKB == 0 && freeNow < PSP_LITE_MIN_FREE_KB &&
                     CStreaming::ms_memoryAvailable > 3584 * 1024)
                     CStreaming::ms_memoryAvailable -= 256 * 1024;
-                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
+                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 256);
+                defragCooldown = (pspLargestFreeKB() > largestNow + 32) ? 180 : 300;
             } else if (freeNow < trigger) {
-                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 320);
+                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 0);
             }
             // Re-acquire the 512 KB emergency reserve once heap has generous contiguous headroom again.
             if (!emergencyReserve &&
