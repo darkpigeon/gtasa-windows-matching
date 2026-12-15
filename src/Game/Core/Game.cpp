@@ -243,6 +243,7 @@ bool CGame::Initialise(const char *pDatFile)
 
     Init2(pDatFile);
 #if defined(PLATFORM_PSP)
+    pspTexturesToVram();
     pspMemStep("Init2 (the particles, the ped and car data, the sound's zones, the stunts...)");
 #endif
 

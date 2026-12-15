@@ -539,15 +539,16 @@ int pspStreamingBudget(void)
     // the fixed data still to come after stream.ini is read (the IPLs' buildings, the paths, the collision's boxes),
     // the audio's and a reserve, then spare_kb
 #ifdef GTASA_PSP_LITE
-    // Unpacked RW geometry/textures expand ~1.4-1.5x over .IMG sizes on heap; keep the auto streaming budget tight so
-    // CStreaming::MakeSpaceFor evicts well before the 24 MB PSP-1000 user heap runs dry during LoadScene/gameplay.
-    int budget = free - 6 * 1024 - 1024 - pspTune.spareKB;
+    // After Init2 (~3.0-3.5 MB remaining fixed data once permanent TXDs move to VRAM), leave ~1.8-2.0 MB of heap
+    // headroom for cutscenes/allocations and give the rest to streaming so permanent/cutscene models (~3.8 MB)
+    // never starve world buildings and roads or cause streaming thrashing.
+    int budget = free - 4 * 1024 - 1024 - pspTune.spareKB;
     if (pspTune.audio)
         budget -= 512;
-    if (budget < 2 * 1024)
-        budget = 2 * 1024;
-    if (budget > 2560)
-        budget = 2560;
+    if (budget < 3 * 1024)
+        budget = 3 * 1024;
+    if (budget > 5 * 1024)
+        budget = 5 * 1024;
 #else
     // (the fixed data and reserve were 12 MB: a Ryder and Tagging up Turf run, cutscenes included, never had less than
     // 11.8 MB free in play while the streaming churned at its budget, so 2 MB of them went to the streaming)
@@ -692,6 +693,8 @@ static bool MemFailed(int attempt)
         freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x06);
     if (!freed)
         freed = CStreaming::RemoveLeastUsedModel(0x06);
+    if (!freed && gGameState == GS_PLAYING_GAME)
+        freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x06);
     // Immediately return the evicted model/TXD's GE buffers to malloc before retrying the allocation.
     if (freed)
         rwPspFlushDeferredOnOom();
@@ -711,6 +714,8 @@ extern "C" void *__wrap_malloc(size_t size)
         LogRefusal("malloc", size, (size_t)-1, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
             p = __real_malloc(size);
+        if (p == NULL)
+            p = __real_malloc(size);  // one final try after LogRefusal/eviction coalescing
     }
     pspAllocDepth--;
 #ifdef GTASA_PSP_LITE
@@ -727,6 +732,8 @@ extern "C" void *__wrap_calloc(size_t n, size_t size)
     if (p == NULL && n && size) {
         LogRefusal("calloc", n, size, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+            p = __real_calloc(n, size);
+        if (p == NULL)
             p = __real_calloc(n, size);
     }
     pspAllocDepth--;
@@ -745,6 +752,8 @@ extern "C" void *__wrap_realloc(void *ptr, size_t size)
         LogRefusal("realloc", size, (size_t)-1, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
             p = __real_realloc(ptr, size);
+        if (p == NULL)
+            p = __real_realloc(ptr, size);
     }
     pspAllocDepth--;
 #ifdef GTASA_PSP_LITE
@@ -761,6 +770,8 @@ extern "C" void *__wrap_memalign(size_t align, size_t size)
     if (p == NULL && size) {
         LogRefusal("memalign", align, size, __builtin_return_address(0));
         for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+            p = __real_memalign(align, size);
+        if (p == NULL)
             p = __real_memalign(align, size);
     }
     pspAllocDepth--;

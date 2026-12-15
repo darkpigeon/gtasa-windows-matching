@@ -49,7 +49,11 @@ void pspTexturesToVram(void)
         }
         return;
     }
-    static const char *const names[] = {"fonts", "hud", "particle", "generic", "ps2btns"};
+    static const char *const names[] = {
+        "fonts", "hud", "particle", "generic", "ps2btns",
+        "padbtns", "fx", "vehicle", "grass_pc",
+        "frontend1", "frontend2", "frontend_pc"
+    };
     unsigned int reserve = (pspTune.shadows < 2 && !pspTune.heatHaze) ? 64 * 1024 : 192 * 1024;
     unsigned int before = rwPspVramFreeBytes();
     int prevMoved = movedTextures;
