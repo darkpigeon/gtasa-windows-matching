@@ -16,6 +16,7 @@
 #include "psptune.h"
 
 #include <errno.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,7 +96,8 @@ std::string SysSaveFolder()
             break;
         static SceUtilitySavedataParam p;
         static char text[256] __attribute__((aligned(64)));
-        static char icon[64 * 1024] __attribute__((aligned(64)));
+        const size_t iconMax = 64 * 1024;
+        char *icon = NULL;
         memset(&p, 0, sizeof(p));
         p.base.size = sizeof(p);
         sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &p.base.language);
@@ -123,15 +125,19 @@ std::string SysSaveFolder()
         p.sfoParam.parentalLevel = 1;
         FILE *f = fopen("disc0:/PSP_GAME/ICON0.PNG", "rb");
         if (f) {
-            size_t n = fread(icon, 1, sizeof(icon), f);
-            fclose(f);
-            if (n > 0 && n < sizeof(icon)) {
-                p.icon0FileData.buf = icon;
-                p.icon0FileData.bufSize = n;
-                p.icon0FileData.size = n;
+            icon = (char *)memalign(64, iconMax);
+            if (icon) {
+                size_t n = fread(icon, 1, iconMax, f);
+                if (n > 0 && n < iconMax) {
+                    p.icon0FileData.buf = icon;
+                    p.icon0FileData.bufSize = n;
+                    p.icon0FileData.size = n;
+                }
             }
+            fclose(f);
         }
         RunSavedata(&p);
+        free(icon);
     }
     return std::string();
 }
