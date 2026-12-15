@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "Renderer/Streaming.h"
+#include "Core/Game.h"
 #include "Core/Renderer.h"
 #include "Peds/population.h"
 #include "Control/carctrl.h"
@@ -27,8 +28,10 @@ PSP_MODULE_INFO("GTASA", PSP_MODULE_USER, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 // leave some memory outside the heap for the threads' stacks (the CD stream's, the audio's) and the kernel's
 #ifdef GTASA_PSP_LITE
-PSP_MAIN_THREAD_STACK_SIZE_KB(128);
-PSP_HEAP_THRESHOLD_SIZE_KB(512);
+// Following reVC-psp's 08ed03f9 (64 KB main stack + tight threshold): ~256 KB threshold plus the loader's 256 KB gap
+// above the stack leaves ~512 KB outside the heap for the other user threads (~172 KB) and AV modules.
+PSP_MAIN_THREAD_STACK_SIZE_KB(64);
+PSP_HEAP_THRESHOLD_SIZE_KB(256);
 #else
 PSP_MAIN_THREAD_STACK_SIZE_KB(512);
 PSP_HEAP_THRESHOLD_SIZE_KB(1536);
@@ -668,28 +671,42 @@ static void PspLiteOomFailSafe(const char *reason, size_t size)
 
 extern bool rwPspFlushDeferredOnOom();
 extern bool rwPspPurgeInstancesOnOom();
+extern bool rwPspFrameOpen();
 extern int rwPspDeferredCount();
+
+#ifdef GTASA_PSP_LITE
+// Ported from reVC-psp's PSP_LITE memory guard: pre-allocated contiguous 512 KB emergency lifeline + dynamic
+// streaming budget following real free heap + proactive low-memory eviction.
+#define PSP_LITE_RESERVE_BYTES (512 * 1024)
+#define PSP_LITE_MIN_FREE_KB 1536
+#define PSP_LITE_TRIGGER_OUTDOOR_KB 1024
+#define PSP_LITE_TRIGGER_INDOOR_KB 860
+#define PSP_LITE_RESERVE_MARGIN_KB 1024
+static void *emergencyReserve;
+static bool streetsLetGoThisFrame;
+#endif
+
+void pspPostInit2(void)
+{
+#ifdef GTASA_PSP_LITE
+    if (!emergencyReserve && pspFreeHeapKB() >= PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024)
+        emergencyReserve = __real_malloc(PSP_LITE_RESERVE_BYTES);
+    pspLog("memory outside the heap: %d KB free, largest piece %d KB (heap %d KB, emergency reserve %d KB)\n",
+           (int)(sceKernelTotalFreeMemSize() / 1024), (int)(sceKernelMaxFreeMemSize() / 1024), heapTotalKB,
+           emergencyReserve ? PSP_LITE_RESERVE_BYTES / 1024 : 0);
+#endif
+}
 
 void pspDrasticTidyUp(void)
 {
     rwPspPurgeInstancesOnOom();
 }
 
-static bool MemFailed(int attempt)
+static bool EvictOneModel(void)
 {
-    if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
-        return false;
-    guardDepth++;
-    // First: flush any already-evicted textures/geometries still sitting in the GE deferred-free queue.
-    if (rwPspFlushDeferredOnOom()) {
-        guardDepth--;
-        return true;
-    }
     bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
     if (!freed)
         freed = CStreaming::RemoveLeastUsedModel(0x20);
-    // (an entity's model let go of: only in play, where the camera and the world's lists it goes through are set up;
-    // while the game loads it crashed on them)
     if (!freed && gGameState == GS_PLAYING_GAME)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x20);
     // Last resort (e.g. OOM inside CStreaming::LoadScene where every loaded model carries STRFLAG_LOADSCENE 0x20):
@@ -700,18 +717,69 @@ static bool MemFailed(int attempt)
         freed = CStreaming::RemoveLeastUsedModel(0x06);
     if (!freed && gGameState == GS_PLAYING_GAME)
         freed = CStreaming::DeleteLeastUsedEntityRwObject(false, 0x06);
-    // Final emergency resort: purge all cached GE geometry/index/chunk instances (re-created automatically next draw).
-    if (!freed)
-        freed = rwPspPurgeInstancesOnOom();
-    // Immediately return the evicted model/TXD's GE buffers to malloc before retrying the allocation.
-    if (freed)
+    return freed;
+}
+
+static bool MemFailed(int attempt)
+{
+    if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
+        return false;
+    guardDepth++;
+    // Stage 1: flush any already-evicted textures/geometries still sitting in the GE deferred-free queue.
+    if (rwPspFlushDeferredOnOom()) {
+        guardDepth--;
+        return true;
+    }
+    // Stage 2: evict a batch of up to 8 unused models (coalescing contiguous blocks much faster than 1 at a time)
+    // and immediately flush their GE buffers back to malloc.
+    int evicted = 0;
+    while (evicted < 8 && EvictOneModel())
+        evicted++;
+    if (evicted > 0) {
         rwPspFlushDeferredOnOom();
+        guardDepth--;
+        return true;
+    }
+    // Stage 3: purge all cached GE geometry/index/chunk instances (re-created automatically next draw).
+    if (rwPspPurgeInstancesOnOom()) {
+        guardDepth--;
+        return true;
+    }
+#ifdef GTASA_PSP_LITE
+    // Stage 4 (reVC-psp's pspLetStreetsGo): when all loaded models are referenced by buildings/dummies, detach
+    // non-rendered building & dummy RwObjects once per frame (never mid-frame) and unload the newly freed models.
+    if (!streetsLetGoThisFrame && !rwPspFrameOpen() && gGameState == GS_PLAYING_GAME) {
+        streetsLetGoThisFrame = true;
+        int freeBefore = pspFreeHeapKB(), largestBefore = pspLargestFreeKB();
+        CStreaming::PspLetStreetsGo();
+        int n = 0;
+        while (n < 256 && EvictOneModel())
+            n++;
+        rwPspPurgeInstancesOnOom();
+        pspLog("memory: nothing unused left: the streets let go, %d models unloaded, %d KB free (largest %d KB) -> %d "
+               "KB free (largest %d KB)\n",
+               n, freeBefore, largestBefore, pspFreeHeapKB(), pspLargestFreeKB());
+        if (n > 0) {
+            guardDepth--;
+            return true;
+        }
+    }
+    // Stage 5 (reVC-psp's emergencyReserve): release the pre-allocated 512 KB contiguous block as final lifeline.
+    if (emergencyReserve) {
+        free(emergencyReserve);
+        emergencyReserve = NULL;
+        pspLog("memory: LOW MEMORY -- released 512 KB emergency reserve (%d KB free, largest %d KB)\n",
+               pspFreeHeapKB(), pspLargestFreeKB());
+        guardDepth--;
+        return true;
+    }
+#endif
     guardDepth--;
-    if (!freed && attempt == 0)
+    if (attempt == 0)
         pspLog("memory: the guard had no model to let go of (loaded %d, streaming %u KB, requested %d, deferred %d)\n",
                CStreaming::PspModelsLoaded(), (unsigned)CStreaming::PspMemoryUsed() / 1024,
                CStreaming::GetNumberModelsRequested(), rwPspDeferredCount());
-    return freed;
+    return false;
 }
 
 extern "C" void *__wrap_malloc(size_t size)
@@ -810,11 +878,123 @@ extern "C" float __wrap_cosf(float x) { return __real_cosf(ReduceAngle(x)); }
 
 volatile unsigned int pspFramesDone;  // the frames shown (the freeze watchdog's)
 
+#ifdef GTASA_PSP_LITE
+// Ported from reVC-psp's followFreeMemory() + memoryMaintenance(): dynamically adjust CStreaming::ms_memoryAvailable
+// to real free heap so permanent/cutscene assets never starve world buildings & roads, proactively trim before heap
+// fragments below 1 MB, and re-acquire the 512 KB emergency reserve once memory is calm again.
+static void PspLiteFollowFreeMemory(bool failed)
+{
+    enum {
+        FOLLOW_EVERY = 60,        // ~2 seconds
+        FOLLOW_MARGIN_KB = 256,
+        FOLLOW_STEP_KB = 512,
+        FOLLOW_HOLD_FRAMES = 300, // 10 s hold after an OOM
+        FOLLOW_MIN_KB = 3072,
+        FOLLOW_MAX_KB = 6656
+    };
+    static int frame, hold, lastLoggedKB;
+    if (pspTune.streamingKB > 0 || gGameState != GS_PLAYING_GAME)
+        return;
+    int curKB = (int)(CStreaming::ms_memoryAvailable / 1024);
+    int usedKB = (int)(CStreaming::PspMemoryUsed() / 1024);
+    int nextKB = curKB;
+    const char *why = NULL;
+    if (failed) {
+        int freeKB = pspFreeHeapKB();
+        if (freeKB >= PSP_LITE_MIN_FREE_KB) {
+            // Pure fragmentation with ample free RAM: lowering the budget only causes buildings to pop in/out.
+            return;
+        }
+        nextKB = usedKB < curKB ? usedKB : curKB;
+        hold = FOLLOW_HOLD_FRAMES;
+        why = "an allocation failed";
+    } else {
+        if (hold > 0)
+            hold--;
+        if (++frame < FOLLOW_EVERY)
+            return;
+        frame = 0;
+        int freeKB = pspFreeHeapKB();
+        int spareKB = freeKB - PSP_LITE_MIN_FREE_KB - FOLLOW_MARGIN_KB;
+        if (hold == 0 && spareKB > 128 && (usedKB > curKB * 9 / 10 || usedKB > curKB)) {
+            int step = spareKB < FOLLOW_STEP_KB ? spareKB : FOLLOW_STEP_KB;
+            nextKB = curKB + step;
+            why = "free memory";
+        } else if (freeKB < PSP_LITE_MIN_FREE_KB && usedKB < curKB) {
+            nextKB = usedKB;
+            why = "memory running short, held at what's loaded";
+        }
+    }
+    if (nextKB > FOLLOW_MAX_KB)
+        nextKB = FOLLOW_MAX_KB;
+    if (nextKB < FOLLOW_MIN_KB)
+        nextKB = FOLLOW_MIN_KB;
+    if (nextKB == curKB)
+        return;
+    CStreaming::ms_memoryAvailable = (uint32)nextKB * 1024;
+    if (nextKB < curKB || nextKB - lastLoggedKB >= 512 || lastLoggedKB - nextKB >= 512) {
+        lastLoggedKB = nextKB;
+        pspLog("memory: streaming budget %d KB (%s: %d KB free, used %d KB)\n",
+               nextKB, why, pspFreeHeapKB(), usedKB);
+    }
+}
+
+static void PspLiteEnsureFreeMemory(int targetKB)
+{
+    if (guardDepth > 0 || gGameState != GS_PLAYING_GAME)
+        return;
+    guardDepth++;
+    int n = 0;
+    while (n < 32 && pspFreeHeapKB() < targetKB) {
+        bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
+        if (!freed)
+            freed = CStreaming::RemoveLeastUsedModel(0x20);
+        if (!freed)
+            break;
+        n++;
+    }
+    if (n > 0)
+        rwPspFlushDeferredOnOom();
+    guardDepth--;
+}
+
+static void PspLiteMemoryMaintenance(void)
+{
+    static int lastFailures;
+    static int maintFrame;
+    streetsLetGoThisFrame = false;
+    if (gGameState != GS_PLAYING_GAME)
+        return;
+    if (pspMemFailures != lastFailures) {
+        lastFailures = pspMemFailures;
+        PspLiteFollowFreeMemory(true);
+        PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024);
+    } else {
+        PspLiteFollowFreeMemory(false);
+        if ((++maintFrame % 10) == 0) {
+            bool interior = (CGame::currArea != AREA_MAIN_MAP);
+            int trigger = interior ? PSP_LITE_TRIGGER_INDOOR_KB : PSP_LITE_TRIGGER_OUTDOOR_KB;
+            if (pspFreeHeapKB() < trigger)
+                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB);
+            // Re-acquire the 512 KB emergency reserve once heap has generous contiguous headroom again.
+            if (!emergencyReserve &&
+                pspFreeHeapKB() >= PSP_LITE_MIN_FREE_KB + PSP_LITE_RESERVE_BYTES / 1024 + PSP_LITE_RESERVE_MARGIN_KB &&
+                pspLargestFreeKB() >= 1024) {
+                emergencyReserve = __real_malloc(PSP_LITE_RESERVE_BYTES);
+                if (emergencyReserve)
+                    pspLog("memory: 512 KB emergency reserve restored (%d KB free)\n", pspFreeHeapKB());
+            }
+        }
+    }
+}
+#endif
+
 void pspAutoQualityFrame(unsigned int frameUs)
 {
     pspFramesDone++;
     LogFrame();
 #ifdef GTASA_PSP_LITE
+    PspLiteMemoryMaintenance();
     if ((!logModeKnown || logMode > 0) && (pspFramesDone & 15) == 0 && pspFreeHeapKB() < 5)
         PspLiteOomFailSafe("free heap below 5 KB", 0);
 #endif

@@ -429,6 +429,11 @@ bool rwPspPurgeInstancesOnOom()
     return pspHeapInUse() < before;
 }
 
+bool rwPspFrameOpen()
+{
+    return frameOpen;
+}
+
 int rwPspDeferredCount()
 {
     return numDeferred;

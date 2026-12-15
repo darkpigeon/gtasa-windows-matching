@@ -244,6 +244,7 @@ bool CGame::Initialise(const char *pDatFile)
     Init2(pDatFile);
 #if defined(PLATFORM_PSP)
     pspTexturesToVram();
+    pspPostInit2();
     pspMemStep("Init2 (the particles, the ped and car data, the sound's zones, the stunts...)");
 #endif
 
@@ -886,9 +887,97 @@ void CGame::DrasticTidyUpMemory(bool bWait)
     D3DPoolsReleaseTextures(GAME_TIDY_UP_NUM_TEXTURES);
     D3DPoolsReleaseIndexBuffers(GAME_TIDY_UP_NUM_INDEX_BUFFERS);
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    // Ported from reVC-psp's pspDeepClean + pspMakeRoomForCutscene: remove ambient traffic & street peds (preserving
+    // mission entities, player's car, last owned car, locked cars, and cars in garages), then purge out-of-area
+    // buildings, unused models, and GE instances; if heap is still tight/fragmented, detach street building RwObjects
+    // so cutscenes start with a large contiguous free block.
+    int freeBefore = pspFreeHeapKB();
+    int largestBefore = pspLargestFreeKB();
+    CVehicle *playerCar = FindPlayerVehicle();
+    CVehicle *ownCar = NULL;
+    if (FindPlayerPed())
+    {
+        CVector pos = FindPlayerCoors();
+        float best = 1.0e30f;
+        CVehiclePool &vpool = CPools::GetVehiclePool();
+        for (int32 i = vpool.GetSize() - 1; i >= 0; i--)
+        {
+            CVehicle *v = vpool.GetSlot(i);
+            if (!v || !v->m_nVehicleFlags.bHasBeenOwnedByPlayer || v == playerCar)
+                continue;
+            float d = (v->GetPosition() - pos).MagnitudeSqr();
+            if (d < best)
+            {
+                best = d;
+                ownCar = v;
+            }
+        }
+    }
+    int cars = 0, peds = 0;
+    {
+        CVehiclePool &vpool = CPools::GetVehiclePool();
+        for (int32 i = vpool.GetSize() - 1; i >= 0; i--)
+        {
+            CVehicle *v = vpool.GetSlot(i);
+            if (!v || v == playerCar || v == ownCar || v->m_nVehicleFlags.bIsLocked || !v->CanBeDeleted() ||
+                v->VehicleCreatedBy == MISSION_VEHICLE || CGarages::IsPointWithinAnyGarage(v->GetPosition()))
+                continue;
+            bool hasPlayer = v->pDriver && v->pDriver->IsPlayer();
+            for (int32 j = 0; j < v->m_nMaxPassengers && j < MAX_PASSENGERS; j++)
+            {
+                if (v->pPassengers[j] && v->pPassengers[j]->IsPlayer())
+                    hasPlayer = true;
+            }
+            if (hasPlayer)
+                continue;
+            if (v->pDriver)
+            {
+                CPopulation::RemovePed(v->pDriver);
+                v->pDriver = NULL;
+            }
+            for (int32 j = 0; j < v->m_nMaxPassengers && j < MAX_PASSENGERS; j++)
+            {
+                if (v->pPassengers[j])
+                {
+                    CPopulation::RemovePed(v->pPassengers[j]);
+                    v->pPassengers[j] = NULL;
+                    if (v->m_nNumPassengers > 0)
+                        v->m_nNumPassengers--;
+                }
+            }
+            CCarCtrl::RemoveFromInterestingVehicleList(v);
+            CWorld::Remove(v);
+            delete v;
+            cars++;
+        }
+    }
+    {
+        CPedPool &ppool = CPools::GetPedPool();
+        for (int32 i = ppool.GetSize() - 1; i >= 0; i--)
+        {
+            CPed *p = ppool.GetSlot(i);
+            if (!p || p->IsPlayer() || !p->CanBeDeleted() || p->CharCreatedBy == MISSION_CHAR)
+                continue;
+            CPopulation::RemovePed(p);
+            peds++;
+        }
+    }
     CStreaming::RemoveBuildingsNotInArea(CGame::currArea);
     CStreaming::RemoveUnusedModelsInLoadedList();
     pspDrasticTidyUp();
+    int unloaded = 0;
+    if (pspFreeHeapKB() < 3072 || pspLargestFreeKB() < 1536)
+    {
+        CStreaming::PspLetStreetsGo();
+        while (unloaded < 256 &&
+               ((pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x06)) ||
+                CStreaming::RemoveLeastUsedModel(0x06)))
+            unloaded++;
+        pspDrasticTidyUp();
+    }
+    pspLog("memory: cutscene clean-up: %d cars, %d peds, %d street models; %d KB free (largest %d KB) -> %d KB free "
+           "(largest %d KB)\n",
+           cars, peds, unloaded, freeBefore, largestBefore, pspFreeHeapKB(), pspLargestFreeKB());
 #endif
 }
 

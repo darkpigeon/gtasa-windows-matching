@@ -190,6 +190,7 @@ void rwPspDeferVramFree(void *p);
 void rwPspSyncAndFlushFrees();
 bool rwPspFlushDeferredOnOom();
 bool rwPspPurgeInstancesOnOom();
+bool rwPspFrameOpen();
 int rwPspDeferredCount();
 extern bool rwPspVramAutoStream;
 // a raster going away: the device's texture cache forgets it (another may be made at its address)
