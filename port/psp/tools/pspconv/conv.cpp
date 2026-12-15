@@ -473,11 +473,13 @@ void defaultsFor(Target target, Options &opt)
         opt.worldSize = 64;
         opt.uiSize = 256;
         opt.lowColours = true;
+        opt.mips = false;
         opt.bitrate = 64;
     } else {
         opt.worldSize = 128;
         opt.uiSize = 256;
         opt.lowColours = false;
+        opt.mips = true;
         opt.bitrate = 96;
     }
 }
@@ -549,9 +551,9 @@ bool run(const Options &opt, Listener &listener)
             job.work = opt.dst;
         if (!fs::makeDirs(job.work))
             job.fail("can't make %s", job.work.c_str());
-        job.say("GTA San Andreas for the PSP%s: textures %d px (%s), menus and fonts %d px, %s; %d threads",
+        job.say("GTA San Andreas for the PSP%s: textures %d px (%s%s), menus and fonts %d px, %s; %d threads",
                 opt.target == PSP_1000 ? "-1000" : "-2000/3000/Go/Street", opt.worldSize,
-                opt.lowColours ? "16 colours" : "256 colours", opt.uiSize,
+                opt.lowColours ? "16 colours" : "256 colours", opt.mips ? "" : ", no mipmaps", opt.uiSize,
                 opt.audio == AUDIO_ALL ? "all the sound (streams as MP3s)" : "sound effects only (silent streams)",
                 job.threads);
 

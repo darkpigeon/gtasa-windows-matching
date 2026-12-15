@@ -217,6 +217,10 @@ void FxSystem_c::AttachToBone(CEntity *pEntity, int32 boneTag)
 void FxSystem_c::AddParticle(RwV3d *pos, RwV3d *vel, float timeSince, FxPrtMult_c *fxMults, float zRot, float lightMult,
                              float lightMultLimit, bool8 createLocal)
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!m_bpPtr)
+        return;
+#endif
     int32 particleChance = CGeneral::GetRandomNumberInRange(0, 100);
 
     if (g_fx.GetFxQuality() == FX_QUALITY_LOW && particleChance < FX_LOW_QUALITY_SKIP_PERCENT)
@@ -239,6 +243,10 @@ void FxSystem_c::AddParticle(RwV3d *pos, RwV3d *vel, float timeSince, FxPrtMult_
 void FxSystem_c::AddParticle(RwMatrix *mat, RwV3d *vel, float timeSince, FxPrtMult_c *fxMults, float zRot,
                              float lightMult, float lightMultLimit, bool8 createLocal)
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!m_bpPtr)
+        return;
+#endif
     int32 particleChance = CGeneral::GetRandomNumberInRange(0, 100);
 
     if (g_fx.GetFxQuality() == FX_QUALITY_LOW && particleChance < FX_LOW_QUALITY_SKIP_PERCENT)

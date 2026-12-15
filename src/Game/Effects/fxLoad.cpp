@@ -6,6 +6,9 @@
 #include "fxInterp.h"
 #include "fxManager.h"
 #include "fxUtils.h"
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#include "psptune.h"
+#endif
 #include "../Core/KeyGen.h"
 #include "../RwStuff/TxdStore.h"
 // the original's file works out Camera.h's constants at startup (850540, #383)
@@ -800,6 +803,10 @@ bool8 FxPrimBP_c::Load(s_native fileId, int32 version, FxName32_t *textureInfo)
 
 bool8 FxManager_c::LoadFxProject(char *filename)
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!pspTune.particles)
+        return true;
+#endif
     char txdFilename[128];
 
     strcpy(txdFilename, filename);

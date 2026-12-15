@@ -2,6 +2,9 @@
 #include <stdlib.h>
 
 #include "fxManager.h"
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#include "psptune.h"
+#endif
 #include "fx.h"
 #include "fxEmitter.h"
 // for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup (84b630)
@@ -27,6 +30,16 @@ FxManager_c::~FxManager_c()
 
 bool8 FxManager_c::Init()
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!pspTune.particles)
+    {
+        m_txdIndex = -1;
+        m_emitterParticles = NULL;
+        for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
+            m_pFxMatrices[i] = NULL;
+        return true;
+    }
+#endif
     m_fxMemPool.Init();
 
     m_currTempMatrix = 0;
@@ -51,10 +64,19 @@ void FxManager_c::Exit()
     m_emitterParticles = NULL;
     m_emitterParticleList.RemoveAll();
 
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (m_txdIndex >= 0)
+        CTxdStore::RemoveTxdSlot(m_txdIndex);
+
+    for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
+        if (m_pFxMatrices[i])
+            RwMatrixDestroy(m_pFxMatrices[i]);
+#else
     CTxdStore::RemoveTxdSlot(m_txdIndex);
 
     for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
         RwMatrixDestroy(m_pFxMatrices[i]);
+#endif
 
     m_fxMemPool.Exit();
 }
@@ -106,6 +128,10 @@ void FxManager_c::CalcFrustumInfo(RwCamera *camPtr)
 
 void FxManager_c::Update(RwCamera *camPtr, float deltaTime)
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!m_emitterParticles)
+        return;
+#endif
     CalcFrustumInfo(camPtr);
 
     FxSystemBP_c *fxSysBPPtr;
@@ -128,6 +154,10 @@ void FxManager_c::Update(RwCamera *camPtr, float deltaTime)
 
 void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!m_emitterParticles)
+        return;
+#endif
     float brightness = 1.0f;
 
     brightness = 1.0f - cbrGetDayNightBalanceParam();
@@ -152,6 +182,10 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
 
 void FxManager_c::UnloadFxProject()
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!m_emitterParticles)
+        return;
+#endif
     DestroyAllFxSystems();
 
     m_fxSystemBPList.RemoveAll();
@@ -266,6 +300,10 @@ FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr, RwV3d *offsetP
 
 void FxManager_c::DestroyFxSystem(FxSystem_c *fxSysPtr)
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!fxSysPtr || !fxSysPtr->m_bpPtr)
+        return;
+#endif
     for (int32 i = 0; i < fxSysPtr->m_bpPtr->m_numFxPrimBPs; i++)
     {
         FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i]->m_particleList.GetHead();

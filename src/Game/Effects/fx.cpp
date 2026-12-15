@@ -15,6 +15,9 @@
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Renderer/weather.h"
 #include <stdlib.h>
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#include "psptune.h"
+#endif
 
 // how far back along this frame's move the i-th of n particles goes, as AddSparks, AddWheelSand and AddWheelDust write
 // it. Its own parentheses are what AddSparks needs (#1766)
@@ -84,6 +87,30 @@ void Fx_c::Reset()
 
 void Fx_c::InitStaticSystems()
 {
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+    if (!pspTune.particles)
+    {
+        static FxSystem_c sDummyFxSys;
+        m_fxSysBlood = &sDummyFxSys;
+        m_fxSysBoatSplash = &sDummyFxSys;
+        m_fxSysBubble = &sDummyFxSys;
+        m_fxSysDebris = &sDummyFxSys;
+        m_fxSysSmoke = &sDummyFxSys;
+        m_fxSysGunshell = &sDummyFxSys;
+        m_fxSysSand = &sDummyFxSys;
+        m_fxSysSand2 = &sDummyFxSys;
+        m_fxSysSmokeHuge = &sDummyFxSys;
+        m_fxSysSmoke2 = &sDummyFxSys;
+        m_fxSysSpark = &sDummyFxSys;
+        m_fxSysSpark2 = &sDummyFxSys;
+        m_fxSysSplash = &sDummyFxSys;
+        m_fxSysWake = &sDummyFxSys;
+        m_fxSysWaterSplash = &sDummyFxSys;
+        m_fxSysWheelDirt = &sDummyFxSys;
+        m_fxSysGlass = &sDummyFxSys;
+        return;
+    }
+#endif
     RwV3d posOrigin = {0.0f, 0.0f, 0.0f};
 
     m_fxSysBlood = g_fxMan.CreateFxSystem("prt_blood", &posOrigin, NULL, true);
