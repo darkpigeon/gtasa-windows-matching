@@ -108,9 +108,14 @@ unsigned int *overlayStart;               // 2D HUD capture start inside display
 
 void BakeFrameStart();
 
-// the room each kind leaves at the list's end: the 3D stops 160 KB short, the 2D (the HUD, the menus, the post
-// effects) 16 KB, so a frame that runs out still gets its HUD
+// the room each kind leaves at the list's end: the 3D stops short so a frame that runs out still gets its HUD.
+// On PSP-1000 (LIST_SIZE = 224 KB), 160 KB reserve left only 56 KB for all 3D geometry and dropped buildings;
+// 2D/HUD uses ~1-12 KB, so 32 KB gives ample HUD headroom while freeing 184 KB for 3D draws.
+#ifdef GTASA_PSP_LITE
+unsigned int ListReserve(int kind) { return kind == RWPSP_LIST_2D ? 8 * 1024 : 32 * 1024; }
+#else
 unsigned int ListReserve(int kind) { return kind == RWPSP_LIST_2D ? 16 * 1024 : 160 * 1024; }
+#endif
 
 // what the GE has now, so that only changes are sent
 struct GeCache

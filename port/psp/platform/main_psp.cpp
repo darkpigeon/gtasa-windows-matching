@@ -678,10 +678,12 @@ extern int rwPspDeferredCount();
 // Ported from reVC-psp's PSP_LITE memory guard: pre-allocated contiguous 512 KB emergency lifeline + dynamic
 // streaming budget following real free heap + proactive low-memory eviction.
 #define PSP_LITE_RESERVE_BYTES (512 * 1024)
-#define PSP_LITE_MIN_FREE_KB 1536
-#define PSP_LITE_TRIGGER_OUTDOOR_KB 1024
-#define PSP_LITE_TRIGGER_INDOOR_KB 860
-#define PSP_LITE_RESERVE_MARGIN_KB 1024
+// Remember the 512 KB emergencyReserve is already held outside pspFreeHeapKB(), so 768 KB free heap = 1280 KB real
+// headroom. Keeping MIN_FREE at 1536 KB hoarded 2 MB unused and ratcheted the streaming budget down to ~9 models.
+#define PSP_LITE_MIN_FREE_KB 768
+#define PSP_LITE_TRIGGER_OUTDOOR_KB 512
+#define PSP_LITE_TRIGGER_INDOOR_KB 448
+#define PSP_LITE_RESERVE_MARGIN_KB 512
 static void *emergencyReserve;
 static bool streetsLetGoThisFrame;
 #endif
@@ -885,12 +887,12 @@ volatile unsigned int pspFramesDone;  // the frames shown (the freeze watchdog's
 static void PspLiteFollowFreeMemory(bool failed)
 {
     enum {
-        FOLLOW_EVERY = 60,        // ~2 seconds
-        FOLLOW_MARGIN_KB = 256,
+        FOLLOW_EVERY = 30,        // ~1 second
+        FOLLOW_MARGIN_KB = 128,
         FOLLOW_STEP_KB = 512,
         FOLLOW_HOLD_FRAMES = 300, // 10 s hold after an OOM
         FOLLOW_MIN_KB = 3072,
-        FOLLOW_MAX_KB = 6656
+        FOLLOW_MAX_KB = 7680
     };
     static int frame, hold, lastLoggedKB;
     if (pspTune.streamingKB > 0 || gGameState != GS_PLAYING_GAME)
@@ -916,7 +918,7 @@ static void PspLiteFollowFreeMemory(bool failed)
         frame = 0;
         int freeKB = pspFreeHeapKB();
         int spareKB = freeKB - PSP_LITE_MIN_FREE_KB - FOLLOW_MARGIN_KB;
-        if (hold == 0 && spareKB > 128 && (usedKB > curKB * 9 / 10 || usedKB > curKB)) {
+        if (hold == 0 && spareKB > 128 && (usedKB > curKB * 8 / 10 || usedKB >= curKB)) {
             int step = spareKB < FOLLOW_STEP_KB ? spareKB : FOLLOW_STEP_KB;
             nextKB = curKB + step;
             why = "free memory";
