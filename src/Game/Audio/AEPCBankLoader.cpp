@@ -163,6 +163,10 @@ char *CAEBankLoader::GetBankSlotBuffer(UInt16 BankSlotID, UInt32 *pNumBytes)
 
 void CAEBankLoader::readAudioStreams()
 {
+#ifdef PLATFORM_PSP
+    if (!m_bInitialised)
+        return;
+#endif
     // A fix of PC's own race (#4677, GTA_FIXES: docs/decompiling.md): the requests share one CD stream channel, and PC
     // asks for its status again at each request, in slot order. Two requests for the same bank slot can then end in the
     // wrong order: the loading tune's half, asked for first (slot 5, request 4), waits in state 3 for the channel while
@@ -314,6 +318,11 @@ float CAEBankLoader::GetSoundHeadroom(UInt16 SoundID, Int16 BankSlotID)
 
 Bool8 CAEMP3BankLoader::IsSoundBankLoaded(UInt16 BankID, Int16 BankSlotID)
 {
+#ifdef PLATFORM_PSP
+    // audio 0 skips allocating the SFX bank buffer; report banks ready so InitialisePostLoading and scripts don't wait forever
+    if (!pspTune.audio)
+        return true;
+#endif
     if (!m_bInitialised)
         return false;
 
@@ -322,6 +331,10 @@ Bool8 CAEMP3BankLoader::IsSoundBankLoaded(UInt16 BankID, Int16 BankSlotID)
 
 bool CAEMP3BankLoader::GetSoundBankLoadingStatus(UInt16 BankID, Int16 BankSlotID)
 {
+#ifdef PLATFORM_PSP
+    if (!pspTune.audio)
+        return true;
+#endif
     if (!m_bInitialised)
         return false;
 
@@ -370,6 +383,10 @@ int CAEMP3BankLoader::GetLoopOffset(UInt16 SoundID, Int16 BankSlotID)
 
 Bool8 CAEMP3BankLoader::IsSoundLoaded(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID)
 {
+#ifdef PLATFORM_PSP
+    if (!pspTune.audio)
+        return true;
+#endif
     if (m_bInitialised && m_pBankSlotData[BankSlotID].Bank == BankID && field_66c[BankSlotID] == SoundID)
         return true;
 
@@ -378,6 +395,10 @@ Bool8 CAEMP3BankLoader::IsSoundLoaded(UInt16 BankID, UInt16 SoundID, Int16 BankS
 
 UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID)
 {
+#ifdef PLATFORM_PSP
+    if (!pspTune.audio)
+        return 1;
+#endif
     if (IsSoundLoaded(BankID, SoundID, BankSlotID))
         return 1;
 
@@ -438,6 +459,17 @@ UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
 // round each early read, compare and subtraction leave it at 16 (integer brackets add no node).
 void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings, Int16 *pSoundLengths, Int16 *pLoopTimes)
 {
+#ifdef PLATFORM_PSP
+    if (!m_bInitialised)
+    {
+        for (int VirtualChannel = 0; VirtualChannel < AE_NUM_VIRTUAL_CHANNELS; VirtualChannel++)
+        {
+            pSoundLengths[VirtualChannel] = -1;
+            pLoopTimes[VirtualChannel] = -1;
+        }
+        return;
+    }
+#endif
     // FAKEMATCH (#2740): a dead debug block, folded away with no code. Its flag survives to value numbering, so its 49
     // statements move C2's late temporaries by +721 and the slot offset's and bank-slot base's straddle the 1024 wrap:
     // the address is summed as the original's. Without it, 15 bytes at +5b; pointer locals 202+ (pal, 7208039294).
@@ -690,6 +722,22 @@ void CAEMP3BankLoader::LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID
 Bool8 CAEBankLoader::Initialise()
 {
     InitialiseBankRequests();
+#ifdef PLATFORM_PSP
+    if (!pspTune.audio)
+    {
+        m_pBankSlotData = NULL;
+        m_pBankLookupData = NULL;
+        field_18 = 0;
+        field_1c = NULL;
+        field_20 = NULL;
+        m_nBankSlotCount = 0;
+        m_nBankCount = 0;
+        m_nSfxPakCount = 0;
+        m_bInitialised = false;
+        pspLog("audio: audio=0, skipped SFX bank buffer allocation\n");
+        return true;
+    }
+#endif
 
     if (!LoadBankSlotFile())
         return false;

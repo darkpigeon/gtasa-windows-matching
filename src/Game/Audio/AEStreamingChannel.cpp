@@ -2,6 +2,10 @@
 #include "AEStreamingDecoder.h"
 #include "AEAudioUtility.h"
 #include "AESmoothFadeThread.h"
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#include "../RwStuff/MemoryMgr.h"
+#endif
 #include <string.h>
 #include <stdint.h>
 
@@ -101,6 +105,13 @@ CAEStreamingChannel::~CAEStreamingChannel()
         delete m_pNextStream;
         m_pNextStream = NULL;
     }
+#ifdef PLATFORM_PSP
+    if (m_pReadBuffer)
+    {
+        CMemoryMgr::Free(m_pReadBuffer);
+        m_pReadBuffer = NULL;
+    }
+#endif
 }
 
 // the other way round from GetActiveTrackID: the original returns -1 in line
@@ -198,6 +209,14 @@ int CAEStreamingChannel::GetPlayingTrackID()
 
 void CAEStreamingChannel::Stop(bool bUpdateState)
 {
+#ifdef PLATFORM_PSP
+    if (!m_pDirectSoundBuffer)
+    {
+        if (bUpdateState)
+            m_trackStatus = STREAM_STATUS_STOPPED;
+        return;
+    }
+#endif
     if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, AE_VOLUME_SILENT, STREAM_FADE_TIME, true))
         m_pDirectSoundBuffer->Stop();
 
@@ -212,6 +231,10 @@ bool CAEStreamingChannel::InitialiseEQ()
 {
     bool bWasPlaying = false;
 
+#ifdef PLATFORM_PSP
+    if (!m_pDirectSoundBuffer)
+        return false;
+#endif
     if (m_bEQEnabled)
         return true;
 
@@ -258,6 +281,10 @@ void CAEStreamingChannel::RemoveEQ()
 {
     bool bWasPlaying = false;
 
+#ifdef PLATFORM_PSP
+    if (!m_pDirectSoundBuffer)
+        return;
+#endif
     if (m_dwBufferStatus & DSBSTATUS_PLAYING)
     {
         m_pDirectSoundBuffer->Stop();
@@ -276,6 +303,16 @@ bool CAEStreamingChannel::Initialise()
 {
     bool ret = false;
 
+#ifdef PLATFORM_PSP
+    if (!pspTune.audio)
+    {
+        m_pDirectSoundBuffer = NULL;
+        m_pSilenceBuffer = NULL;
+        m_pReadBuffer = NULL;
+        m_bInitialised = false;
+        return false;
+    }
+#endif
     CoInitialize(NULL);
 
     DSBUFFERDESC desc;
@@ -301,7 +338,11 @@ bool CAEStreamingChannel::Initialise()
         ret = true;
         m_bInitialised = true;
         SetOriginalFrequency(m_WaveFormat.nSamplesPerSec);
+#ifdef PLATFORM_PSP
+        m_pReadBuffer = CMemoryMgr::Malloc(STREAM_SLOT_SIZE, 0);
+#else
         m_pReadBuffer = m_ReadBuffer;
+#endif
         m_bLooping = true;
     }
 
@@ -333,7 +374,13 @@ void CAEStreamingChannel::InitialiseSilence()
 int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream, Int8 SoundFlags, bool bNeedStop)
 {
     if (stream == NULL || m_pDirectSoundBuffer == NULL)
+    {
+#ifdef PLATFORM_PSP
+        if (stream != NULL)
+            delete stream;
+#endif
         return -1;
+    }
 
     if (bNeedStop)
     {
@@ -534,6 +581,10 @@ void CAEStreamingChannel::SetBassEQ(Int8 mode, float fScalingFactor)
 
 void CAEStreamingChannel::SetReady()
 {
+#ifdef PLATFORM_PSP
+    if (!m_pDirectSoundBuffer)
+        return;
+#endif
     if (m_trackStatus == STREAM_STATUS_STOPPING)
     {
         AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
@@ -601,6 +652,10 @@ void CAEStreamingChannel::Pause()
 // as a compare). The slot is unsigned (movzx).
 void CAEStreamingChannel::Service()
 {
+#ifdef PLATFORM_PSP
+    if (!m_pDirectSoundBuffer)
+        return;
+#endif
     unsigned long read = 0;
 
     UpdateStatus();

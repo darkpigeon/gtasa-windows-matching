@@ -231,6 +231,10 @@ CAEStreamingDecoder *PspCreateStreamDecoder(CAEDataStream *dataStream, bool bStr
 {
     if (!dataStream)
         return NULL;
+    if (!pspTune.audio) {
+        delete dataStream;
+        return NULL;
+    }
     unsigned char head[4] = {0, 0, 0, 0};
     if (dataStream->Initialise()) {
         dataStream->Seek(0, FILE_BEGIN);

@@ -42,7 +42,9 @@ class CAEStreamingChannel : public CAEAudioChannel
     UInt8 m_lastSlot;  // 0x66
     char m_lastWrittenSlot;  // 0x67: PC has no numBuffered after it
     void *m_pReadBuffer;  // 0x68
+#if !defined(PLATFORM_PSP)
     char m_ReadBuffer[STREAM_SLOT_SIZE];  // 0x6c
+#endif
     CAEStreamingDecoder *m_pCurrentStream;  // 0x6006c
     CAEStreamingDecoder *m_pNextStream;  // 0x60070
     int m_trackStatus;  // 0x60074

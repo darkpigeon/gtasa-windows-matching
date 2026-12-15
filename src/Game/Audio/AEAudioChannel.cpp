@@ -260,6 +260,13 @@ void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bSomething)
 
 void CAEAudioChannel::UpdateStatus()
 {
+#ifdef PLATFORM_PSP
+    if (!m_pDirectSoundBuffer)
+    {
+        m_dwBufferStatus = 0;
+        return;
+    }
+#endif
     m_pDirectSoundBuffer->GetStatus(&m_dwBufferStatus);
 
     if (m_dwBufferStatus & DSBSTATUS_BUFFERLOST)
