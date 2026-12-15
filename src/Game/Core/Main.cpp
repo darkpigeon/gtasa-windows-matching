@@ -1,7 +1,5 @@
 #if defined(PLATFORM_PSP)
 #include "../../../port/psp/platform/psptune.h"  // the PSP's draw distance, shadows and frame profiler
-#include "../FrontEnd/MenuSystem.h"
-#include "../FrontEnd/Radar.h"
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +46,10 @@
 #include "../Renderer/glass.h"
 #include "../Vehicles/Heli.h"
 #include "../FrontEnd/hud.h"
+#if defined(PLATFORM_PSP)
+#include "../FrontEnd/Radar.h"
+#include "../FrontEnd/menusystem.h"
+#endif
 #include "../Text/messages.h"
 #include "../Renderer/fluff.h"
 #include "../Control/onsctime.h"
