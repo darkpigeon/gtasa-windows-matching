@@ -666,11 +666,19 @@ static void PspLiteOomFailSafe(const char *reason, size_t size)
 }
 #endif
 
+extern bool rwPspFlushDeferredOnOom();
+extern int rwPspDeferredCount();
+
 static bool MemFailed(int attempt)
 {
     if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
         return false;
     guardDepth++;
+    // First: flush any already-evicted textures/geometries still sitting in the GE deferred-free queue.
+    if (rwPspFlushDeferredOnOom()) {
+        guardDepth--;
+        return true;
+    }
     bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x20);
     if (!freed)
         freed = CStreaming::RemoveLeastUsedModel(0x20);
@@ -684,9 +692,14 @@ static bool MemFailed(int attempt)
         freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x06);
     if (!freed)
         freed = CStreaming::RemoveLeastUsedModel(0x06);
+    // Immediately return the evicted model/TXD's GE buffers to malloc before retrying the allocation.
+    if (freed)
+        rwPspFlushDeferredOnOom();
     guardDepth--;
     if (!freed && attempt == 0)
-        pspLog("memory: the guard had no model to let go of\n");
+        pspLog("memory: the guard had no model to let go of (loaded %d, streaming %u KB, requested %d, deferred %d)\n",
+               CStreaming::PspModelsLoaded(), (unsigned)CStreaming::PspMemoryUsed() / 1024,
+               CStreaming::GetNumberModelsRequested(), rwPspDeferredCount());
     return freed;
 }
 

@@ -94,6 +94,7 @@ const unsigned int FB_SIZE = RWPSP_BUFFER_WIDTH * RWPSP_SCREEN_HEIGHT * 2;  // 1
 bool geOpen;
 bool frameOpen;
 bool flipPending;
+bool geBusy;
 unsigned int lastFlipVblank;
 RwRaster *contextRaster;     // RwRasterPushContext's: where RasterRender copies to
 RwRaster *drawTarget;        // the camera texture being drawn into, NULL for the frame buffer
@@ -197,6 +198,7 @@ static void GeSync()
     rwPspGeWaitSince = pspTimeUs() | 1;
     sceGuSync(0, 0);
     rwPspGeWaitSince = 0;
+    geBusy = false;
 }
 
 
@@ -207,7 +209,8 @@ void EnsureFrame()
         return;
     unsigned int start = pspTimeUs();
     if (flipPending) {
-        GeSync();
+        if (geBusy)
+            GeSync();
         // the frame rate's target: 30 fps shows a frame every second vertical blank, 20 every third
         if (pspTune.vsync) {
             unsigned int every = pspTune.fpsTarget == 20 ? 3 : 2;
@@ -271,6 +274,7 @@ void FinishFrame()
     listCached = false;
     frameOpen = false;
     flipPending = true;
+    geBusy = true;
 }
 
 unsigned int RwToGeColour(RwUInt32 argb)
@@ -345,8 +349,20 @@ static void DeferFree(void *p, bool vram)
 {
     if (!p)
         return;
-    // no list open and none drawing: at once
-    if (!frameOpen && !flipPending) {
+    // no list open and GE already idle: free at once
+    if (!frameOpen && !geBusy) {
+        if (vram)
+            rwPspVramFree(p);
+        else
+            rwPspFree16(p);
+        return;
+    }
+    // Between frames (e.g. LoadScene / bulk streaming unloads after LoadingScreen): once a small batch piles up
+    // while no display list is open, sync the finished previous frame and free them right away instead of hoarding
+    // megabytes of evicted textures and geometry on the heap until the next frame renders.
+    if (!frameOpen && geBusy && numDeferred >= 16) {
+        GeSync();
+        FlushDeferredFrees();
         if (vram)
             rwPspVramFree(p);
         else
@@ -384,9 +400,24 @@ void rwPspSyncAndFlushFrees()
 {
     if (frameOpen)
         FinishFrame();
-    if (flipPending)
+    if (geBusy)
         GeSync();
     FlushDeferredFrees();
+}
+
+bool rwPspFlushDeferredOnOom()
+{
+    if (numDeferred == 0 || frameOpen)
+        return false;
+    if (geBusy)
+        GeSync();
+    FlushDeferredFrees();
+    return true;
+}
+
+int rwPspDeferredCount()
+{
+    return numDeferred;
 }
 
 void rwPspForgetRaster(RwRaster *raster)
@@ -1329,6 +1360,7 @@ bool OpenGe()
     geOpen = true;
     frameOpen = false;
     flipPending = false;
+    geBusy = false;
     lastFlipVblank = sceDisplayGetVcount();
     pspLog("GE: frame buffers 2 x %u KB (16-bit) and a 16-bit depth buffer in VRAM, %u KB of VRAM left\n",
            FB_SIZE / 1024, rwPspVramFreeBytes() / 1024);

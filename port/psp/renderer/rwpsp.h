@@ -188,6 +188,8 @@ void rwPspFree16(void *p);
 void rwPspDeferFree(void *p);
 void rwPspDeferVramFree(void *p);
 void rwPspSyncAndFlushFrees();
+bool rwPspFlushDeferredOnOom();
+int rwPspDeferredCount();
 // a raster going away: the device's texture cache forgets it (another may be made at its address)
 void rwPspForgetRaster(RwRaster *raster);
 // VRAM, after the frame buffers: camera textures (the post effects' copies of the screen, real-time shadows)
