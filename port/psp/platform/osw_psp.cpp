@@ -1102,11 +1102,14 @@ static void PspLogHeartbeat()
         n += snprintf(line + n, sizeof(line) - n, "%s %s %d", i ? "," : "", pools.names[i], pspPoolPeak[i]);
     pspLog("%s\n", line);
     extern unsigned int rwPspListMaxBytes, rwPspListBytes, rwPspVramMinFree;
+    extern unsigned int rwPspVramFreeBytes();
+    unsigned int vramNow = rwPspVramFreeBytes();
+    unsigned int vramMin = rwPspVramMinFree == ~0u ? vramNow : rwPspVramMinFree;
     pspLog("streaming: %d models and textures loaded, %d KB of %u KB, %d requested; GE list at most %u of %u KB; "
-           "VRAM at least %u KB free\n",
+           "VRAM at least %u KB free (%u KB now)\n",
            (int)CStreaming::PspModelsLoaded(), (int)(CStreaming::PspMemoryUsed() / 1024),
            (unsigned)(CStreaming::ms_memoryAvailable / 1024), (int)CStreaming::GetNumberModelsRequested(),
-           rwPspListMaxBytes / 1024, rwPspListBytes / 1024, rwPspVramMinFree == ~0u ? 0 : rwPspVramMinFree / 1024);
+           rwPspListMaxBytes / 1024, rwPspListBytes / 1024, vramMin / 1024, vramNow / 1024);
     {
         // the files open (a real PSP allows only a few) and the images' files the CD stream opened in these 10 s
         static unsigned lastOpens;

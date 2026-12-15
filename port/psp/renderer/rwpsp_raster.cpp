@@ -48,7 +48,8 @@ struct VramBlock
     unsigned int start, size;
     bool used;
 };
-VramBlock vramBlocks[64];
+const int MAX_VRAM_BLOCKS = 512;
+VramBlock vramBlocks[MAX_VRAM_BLOCKS];
 int numVramBlocks;
 
 void VramInit()
@@ -73,7 +74,7 @@ void *rwPspVramAlloc(unsigned int size)
         VramBlock &b = vramBlocks[i];
         if (b.used || b.size < size)
             continue;
-        if (b.size > size && numVramBlocks < 64) {
+        if (b.size > size && numVramBlocks < MAX_VRAM_BLOCKS) {
             memmove(&vramBlocks[i + 2], &vramBlocks[i + 1], (numVramBlocks - i - 1) * sizeof(VramBlock));
             vramBlocks[i + 1].start = b.start + size;
             vramBlocks[i + 1].size = b.size - size;
@@ -1150,7 +1151,8 @@ void rwPspSetUVTransform(float scaleU, float scaleV, float offsetU, float offset
 bool rwPspRasterToVram(RwRaster *raster, unsigned int reserveBytes)
 {
     RwPspRaster *ext = RWPSPRASTER(raster);
-    if (raster->parent || !ext->data || ext->vram || raster->cType != rwRASTERTYPETEXTURE)
+    // RwRasterCreate sets raster->parent = raster for top-level rasters; only sub-rasters have parent != raster
+    if ((raster->parent && raster->parent != raster) || !ext->data || ext->vram || raster->cType != rwRASTERTYPETEXTURE)
         return false;
     if (ext->share) {
         if (ext->share->refs > 1)

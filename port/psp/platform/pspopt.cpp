@@ -14,14 +14,20 @@ namespace {
 
 int movedTextures, keptTextures;
 unsigned int movedBytes;
+bool loggedOnce;
 
 RwTexture *MoveTexture(RwTexture *texture, void *reservePtr)
 {
     RwRaster *raster = RwTextureGetRaster(texture);
+    if (!raster)
+        return texture;
+    RwPspRaster *ext = RWPSPRASTER(raster);
+    if (ext->vram)
+        return texture;
     unsigned int reserve = *(const unsigned int *)reservePtr;
-    if (raster && rwPspRasterToVram(raster, reserve)) {
+    if (rwPspRasterToVram(raster, reserve)) {
         movedTextures++;
-        movedBytes += RWPSPRASTER(raster)->dataSize;
+        movedBytes += ext->dataSize;
     } else
         keptTextures++;
     return texture;
@@ -36,26 +42,39 @@ RwTexture *MoveTexture(RwTexture *texture, void *reservePtr)
 // it is.
 void pspTexturesToVram(void)
 {
-    if (!pspTune.vramTextures)
+    if (!pspTune.vramTextures) {
+        if (!loggedOnce) {
+            loggedOnce = true;
+            pspLog("VRAM: texture migration off (vram_textures 0), VRAM free %u KB\n", rwPspVramFreeBytes() / 1024);
+        }
         return;
+    }
     static const char *const names[] = {"fonts", "hud", "particle", "generic", "ps2btns"};
     unsigned int reserve = (pspTune.shadows < 2 && !pspTune.heatHaze) ? 64 * 1024 : 192 * 1024;
     unsigned int before = rwPspVramFreeBytes();
     int prevMoved = movedTextures;
+    int foundSlots = 0;
     keptTextures = 0;
     for (unsigned int i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         int32 slot = CTxdStore::FindTxdSlot(names[i]);
         if (slot < 0)
             continue;
         RwTexDictionary *txd = CTxdStore::GetTxd(slot);
-        if (txd)
+        if (txd) {
+            foundSlots++;
             RwTexDictionaryForAllTextures(txd, MoveTexture, &reserve);
+        }
     }
     if (movedTextures > prevMoved) {
         // Reclaim the moved textures' main-RAM copies immediately (critical before PED.IFP loads on PSP-1000)
         rwPspSyncAndFlushFrees();
-        pspLog("VRAM: %d textures (%u KB) moved there, %d kept in main memory; VRAM free %u KB -> %u KB\n",
-               movedTextures, movedBytes / 1024, keptTextures, before / 1024, rwPspVramFreeBytes() / 1024);
+    }
+    if (!loggedOnce || movedTextures > prevMoved) {
+        loggedOnce = true;
+        pspLog("VRAM: %d textures (+%d this pass, %u KB total) moved there from %d TXDs, %d kept in main memory; "
+               "VRAM free %u KB -> %u KB (reserve %u KB)\n",
+               movedTextures, movedTextures - prevMoved, movedBytes / 1024, foundSlots, keptTextures, before / 1024,
+               rwPspVramFreeBytes() / 1024, reserve / 1024);
         pspLog("TEX shared: %u of %u textures read so far were copies of loaded ones (%u KB saved)\n",
                rwPspShareStats[1], rwPspShareStats[0], rwPspShareStats[2] / 1024);
     }
