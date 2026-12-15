@@ -4,7 +4,7 @@
 #include "AESmoothFadeThread.h"
 #ifdef PLATFORM_PSP
 #include "../../../port/psp/platform/psptune.h"
-#include "../RwStuff/MemoryMgr.h"
+#include <stdlib.h>
 #endif
 #include <string.h>
 #include <stdint.h>
@@ -108,7 +108,7 @@ CAEStreamingChannel::~CAEStreamingChannel()
 #ifdef PLATFORM_PSP
     if (m_pReadBuffer)
     {
-        CMemoryMgr::Free(m_pReadBuffer);
+        free(m_pReadBuffer);
         m_pReadBuffer = NULL;
     }
 #endif
@@ -339,7 +339,7 @@ bool CAEStreamingChannel::Initialise()
         m_bInitialised = true;
         SetOriginalFrequency(m_WaveFormat.nSamplesPerSec);
 #ifdef PLATFORM_PSP
-        m_pReadBuffer = CMemoryMgr::Malloc(STREAM_SLOT_SIZE, 0);
+        m_pReadBuffer = malloc(STREAM_SLOT_SIZE);
 #else
         m_pReadBuffer = m_ReadBuffer;
 #endif
