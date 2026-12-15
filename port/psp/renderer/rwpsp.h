@@ -257,6 +257,7 @@ struct RwPspBatch
     unsigned int firstIndex, numIndices;
     unsigned char numBones;
     unsigned char bones[8];
+    unsigned char primitive;    // GU_TRIANGLES or GU_TRIANGLE_STRIP
     unsigned int vtype, stride;
 };
 
@@ -293,8 +294,14 @@ struct RwPspInstance
     uint32_t bakeTris;
     uint16_t bakeDraws;
     uint8_t bakeNext, bakeRecords;
+    bool nativeOwned;
     unsigned int heapBytes;
 };
+
+extern unsigned int rwPspNativeStats[3];  // native rigid loaded, native skinned loaded, bytes
+void rwPspExtractNativePrelitColours(RpGeometry *geometry, RwRGBA *dayOut);
+void rwPspUpdateNativePrelitColours(RpGeometry *geometry, const RwRGBA *dayTable, const RwRGBA *nightTable,
+                                    float balance);
 
 RwPspInstance *rwPspInstanceGeometry(RpAtomic *atomic, RpGeometry *geometry, bool skinned);
 bool rwPspBeginAtomic(RpAtomic *atomic, RpGeometry *geometry, RwPspInstance *instance, bool lit);

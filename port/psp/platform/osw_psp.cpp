@@ -1137,6 +1137,10 @@ static void PspLogHeartbeat()
                "instances freed for room\n",
                (unsigned)entries / 1024, (unsigned)gPspArenaPeakBytes / 1024, (unsigned)used / 1024,
                (unsigned)(used + freeBytes) / 1024, (unsigned)largestFree / 1024, (unsigned)gPspArenaEvictions);
+        extern unsigned int rwPspNativeStats[3];
+        if (rwPspNativeStats[0] || rwPspNativeStats[1])
+            pspLog("native .dff: %u rigid, %u skinned (%u KB GE buffers)\n", rwPspNativeStats[0], rwPspNativeStats[1],
+                   rwPspNativeStats[2] / 1024);
         if (used + freeBytes && used > (used + freeBytes) / 10 * 9)
             pspLog("RenderWare arena: over 90%% used (rw_arena_kb in psp_settings.txt)\n");
         gPspArenaEvictions = 0;

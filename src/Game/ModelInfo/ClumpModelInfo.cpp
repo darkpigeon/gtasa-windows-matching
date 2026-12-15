@@ -140,6 +140,9 @@ void CClumpModelInfo::SetClump(RpClump *pClump)
         pAtomic = GETATOMICFROMCLUMP(pClump);
         RpSkin *pSkin = RpSkinGeometryGetSkin(RpAtomicGetGeometry(pAtomic));
         pGeom = RpAtomicGetGeometry(pAtomic);
+#ifdef PLATFORM_PSP
+        if (RpSkinGetVertexBoneWeights(pSkin))
+#endif
         for (int32 i = 0; i < pGeom->numVertices; i++)
         {
             // the PC SDK's RpSkinGetVertexBoneWeights returns a const pointer

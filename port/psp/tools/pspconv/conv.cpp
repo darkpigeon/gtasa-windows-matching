@@ -298,6 +298,8 @@ struct Job {
                 imgModels.kept += modelStats[t].kept;
                 imgModels.geometries += modelStats[t].geometries;
                 imgModels.packed += modelStats[t].packed;
+                imgModels.nativeRigid += modelStats[t].nativeRigid;
+                imgModels.nativeSkinned += modelStats[t].nativeSkinned;
                 imgModels.bytesIn += modelStats[t].bytesIn;
                 imgModels.bytesOut += modelStats[t].bytesOut;
             }
@@ -319,9 +321,9 @@ struct Job {
                 imgAnims.bytesOut / 1048576.0);
         }
         if (imgModels.files)
-            say("%s: %d of %d models' geometry packed (%lld MB to %lld MB)", item.rel.c_str(),
-                imgModels.files - imgModels.kept, imgModels.files, (long long)(imgModels.bytesIn >> 20),
-                (long long)(imgModels.bytesOut >> 20));
+            say("%s: %d of %d models converted (%d GE-native rigid, %d GE-native skinned; %lld MB to %lld MB)",
+                item.rel.c_str(), imgModels.files - imgModels.kept, imgModels.files, imgModels.nativeRigid,
+                imgModels.nativeSkinned, (long long)(imgModels.bytesIn >> 20), (long long)(imgModels.bytesOut >> 20));
         if (hasIfp || imgModels.files)
             say("%s: %lld MB (was %lld MB)", item.rel.c_str(), (long long)(fs::size(dst) >> 20),
                 (long long)(item.size >> 20));

@@ -11,6 +11,7 @@
 //     plane and a guard band, and the parts drawn as new triangles; the rest go to the GE as they are;
 //   - the material's colour and the light's maths are the GE's (reVC-psp's setMaterialLighting).
 #include "rwpsp.h"
+#include "../common/pspmodel.h"
 #include "../platform/psptune.h"
 #include "../platform/pspvfpu.h"
 
@@ -32,8 +33,23 @@ extern "C" {
 #include <string.h>
 
 unsigned int rwPspCompactStats[3];
+unsigned int rwPspNativeStats[3];
 unsigned int rwPspInstanceHeapBytes;
 extern "C" RwBool pspRwArenaEvictOldest(void);
+
+// Verify shared pspmodel.h GU bit constants match <pspgu.h> at compile time
+typedef char pspmodel_chk_t16[(PSPMODEL_GU_TEXTURE_16BIT == GU_TEXTURE_16BIT) ? 1 : -1];
+typedef char pspmodel_chk_t32[(PSPMODEL_GU_TEXTURE_32BITF == GU_TEXTURE_32BITF) ? 1 : -1];
+typedef char pspmodel_chk_c88[(PSPMODEL_GU_COLOR_8888 == GU_COLOR_8888) ? 1 : -1];
+typedef char pspmodel_chk_n8[(PSPMODEL_GU_NORMAL_8BIT == GU_NORMAL_8BIT) ? 1 : -1];
+typedef char pspmodel_chk_n16[(PSPMODEL_GU_NORMAL_16BIT == GU_NORMAL_16BIT) ? 1 : -1];
+typedef char pspmodel_chk_v16[(PSPMODEL_GU_VERTEX_16BIT == GU_VERTEX_16BIT) ? 1 : -1];
+typedef char pspmodel_chk_v32[(PSPMODEL_GU_VERTEX_32BITF == GU_VERTEX_32BITF) ? 1 : -1];
+typedef char pspmodel_chk_w8[(PSPMODEL_GU_WEIGHT_8BIT == GU_WEIGHT_8BIT) ? 1 : -1];
+typedef char pspmodel_chk_i8[(PSPMODEL_GU_INDEX_8BIT == GU_INDEX_8BIT) ? 1 : -1];
+typedef char pspmodel_chk_i16[(PSPMODEL_GU_INDEX_16BIT == GU_INDEX_16BIT) ? 1 : -1];
+typedef char pspmodel_chk_w8c[(PSPMODEL_GU_WEIGHTS(8) == GU_WEIGHTS(8)) ? 1 : -1];
+typedef char pspmodel_chk_tri[(PSPMODEL_GU_TRIANGLES == GU_TRIANGLES && PSPMODEL_GU_TRIANGLE_STRIP == GU_TRIANGLE_STRIP) ? 1 : -1];
 
 namespace {
 
@@ -491,6 +507,7 @@ bool InstanceSkinned(RwPspInstance *inst, RpGeometry *geometry, RpSkin *skin)
                 RwPspBatch &nb = batches[numBatches++];
                 memset(&nb, 0, sizeof(nb));
                 nb.firstIndex = numIndices;
+                nb.primitive = GU_TRIANGLES;
                 out.numBatches++;
                 b.numBones = 0;
                 batchStart = numPending;
@@ -686,6 +703,12 @@ void Reinstance(RwPspInstance *inst, RpGeometry *geometry, RwInt32 lockedFlags)
 
 RwPspInstance *rwPspInstanceGeometry(RpAtomic *, RpGeometry *geometry, bool skinned)
 {
+    if (geometry->flags & rpGEOMETRYNATIVE) {
+        if (!geometry->repEntry)
+            return NULL;
+        RwPspInstance *inst = (RwPspInstance *)(geometry->repEntry + 1);
+        return (inst->skinned == skinned) ? inst : NULL;
+    }
     RpMeshHeader *header = geometry->mesh;
     if (!header || header->numMeshes == 0 || geometry->numVertices == 0 || !geometry->morphTarget ||
         !geometry->morphTarget[0].verts)
@@ -1683,6 +1706,9 @@ struct SkinPose
     RpHAnimHierarchy *hierarchy;
     bool identityModel;       // the bones are in world space: the model matrix only moves them by origin
     RwV3d origin;             // the model's position, taken off the bones'
+    bool compactPos;
+    float posCenter[3];
+    float posScale;
 };
 SkinPose skinPose;
 const int MAX_SKIN_BONES = 256;  // (a batch's bone indices are bytes)
@@ -1690,11 +1716,16 @@ ScePspFMatrix4 skinBones[MAX_SKIN_BONES] __attribute__((aligned(16)));
 unsigned short skinBoneDone[MAX_SKIN_BONES];
 unsigned short skinPoseSerial = 1;
 
-void SetSkinPose(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy)
+void SetSkinPose(RpAtomic *atomic, RpSkin *skin, RpHAnimHierarchy *hierarchy, const RwPspInstance *inst)
 {
     skinPose.origin = RwFrameGetLTM(RpAtomicGetFrame(atomic))->pos;
     skinPose.skinToBone = RpSkinGetSkinToBoneMatrices(skin);
     skinPose.hierarchy = hierarchy;
+    skinPose.compactPos = inst->compactPos;
+    skinPose.posCenter[0] = inst->posCenter[0];
+    skinPose.posCenter[1] = inst->posCenter[1];
+    skinPose.posCenter[2] = inst->posCenter[2];
+    skinPose.posScale = inst->posStep * 32768.0f;
     if (hierarchy->flags & rpHANIMHIERARCHYNOMATRICES) {
         skinPose.bones = NULL;
         skinPose.identityModel = true;
@@ -1716,6 +1747,16 @@ const ScePspFMatrix4 *SkinBone(int bone)
         const RwMatrix *b = skinPose.bones ? &skinPose.bones[bone]
                                            : RwFrameGetLTM(skinPose.hierarchy->pNodeInfo[bone].pFrame);
         pspMulRwMatrix(&out->x.x, &skinPose.skinToBone[bone], b);
+        if (skinPose.compactPos) {
+            const float *c = skinPose.posCenter;
+            float s = skinPose.posScale;
+            out->w.x += c[0] * out->x.x + c[1] * out->y.x + c[2] * out->z.x;
+            out->w.y += c[0] * out->x.y + c[1] * out->y.y + c[2] * out->z.y;
+            out->w.z += c[0] * out->x.z + c[1] * out->y.z + c[2] * out->z.z;
+            out->x.x *= s; out->x.y *= s; out->x.z *= s;
+            out->y.x *= s; out->y.y *= s; out->y.z *= s;
+            out->z.x *= s; out->z.y *= s; out->z.z *= s;
+        }
         if (skinPose.identityModel) {
             out->w.x -= skinPose.origin.x;
             out->w.y -= skinPose.origin.y;
@@ -1741,7 +1782,7 @@ bool rwPspBeginAtomic(RpAtomic *atomic, RpGeometry *, RwPspInstance *inst, bool 
     const RwMatrix *ltm = RwFrameGetLTM(RpAtomicGetFrame(atomic));
     ScePspFMatrix4 world;
     rwPspMatrix(&world, ltm);
-    if (inst->compactPos) {
+    if (inst->compactPos && !inst->skinned) {
         // the centre and the 16-bit positions' scale folded into the world matrix: p = centre + q / 32768 * scale
         const float *c = inst->posCenter;
         float scale = inst->posStep * 32768.0f;
@@ -1800,9 +1841,14 @@ void rwPspDrawMesh(RwPspInstance *inst, int m, RwUInt32 flags, bool lit)
                 continue;
             for (int k = 0; k < batch.numBones; k++)
                 rwPspSetBoneMatrix(k, SkinBone(batch.bones[k]));
-            rwPspDrawArray(GU_TRIANGLES, batch.vtype, (int)batch.numIndices, inst->indices + batch.firstIndex,
+            const void *idxPtr = (batch.vtype & GU_INDEX_8BIT)
+                                     ? (const void *)(((const uint8_t *)inst->indices) + batch.firstIndex)
+                                     : (const void *)(inst->indices + batch.firstIndex);
+            int prim = batch.primitive ? (int)batch.primitive : GU_TRIANGLES;
+            rwPspDrawArray(prim, batch.vtype, (int)batch.numIndices, idxPtr,
                            inst->vertices + batch.vertexOffset);
-            rwPspTriangles += batch.numIndices / 3;
+            rwPspTriangles += prim == GU_TRIANGLES ? batch.numIndices / 3
+                                                   : (batch.numIndices > 2 ? batch.numIndices - 2 : 0);
         }
     } else if (activeClip.active) {
         DrawClippedMesh(inst, mesh);
@@ -2003,7 +2049,7 @@ RwBool SkinNodeBody(RxPipelineNodeInstance *, const RxPipelineNodeParam *params)
     RwPspInstance *inst = rwPspInstanceGeometry(atomic, geometry, true);
     if (!inst)
         return TRUE;
-    SetSkinPose(atomic, skin, hierarchy);
+    SetSkinPose(atomic, skin, hierarchy, inst);
     bool lit = (geometry->flags & rpGEOMETRYLIGHT) && rwPspSetupLights(atomic, NULL);
     rwPspDrawInstance(atomic, geometry, inst, geometry->flags, lit);
     // (the log's: the skin's matrices, lights and batches; and the batches drawn)
@@ -2176,6 +2222,106 @@ RxNodeDefinition *rwPspSkinNode()
 void rwPspPipesOpen() {}
 void rwPspPipesClose() {}
 
+// Day/night prelit colour helpers for GE-native buildings (CCustomBuildingDNPipeline): read/write the 4-byte
+// ABGR8888 colour slot directly inside inst->vertices so native buildings need zero PC preLitLum copy.
+void rwPspExtractNativePrelitColours(RpGeometry *geometry, RwRGBA *dayOut)
+{
+    if (!geometry || !geometry->repEntry || !dayOut)
+        return;
+    const RwPspInstance *inst = (const RwPspInstance *)(geometry->repEntry + 1);
+    if (inst->skinned || !inst->vertices || inst->offColour == NONE)
+        return;
+    const int n = (int)inst->numVertices < geometry->numVertices ? (int)inst->numVertices : geometry->numVertices;
+    const uint8_t *src = inst->vertices + inst->offColour;
+    const unsigned int stride = inst->stride;
+    for (int i = 0; i < n; i++, src += stride) {
+        unsigned int c = *(const unsigned int *)src;
+        dayOut[i].red = (RwUInt8)(c & 0xffu);
+        dayOut[i].green = (RwUInt8)((c >> 8) & 0xffu);
+        dayOut[i].blue = (RwUInt8)((c >> 16) & 0xffu);
+        dayOut[i].alpha = (RwUInt8)((c >> 24) & 0xffu);
+    }
+}
+
+void rwPspUpdateNativePrelitColours(RpGeometry *geometry, const RwRGBA *dayTable, const RwRGBA *nightTable,
+                                    float balance)
+{
+    if (!geometry || !geometry->repEntry || !dayTable || !nightTable)
+        return;
+    RwPspInstance *inst = (RwPspInstance *)(geometry->repEntry + 1);
+    if (inst->skinned || !inst->vertices || inst->offColour == NONE)
+        return;
+    if (balance < 0.0f)
+        balance = 0.0f;
+    else if (balance > 1.0f)
+        balance = 1.0f;
+    const unsigned int bal = (unsigned int)(balance * 256.0f + 0.5f);
+    const unsigned int inv = 256u - bal;
+    const int n = (int)inst->numVertices < geometry->numVertices ? (int)inst->numVertices : geometry->numVertices;
+    uint8_t *dst = inst->vertices + inst->offColour;
+    const unsigned int stride = inst->stride;
+    bool anyAlpha = false;
+    if (bal == 0) {
+        for (int i = 0; i < n; i++, dst += stride) {
+            const RwRGBA &c = dayTable[i];
+            *(unsigned int *)dst = GeColour(c);
+            if (c.alpha != 255)
+                anyAlpha = true;
+        }
+    } else if (bal >= 256) {
+        for (int i = 0; i < n; i++, dst += stride) {
+            const RwRGBA &c = nightTable[i];
+            *(unsigned int *)dst = GeColour(c);
+            if (c.alpha != 255)
+                anyAlpha = true;
+        }
+    } else {
+        for (int i = 0; i < n; i++, dst += stride) {
+            const RwRGBA &d = dayTable[i];
+            const RwRGBA &ng = nightTable[i];
+            unsigned int r = (d.red * inv + ng.red * bal) >> 8;
+            unsigned int g = (d.green * inv + ng.green * bal) >> 8;
+            unsigned int b = (d.blue * inv + ng.blue * bal) >> 8;
+            unsigned int a = (d.alpha * inv + ng.alpha * bal) >> 8;
+            *(unsigned int *)dst = r | (g << 8) | (b << 16) | (a << 24);
+            if (a != 255)
+                anyAlpha = true;
+        }
+    }
+    sceKernelDcacheWritebackRange(inst->vertices, inst->numVertices * inst->stride);
+    if (!anyAlpha) {
+        for (int m = 0; m < inst->numMeshes; m++)
+            inst->meshes[m].vertexAlpha = 0;
+    } else if (inst->indices) {
+        for (int m = 0; m < inst->numMeshes; m++) {
+            const uint16_t *idx = inst->indices + inst->meshes[m].firstIndex;
+            const unsigned int cnt = inst->meshes[m].numIndices;
+            unsigned char va = 0;
+            for (unsigned int k = 0; k < cnt; k++) {
+                unsigned int c = *(const unsigned int *)(inst->vertices + idx[k] * stride + inst->offColour);
+                if ((c >> 24) != 255u) {
+                    va = 1;
+                    break;
+                }
+            }
+            inst->meshes[m].vertexAlpha = va;
+        }
+    }
+}
+
+namespace {
+
+bool SkipStreamPad4(RwStream *stream, unsigned int bytes)
+{
+    unsigned int pad = (4u - (bytes & 3u)) & 3u;
+    if (!pad)
+        return true;
+    uint8_t tmp[4];
+    return RwStreamRead(stream, tmp, pad) == pad;
+}
+
+}  // namespace
+
 // ---- RenderWare's D3D9 names for the nodes and the world plugin's platform calls ----
 
 extern "C" {
@@ -2208,8 +2354,178 @@ void _rwD3D9LightsClose(void) {}
 RwBool _rwD3D9Im3DRenderOpen(void) { return TRUE; }
 void _rwD3D9Im3DRenderClose(void) {}
 
-// world/pipe/p2/mbr/native.c: pre-instanced geometry, which PC's files don't have
-RpGeometry *_rpGeometryNativeRead(RwStream *, RpGeometry *geometry) { return geometry; }
+// world/pipe/p2/mbr/native.c: GE-native pre-instanced geometry (port/psp/common/pspmodel.h)
+RpGeometry *_rpGeometryNativeRead(RwStream *stream, RpGeometry *geometry)
+{
+    RwUInt32 size, version;
+    if (!RwStreamFindChunk(stream, rwID_STRUCT, &size, &version))
+        return NULL;
+    if (size < sizeof(PspNativeHead))
+        return NULL;
+    PspNativeHead head;
+    if (RwStreamRead(stream, &head, sizeof(head)) != sizeof(head))
+        return NULL;
+    if (head.platformId != PSPMODEL_PLATFORM_ID || head.version != PSPMODEL_VERSION)
+        return NULL;
+    if (!geometry->mesh)
+        return NULL;
+
+    // Heap-owned RwResEntry (link.next == NULL): never evicted by RwResourcesEmptyArena(), freed by RpGeometryDestroy.
+    RwResEntry *entry = (RwResEntry *)RwMalloc(sizeof(RwResEntry) + sizeof(RwPspInstance),
+                                               rwID_GEOMETRY | rwMEMHINTDUR_EVENT);
+    if (!entry)
+        return NULL;
+    memset(entry, 0, sizeof(RwResEntry) + sizeof(RwPspInstance));
+    entry->owner = geometry;
+    entry->size = sizeof(RwPspInstance);
+    entry->ownerRef = &geometry->repEntry;
+    entry->destroyNotify = DestroyInstance;
+    geometry->repEntry = entry;
+
+    RwPspInstance *inst = (RwPspInstance *)(entry + 1);
+    inst->resEntry = entry;
+    inst->serialNum = geometry->mesh->serialNum;
+    inst->nativeOwned = true;
+    inst->compactPos = (head.flags & PSPMODEL_FLAG_COMPACT_POS) != 0;
+    inst->compactUV = (head.flags & PSPMODEL_FLAG_COMPACT_UV) != 0;
+
+    RpMesh *rwMeshes = FirstMesh(geometry->mesh);
+
+    if (head.kind == PSPMODEL_KIND_RIGID) {
+        PspNativeRigid rh;
+        if (RwStreamRead(stream, &rh, sizeof(rh)) != sizeof(rh) ||
+            rh.numMeshes != geometry->mesh->numMeshes || rh.numVertices == 0 || rh.stride == 0) {
+            RwResourcesFreeResEntry(entry);
+            return NULL;
+        }
+        inst->skinned = false;
+        inst->vtype = rh.vtype;
+        inst->stride = rh.stride;
+        inst->numVertices = rh.numVertices;
+        inst->numMeshes = (int)rh.numMeshes;
+        inst->offUV = rh.offUV == 0xff ? NONE : (unsigned int)rh.offUV;
+        inst->offColour = rh.offColour == 0xff ? NONE : (unsigned int)rh.offColour;
+        inst->offNormal = rh.offNormal == 0xff ? NONE : (unsigned int)rh.offNormal;
+        inst->offPos = (unsigned int)rh.offPos;
+        inst->posCenter[0] = rh.posCenter[0];
+        inst->posCenter[1] = rh.posCenter[1];
+        inst->posCenter[2] = rh.posCenter[2];
+        inst->posStep = rh.posStep;
+        inst->uvOffset[0] = rh.uvOffset[0];
+        inst->uvOffset[1] = rh.uvOffset[1];
+        inst->uvRange[0] = rh.uvRange[0];
+        inst->uvRange[1] = rh.uvRange[1];
+
+        inst->meshes = (RwPspMesh *)calloc(rh.numMeshes, sizeof(RwPspMesh));
+        unsigned int vertBytes = rh.numVertices * rh.stride;
+        unsigned int idxBytes = rh.totalIndices * sizeof(uint16_t);
+        inst->vertices = (uint8_t *)rwPspMalloc16(vertBytes + 16);
+        inst->indices = (uint16_t *)rwPspMalloc16(idxBytes + 16);
+        if (!inst->meshes || !inst->vertices || !inst->indices) {
+            RwResourcesFreeResEntry(entry);
+            return NULL;
+        }
+        for (unsigned int m = 0; m < rh.numMeshes; m++) {
+            PspNativeRigidMesh rm;
+            if (RwStreamRead(stream, &rm, sizeof(rm)) != sizeof(rm)) {
+                RwResourcesFreeResEntry(entry);
+                return NULL;
+            }
+            RwPspMesh &out = inst->meshes[m];
+            out.material = rwMeshes[m].material;
+            out.firstIndex = rm.firstIndex;
+            out.numIndices = rm.numIndices;
+            out.primitive = rm.primitive;
+            out.vertexAlpha = rm.vertexAlpha;
+        }
+        if (RwStreamRead(stream, inst->vertices, vertBytes) != vertBytes || !SkipStreamPad4(stream, vertBytes) ||
+            RwStreamRead(stream, inst->indices, idxBytes) != idxBytes || !SkipStreamPad4(stream, idxBytes)) {
+            RwResourcesFreeResEntry(entry);
+            return NULL;
+        }
+        sceKernelDcacheWritebackRange(inst->vertices, vertBytes);
+        sceKernelDcacheWritebackRange(inst->indices, idxBytes);
+        rwPspNativeStats[0]++;
+        rwPspNativeStats[2] += vertBytes + idxBytes;
+        return geometry;
+    }
+
+    if (head.kind == PSPMODEL_KIND_SKINNED) {
+        PspNativeSkin sh;
+        if (RwStreamRead(stream, &sh, sizeof(sh)) != sizeof(sh) ||
+            sh.numMeshes != geometry->mesh->numMeshes || sh.numBatches == 0 ||
+            sh.vertexBytes == 0 || sh.indexBytes == 0) {
+            RwResourcesFreeResEntry(entry);
+            return NULL;
+        }
+        inst->skinned = true;
+        inst->numVertices = sh.numVertices;
+        inst->numMeshes = (int)sh.numMeshes;
+        inst->numBatches = (int)sh.numBatches;
+        inst->offNormal = sh.hasNormal ? 0u : NONE;
+        inst->posCenter[0] = sh.posCenter[0];
+        inst->posCenter[1] = sh.posCenter[1];
+        inst->posCenter[2] = sh.posCenter[2];
+        inst->posStep = sh.posStep;
+        inst->uvOffset[0] = sh.uvOffset[0];
+        inst->uvOffset[1] = sh.uvOffset[1];
+        inst->uvRange[0] = sh.uvRange[0];
+        inst->uvRange[1] = sh.uvRange[1];
+
+        inst->meshes = (RwPspMesh *)calloc(sh.numMeshes, sizeof(RwPspMesh));
+        inst->batches = (RwPspBatch *)calloc(sh.numBatches, sizeof(RwPspBatch));
+        inst->vertices = (uint8_t *)rwPspMalloc16(sh.vertexBytes + 16);
+        inst->indices = (uint16_t *)rwPspMalloc16(sh.indexBytes + 16);
+        if (!inst->meshes || !inst->batches || !inst->vertices || !inst->indices) {
+            RwResourcesFreeResEntry(entry);
+            return NULL;
+        }
+        for (unsigned int m = 0; m < sh.numMeshes; m++) {
+            PspNativeSkinMesh sm;
+            if (RwStreamRead(stream, &sm, sizeof(sm)) != sizeof(sm)) {
+                RwResourcesFreeResEntry(entry);
+                return NULL;
+            }
+            RwPspMesh &out = inst->meshes[m];
+            out.material = rwMeshes[m].material;
+            out.firstBatch = sm.firstBatch;
+            out.numBatches = sm.numBatches;
+            out.vertexAlpha = sm.vertexAlpha;
+            out.primitive = GU_TRIANGLES;
+        }
+        for (unsigned int b = 0; b < sh.numBatches; b++) {
+            PspNativeSkinBatch sb;
+            if (RwStreamRead(stream, &sb, sizeof(sb)) != sizeof(sb)) {
+                RwResourcesFreeResEntry(entry);
+                return NULL;
+            }
+            RwPspBatch &out = inst->batches[b];
+            out.vertexOffset = sb.vertexOffset;
+            out.firstIndex = sb.indexOffset;
+            out.numIndices = sb.numIndices;
+            out.vtype = sb.vtype;
+            out.stride = sb.stride;
+            out.primitive = sb.primitive;
+            out.numBones = sb.numBones;
+            memcpy(out.bones, sb.bones, 8);
+        }
+        if (RwStreamRead(stream, inst->vertices, sh.vertexBytes) != sh.vertexBytes ||
+            !SkipStreamPad4(stream, sh.vertexBytes) ||
+            RwStreamRead(stream, inst->indices, sh.indexBytes) != sh.indexBytes ||
+            !SkipStreamPad4(stream, sh.indexBytes)) {
+            RwResourcesFreeResEntry(entry);
+            return NULL;
+        }
+        sceKernelDcacheWritebackRange(inst->vertices, sh.vertexBytes);
+        sceKernelDcacheWritebackRange(inst->indices, sh.indexBytes);
+        rwPspNativeStats[1]++;
+        rwPspNativeStats[2] += sh.vertexBytes + sh.indexBytes;
+        return geometry;
+    }
+
+    RwResourcesFreeResEntry(entry);
+    return NULL;
+}
 RwInt32 _rpGeometryNativeSize(const RpGeometry *) { return 0; }
 RwStream *_rpGeometryNativeWrite(RwStream *stream, const RpGeometry *) { return stream; }
 RpWorldSector *_rpWorldSectorNativeRead(RwStream *, RpWorldSector *sector) { return sector; }
@@ -2237,7 +2553,51 @@ RwBool _rpMatFXSetupDualRenderState(struct MatFXDualData *, RwRenderState) { ret
 SkinGlobals _rpSkinGlobals;
 RpGeometry *_rpSkinInitialize(RpGeometry *geometry) { return geometry; }
 RpGeometry *_rpSkinDeinitialize(RpGeometry *geometry) { return geometry; }
-RwStream *_rpSkinGeometryNativeRead(RwStream *stream, RpGeometry *) { return stream; }
+RwStream *_rpSkinGeometryNativeRead(RwStream *stream, RpGeometry *geometry)
+{
+    PspNativeSkinChunkHead sch;
+    if (RwStreamRead(stream, &sch, sizeof(sch)) != sizeof(sch))
+        return NULL;
+    if (sch.platformId != PSPMODEL_PLATFORM_ID || sch.numBones == 0 || sch.numBones > rpSKINMAXBONES ||
+        sch.numUsedBones > rpSKINMAXBONES)
+        return NULL;
+
+    RpSkin *skin = (RpSkin *)RwFreeListAlloc(_rpSkinGlobals.freeList, rwID_SKINPLUGIN | rwMEMHINTDUR_EVENT);
+    if (!skin)
+        return NULL;
+    memset(skin, 0, sizeof(RpSkin));
+
+    // Bones-only allocation: zero per-vertex matrixIndices or matrixWeights arrays in RAM.
+    RwUInt32 allocSize = sch.numUsedBones + (RwUInt32)(sizeof(RwMatrix) * sch.numBones) + 15u;
+    skin->unaligned = (SkinUnaligned *)RwMalloc(allocSize, rwID_SKINPLUGIN | rwMEMHINTDUR_EVENT);
+    if (!skin->unaligned) {
+        RwFreeListFree(_rpSkinGlobals.freeList, skin);
+        return NULL;
+    }
+    memset(skin->unaligned, 0, allocSize);
+    skin->boneData.numBones = sch.numBones;
+    skin->boneData.numUsedBones = sch.numUsedBones;
+    skin->boneData.usedBoneList = (RwUInt8 *)skin->unaligned;
+    skin->boneData.invBoneToSkinMat =
+        (RwMatrix *)(((uintptr_t)(skin->boneData.usedBoneList + sch.numUsedBones) + 15u) & ~15u);
+
+    if (sch.numUsedBones &&
+        RwStreamRead(stream, skin->boneData.usedBoneList, sch.numUsedBones) != sch.numUsedBones) {
+        RpSkinDestroy(skin);
+        return NULL;
+    }
+    if (!SkipStreamPad4(stream, sch.numUsedBones)) {
+        RpSkinDestroy(skin);
+        return NULL;
+    }
+    RwUInt32 matBytes = (RwUInt32)(sizeof(RwMatrix) * sch.numBones);
+    if (!RwStreamReadReal(stream, (RwReal *)skin->boneData.invBoneToSkinMat, matBytes)) {
+        RpSkinDestroy(skin);
+        return NULL;
+    }
+    RpSkinGeometrySetSkin(geometry, skin);
+    return stream;
+}
 RwInt32 _rpSkinGeometryNativeSize(const RpGeometry *) { return 0; }
 RwStream *_rpSkinGeometryNativeWrite(RwStream *stream, const RpGeometry *) { return stream; }
 

@@ -49,6 +49,17 @@ RpAtomic *CCustomBuildingRenderer::AtomicSetup(RpAtomic *pAtomic)
     // skin one, which draws the mesh unskinned, so the parachute never showed its animations
     RxPipeline *pPipeline;
     RpAtomicGetPipeline(pAtomic, &pPipeline);
+#ifdef PLATFORM_PSP
+    const bool hasPrelit = pGeom->preLitLum != NULL ||
+                           ((pGeom->flags & (rpGEOMETRYNATIVE | rpGEOMETRYPRELIT)) == (rpGEOMETRYNATIVE | rpGEOMETRYPRELIT));
+    if (pPipeline && pPipeline->pluginId == rwID_SKINPLUGIN && CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom) &&
+        hasPrelit)
+        return pAtomic;
+
+    // PC has no test of the geometry's prelit flags here, only the extra vertex colours
+    if (CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom) && hasPrelit)
+        return CCustomBuildingDNPipeline::CustomPipeAtomicSetup(pAtomic);
+#else
     if (pPipeline && pPipeline->pluginId == rwID_SKINPLUGIN && CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom) &&
         pGeom->preLitLum)
         return pAtomic;
@@ -56,6 +67,7 @@ RpAtomic *CCustomBuildingRenderer::AtomicSetup(RpAtomic *pAtomic)
     // PC has no test of the geometry's prelit flags here, only the extra vertex colours
     if (CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom) && pGeom->preLitLum)
         return CCustomBuildingDNPipeline::CustomPipeAtomicSetup(pAtomic);
+#endif
 
     return CCustomBuildingPipeline::CustomPipeAtomicSetup(pAtomic);
 }
@@ -68,8 +80,15 @@ RwBool CCustomBuildingRenderer::IsCBPCPipelineAttached(RpAtomic *pAtomic)
     if (pipelineID == CUSTOM_BUILDING_PIPE_ID || pipelineID == CUSTOM_BUILDING_DN_PIPE_ID)
         return TRUE;
 
+#ifdef PLATFORM_PSP
+    if (CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom) &&
+        (pGeom->preLitLum != NULL ||
+         ((pGeom->flags & (rpGEOMETRYNATIVE | rpGEOMETRYPRELIT)) == (rpGEOMETRYNATIVE | rpGEOMETRYPRELIT))))
+        return TRUE;
+#else
     if (CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom) && pGeom->preLitLum)
         return TRUE;
+#endif
 
     return FALSE;
 }

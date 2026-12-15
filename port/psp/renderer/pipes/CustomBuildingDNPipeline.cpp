@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "../custompipes.h"
+#include "../rwpsp.h"
 #include "../../platform/psptune.h"
 
 // name ours, not the original's (unconfirmed): the geometry's day and night colour tables
@@ -131,6 +132,12 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance)
     RwRGBA *pNightTable = DNGEOMEXTENSION(pGeom)->m_pNightColTable;
     RwRGBA *pDayTable = DNGEOMEXTENSION(pGeom)->m_pDayColTable;
     int32 numVertices = pGeom->numVertices;
+    if (!pPrelit)
+    {
+        if (pGeom->flags & rpGEOMETRYNATIVE)
+            rwPspUpdateNativePrelitColours(pGeom, pDayTable, pNightTable, fBalance);
+        return;
+    }
     RpGeometry *pLocked = RpGeometryLock(pGeom, rpGEOMETRYLOCKPRELIGHT);
 
     if (fBalance < 0.0f)
@@ -261,6 +268,10 @@ RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(RwStream 
                 pDayTable[i].green = pNightTable[i].green;
                 pDayTable[i].alpha = pNightTable[i].alpha;
             }
+        }
+        else if (pGeom->flags & rpGEOMETRYNATIVE)
+        {
+            rwPspExtractNativePrelitColours(pGeom, DNGEOMEXTENSION(pGeom)->m_pDayColTable);
         }
     }
 
