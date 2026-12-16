@@ -355,9 +355,16 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   sound effect playing gets. The game reads the rate from the header: nothing changes in it.
 - **The PSP-1000's music buffers** (`AEStreamingChannel.h`): each half of the stream's buffer is 0.5 s at 48 kHz
   (PC's 2 s), so the buffer and the read buffer take 288 KB instead of 1152; the stream thread refills every 5 ms.
+- **The PSP's volatile 4 MB** (`extra_memory`, the PSP-1000's default 1): the memory partition the system borrows
+  to sleep (0x08400000) is locked at stream.ini time and added to the streaming's area as a second region; the PSP's
+  sleep is held off while the game runs (scePowerLock, as DaedalusX64 does: the system waits for the unlock to
+  sleep), so the power switch does nothing and the game is left from the HOME menu. `extra_memory 0` gives it back.
+  The nearest PSP thing to the GameCube port of VC's ARAM (gamecube-reVC).
 - **Recently drawn or asked-for models kept** (`CStreaming::PspMarkSeen`, `PspMarkRequested` in RequestModel and
   ConvertBufferToObject): a model drawn, asked for or loaded in the last 5 seconds, and a drawn model's texture
-  dictionary, are dropped for room only when nothing older is left (RemoveLeastUsedModel, PspRemoveLeastUsedLod and
+  dictionary, are dropped for room only when nothing older is left; then the farthest it was drawn goes first, a
+  detail model before a LOD (gamecube-reVC's eviction). The stamps count frames (5 s at 30 fps), not the game's
+  time, which stands still through a long load and then jumps (RemoveLeastUsedModel, PspRemoveLeastUsedLod and
   DeleteLeastUsedEntityRwObject look twice). The stamp sits in CStreamingInfo's padding.
 - **No loading pictures** (`loading_pictures 0`, the default): PC keeps `loadscs.txd`'s pictures (about 1 MB on the
   PSP) from the start to the end, so they were still held when the streaming's budget is worked out while the game

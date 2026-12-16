@@ -4,6 +4,8 @@
 #include "platform.h"
 #include "psptune.h"
 #include "streamarena.h"
+#include <pspsuspend.h>
+#include <psppower.h>
 
 #include <pspfpu.h>
 #include <pspkernel.h>
@@ -326,6 +328,11 @@ static void TuneDefaults(PspTune *t)
     t->loadingPictures = 0;
     t->loadingMusic = 0;
     t->streamArenaKB = 0;
+#ifdef GTASA_PSP_LITE
+    t->extraMemory = 1;
+#else
+    t->extraMemory = 0;
+#endif
     t->logMode = 1;
 }
 
@@ -375,6 +382,7 @@ static const TuneKey tuneKeys[] = {
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
     {"loading_pictures", NULL, &pspTune.loadingPictures, "0 the loading screen is black with its bar, and its pictures' memory (about 1 MB, kept all game on PC) goes to the streaming; 1 PC's pictures"},
     {"stream_arena_kb", NULL, &pspTune.streamArenaKB, "the streamed models' and textures' own area of memory, so dropping them doesn't cut the rest into pieces: 0 the build's choice (the PSP-1000's: what's free when the game loads less 3.5 MB; the other's: none), -1 none, or its size in KB"},
+    {"extra_memory", NULL, &pspTune.extraMemory, "1 the PSP's spare 4 MB (its volatile memory) go to the streamed models and textures, but the PSP can't sleep while the game runs (the power switch does nothing; quit from the HOME menu); 0 off, sleep works (the PSP-1000's default 1, the other's 0)"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/cross/square/circle aim (the right stick up/down/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; L tapped twice is L1 (the camera behind, held: the stats); 0 the buttons stay themselves with R and L, and one tap of L is L1"},
@@ -567,10 +575,28 @@ int pspStreamingBudget(void)
     if (arenaKB == 0)
         arenaKB = -1;
 #endif
-    if (arenaKB > 0 && !pspArenaActive()) {
+    // The PSP's volatile 4 MB (partition 5, 0x08400000), which a game may borrow: the GameCube port of VC keeps its
+    // textures and sound in the GameCube's second memory, this is the PSP's nearest. The system wants it back to
+    // sleep (it waits for the unlock), so sleep is held off while the game runs, as DaedalusX64 does (scePowerLock)
+    static bool volatileTried;
+    if (pspTune.extraMemory && !volatileTried && arenaKB > 0) {
+        volatileTried = true;
+        void *vp = NULL;
+        int vsize = 0;
+        int r = sceKernelVolatileMemTryLock(0, &vp, &vsize);
+        if (r == 0 && vp && vsize > 0) {
+            scePowerLock(0);
+            if (pspArenaAddRegion(vp, (size_t)vsize))
+                pspLog("extra memory: the PSP's volatile %d KB at %08x, for the streaming's area; the PSP won't sleep "
+                       "while the game runs (extra_memory 0 in psp_settings.txt lets it)\n",
+                       vsize / 1024, (unsigned)(uintptr_t)vp);
+        } else
+            pspLog("extra memory: the PSP's volatile 4 MB is taken or refused (%08x): without it\n", (unsigned)r);
+    }
+    if (arenaKB > 0) {
         if (arenaKB > free - 1024)
             arenaKB = free - 1024;
-        if (arenaKB >= 2048 && pspArenaInit((size_t)arenaKB * 1024))
+        if (arenaKB >= 1024 && pspArenaInit((size_t)arenaKB * 1024))
             pspLog("streaming area: %d KB of its own (heap free %d KB, %d KB left for the rest)\n", pspArenaSizeKB(),
                    free, pspFreeHeapKB());
         else
@@ -1090,8 +1116,10 @@ static void PspLiteFollowFreeMemory(bool failed)
             why = "memory running short, held at what's loaded";
         }
     }
-    if (nextKB > FOLLOW_MAX_KB)
-        nextKB = FOLLOW_MAX_KB;
+    // (with its own area, up to the area less what it keeps free: the volatile 4 MB took it past 9 MB)
+    int maxKB = pspArenaActive() ? pspArenaSizeKB() - StreamMinFreeKB() : (int)FOLLOW_MAX_KB;
+    if (nextKB > maxKB)
+        nextKB = maxKB;
     if (nextKB < FOLLOW_MIN_KB)
         nextKB = FOLLOW_MIN_KB;
     if (nextKB == curKB)

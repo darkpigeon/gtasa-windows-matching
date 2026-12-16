@@ -84,7 +84,9 @@ class CStreamingInfo
     uint32 m_cdSize;
     uint8 m_status;
 #ifdef PLATFORM_PSP
-    // (in the struct's padding: still 20 bytes) when it was last drawn, CStreaming::PspMarkSeen's clock; 0 never
+    // (in the struct's padding: still 20 bytes) how near it was last drawn, 255 less its distance in 4 m steps (0: never
+    // drawn, or 1 km or farther), and when it was last drawn, asked for or loaded, PspMarkSeen's clock (0 never)
+    uint8 m_pspNear;
     uint16 m_pspSeen;
 #endif
     static CStreamingInfo *ms_pArrayBase;
@@ -299,7 +301,7 @@ public:
     static bool PspRemoveLeastUsedLod(uint32 ignoreFlags);
     static void PspLetStreetsGo();
     // a model drawn now, and its texture dictionary (CRenderer::AddEntityToRenderList); drawn in the last few seconds
-    static void PspMarkSeen(int32 index);
+    static void PspMarkSeen(int32 index, float dist);
     static bool PspSeenRecently(int32 index);
     static void PspMarkRequested(int32 index);  // asked for or loaded now (RequestModel, ConvertBufferToObject)
     // the log's: the memory the loaded models and textures take, how many are loaded

@@ -2747,14 +2747,17 @@ int32 CStreaming::PspModelsLoaded()
 
 // Dropping for room: a model drawn in the last few seconds goes only when nothing older is left to go (the
 // PSP-1000's log: 186-432 models a 10 seconds were loaded again within 20 s of going, the camera turned back to them).
-// The clock counts 64 ms steps, the game's time; a stamp is kept odd, so 0 is "never"
-static const uint32 kPspKeepSeenMs = 5000;
-static inline uint16 PspSeenClock() { return (uint16)((CTimer::GetTimeInMilliseconds() >> 6) | 1); }
+// The clock counts frames, as the GameCube port of VC does (gamecube-reVC, Streaming.cpp's LoadedRecently): the
+// game's time stands still through a long load and then jumps, and everything loaded in it lost its grace at once.
+// 150 frames: 5 s at 30 fps, 7.5 at 20. A stamp is kept odd, so 0 is "never"
+static const uint32 kPspKeepSeenFrames = 150;
+static inline uint16 PspSeenClock() { return (uint16)(CTimer::m_FrameCounter | 1); }
 
-void CStreaming::PspMarkSeen(int32 index)
+void CStreaming::PspMarkSeen(int32 index, float dist)
 {
     uint16 now = PspSeenClock();
     ms_aInfoForModel[index].m_pspSeen = now;
+    ms_aInfoForModel[index].m_pspNear = dist >= 1020.0f ? 0 : (uint8)(255 - (dist <= 0.0f ? 0 : (int32)(dist * 0.25f)));
     CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
     if (pModelInfo && pModelInfo->GetTexDictionary() >= 0)
         ms_aInfoForModel[RESOURCE_ID_TXD + pModelInfo->GetTexDictionary()].m_pspSeen = now;
@@ -2768,7 +2771,7 @@ void CStreaming::PspMarkRequested(int32 index)
 bool CStreaming::PspSeenRecently(int32 index)
 {
     uint16 seen = ms_aInfoForModel[index].m_pspSeen;
-    return seen && (uint16)(PspSeenClock() - seen) < (uint16)(kPspKeepSeenMs >> 6);
+    return seen && (uint16)(PspSeenClock() - seen) < (uint16)kPspKeepSeenFrames;
 }
 
 bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
@@ -2859,6 +2862,44 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
         {
             pToDelete = pToDelete->GetPrev();
             continue;
+        }
+        if (pspPass == 1 && index < RESOURCE_ID_TXD)
+        {
+            // everything left was drawn or asked for lately: the farthest it was drawn goes first, a detail model
+            // before a far-away (LOD) one (the GameCube port of VC's eviction), so the buildings near the camera keep
+            // their detail
+            int32 farthest = -1, farthestLod = -1, farDist = -1, farLodDist = -1;
+            for (CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev(); pInfo != ms_pStartLoadedList;
+                 pInfo = pInfo->GetPrev())
+            {
+                int32 id = (int32)(pInfo - ms_aInfoForModel);
+                if (id >= RESOURCE_ID_TXD || pInfo->IsFlagSet(ignoreFlags))
+                    continue;
+                CBaseModelInfo *pModel = CModelInfo::GetModelInfo(id);
+                if (!pModel || pModel->GetNumRefs() != 0)
+                    continue;
+                int32 d = 255 - pInfo->m_pspNear;
+                if (pModel->GetIsLod())
+                {
+                    if (d > farLodDist)
+                    {
+                        farLodDist = d;
+                        farthestLod = id;
+                    }
+                }
+                else if (d > farDist)
+                {
+                    farDist = d;
+                    farthest = id;
+                }
+            }
+            if (farthest < 0)
+                farthest = farthestLod;
+            if (farthest >= 0)
+            {
+                RemoveModel(farthest);
+                return true;
+            }
         }
 #endif
         if (index < RESOURCE_ID_TXD)

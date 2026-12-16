@@ -13,6 +13,8 @@ extern "C" {
 // made once (later calls keep the first area): bytes of the heap. false if the heap couldn't give them
 int pspArenaInit(size_t bytes);
 int pspArenaActive(void);
+// another region for the area (the PSP's volatile 4 MB, main_psp.cpp): before or after pspArenaInit
+int pspArenaAddRegion(void *p, size_t bytes);
 // on the main thread inside a streaming load (pspArenaEnter/Leave, streaming.cpp): allocations go to the area
 extern volatile int pspArenaDepth;
 extern volatile unsigned int pspArenaLoadSerial;  // counts the streaming loads (pspArenaEnter at depth 0)

@@ -37,7 +37,13 @@ struct Links  // in a free block's payload
     Block *next, *prev;
 };
 
-uint8_t *base, *end;
+// the area's regions: the heap's block, and the PSP's volatile 4 MB when it could be had (pspArenaAddRegion). A
+// region's first block has prevSize 0 and its last is a used sentinel, so nothing merges across regions
+const int kRegions = 2;
+uint8_t *regionBase[kRegions], *regionEnd[kRegions];
+int numRegions;
+bool heapRegion;
+uint8_t *base;  // the first region's (non-null: the area exists)
 uint32_t arenaBytes, freeBytes;
 Block *bins[kBins];
 SceUID lock = -1;
@@ -147,13 +153,42 @@ void *AllocLocked(size_t size, size_t align)
     return (uint8_t *)b + kHeader;
 }
 
+// a region of memory made one free block (its first) and a used sentinel at its end
+bool AddRegion(uint8_t *p, size_t bytes)
+{
+    bytes &= ~(size_t)15;
+    if (numRegions >= kRegions || bytes < 256 * 1024)
+        return false;
+    if (lock < 0)
+        lock = sceKernelCreateSema("stream arena", 0, 1, 1, NULL);
+    Lock();
+    regionBase[numRegions] = p;
+    regionEnd[numRegions] = p + bytes;
+    numRegions++;
+    if (!base)
+        base = p;
+    arenaBytes += (uint32_t)bytes;
+    Block *first = (Block *)p;
+    Block *sentinel = (Block *)(p + bytes - kHeader);
+    uint32_t firstSize = (uint32_t)((uint8_t *)sentinel - p);
+    first->prevSize = 0;
+    first->size = firstSize;
+    sentinel->prevSize = firstSize;
+    sentinel->size = 0 | kUsed;
+    Insert(first);
+    freeBytes += firstSize;
+    Unlock();
+    return true;
+}
+
 }  // namespace
 
 extern "C" {
 
 int pspArenaInit(size_t bytes)
 {
-    if (base)
+    // the heap's block, made once (the volatile region, added before, doesn't count)
+    if (heapRegion)
         return 1;
     bytes &= ~(size_t)15;
     if (bytes < 256 * 1024)
@@ -161,21 +196,15 @@ int pspArenaInit(size_t bytes)
     void *p = __real_memalign(64, bytes);
     if (!p)
         return 0;
-    lock = sceKernelCreateSema("stream arena", 0, 1, 1, NULL);
-    base = (uint8_t *)p;
-    end = base + bytes;
-    arenaBytes = (uint32_t)bytes;
-    memset(bins, 0, sizeof(bins));
-    Block *first = (Block *)base;
-    Block *sentinel = (Block *)(end - kHeader);
-    uint32_t firstSize = (uint32_t)((uint8_t *)sentinel - base);
-    first->prevSize = 0;
-    first->size = firstSize;
-    sentinel->prevSize = firstSize;
-    sentinel->size = 0 | kUsed;
-    Insert(first);
-    freeBytes = firstSize;
+    if (!AddRegion((uint8_t *)p, bytes))
+        return 0;
+    heapRegion = true;
     return 1;
+}
+
+int pspArenaAddRegion(void *p, size_t bytes)
+{
+    return AddRegion((uint8_t *)p, bytes) ? 1 : 0;
 }
 
 int pspArenaActive(void) { return base != NULL; }
@@ -212,7 +241,10 @@ void *pspArenaAlloc(size_t size, size_t align)
 
 int pspArenaOwns(const void *p)
 {
-    return base && (const uint8_t *)p >= base && (const uint8_t *)p < end;
+    for (int i = 0; i < numRegions; i++)
+        if ((const uint8_t *)p >= regionBase[i] && (const uint8_t *)p < regionEnd[i])
+            return 1;
+    return 0;
 }
 
 void pspArenaFree(void *p)
@@ -228,7 +260,7 @@ void pspArenaFree(void *p)
         Unlink(next);
         size += SizeOf(next);
     }
-    if ((uint8_t *)b != base) {
+    if (b->prevSize) {  // (a region's first block has none)
         Block *prev = PrevOf(b);
         if (!IsUsed(prev)) {
             Unlink(prev);
