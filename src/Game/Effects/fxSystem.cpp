@@ -1,3 +1,4 @@
+#include <string.h>
 #include "fxSystem.h"
 #include "fx.h"
 #include "fxEmitter.h"
@@ -339,10 +340,35 @@ bool8 FxSystem_c::Init(FxSystemBP_c *fxSysBPPtr, RwMatrix *offsetMat, RwMatrix *
     }
 
     m_fxPrimPtrs = new FxPrim_c *[fxSysBPPtr->m_numFxPrimBPs];
+#ifdef PLATFORM_PSP
+    // out of memory (a PSP-1000 crash in EnablePrim on a system whose list was never made, with the heap's largest
+    // block 27 KB): the system isn't made, FxManager_c::CreateFxSystem gives NULL as for one out of view
+    if (m_fxPrimPtrs == NULL)
+    {
+        if (m_boundingSphere)
+            delete m_boundingSphere;
+        m_boundingSphere = NULL;
+        return false;
+    }
+    memset(m_fxPrimPtrs, 0, sizeof(FxPrim_c *) * fxSysBPPtr->m_numFxPrimBPs);
+#endif
 
     for (int32 i = 0; i < fxSysBPPtr->m_numFxPrimBPs; i++)
     {
         m_fxPrimPtrs[i] = fxSysBPPtr->m_fxPrimBPPtrs[i]->CreateInstance();
+#ifdef PLATFORM_PSP
+        if (m_fxPrimPtrs[i] == NULL)
+        {
+            for (int32 j = 0; j < i; j++)
+                delete m_fxPrimPtrs[j];
+            delete[] m_fxPrimPtrs;
+            m_fxPrimPtrs = NULL;
+            if (m_boundingSphere)
+                delete m_boundingSphere;
+            m_boundingSphere = NULL;
+            return false;
+        }
+#endif
 
         m_fxPrimPtrs[i]->Init(fxSysBPPtr->m_fxPrimBPPtrs[i], this);
     }

@@ -247,7 +247,18 @@ FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr, RwMatrix *offs
         return NULL;
 
     FxSystem_c *fxSysPtr = new FxSystem_c;
+#ifdef PLATFORM_PSP
+    // out of memory: no effect rather than a half-made one (fxSystem.cpp's Init)
+    if (fxSysPtr == NULL)
+        return NULL;
+    if (!fxSysPtr->Init(fxSysBPPtr, offsetMat, parentMat))
+    {
+        delete fxSysPtr;
+        return NULL;
+    }
+#else
     fxSysPtr->Init(fxSysBPPtr, offsetMat, parentMat);
+#endif
 
     m_fxSystemList.AddItem(fxSysPtr);
 
@@ -282,7 +293,17 @@ FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr, RwV3d *offsetP
     }
 
     FxSystem_c *fxSysPtr = new FxSystem_c;
+#ifdef PLATFORM_PSP
+    if (fxSysPtr == NULL || !fxSysPtr->Init(fxSysBPPtr, pFxSysMat, parentMat))
+    {
+        if (fxSysPtr)
+            delete fxSysPtr;
+        g_fxMan.FxRwMatrixDestroy(pFxSysMat);
+        return NULL;
+    }
+#else
     fxSysPtr->Init(fxSysBPPtr, pFxSysMat, parentMat);
+#endif
 
     m_fxSystemList.AddItem(fxSysPtr);
 
