@@ -1,4 +1,7 @@
 #include "AECutsceneTrackManager.h"
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "AEAudioHardware.h"
 #include "AEStreamingChannel.h"
 #include "AudioTracks.h"
@@ -130,6 +133,37 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
     m_ActiveSettings.TrackLengthMs = AEAudioHardware.GetTrackLengthMs();
     m_ActiveSettings.PlayingTrackID = AEAudioHardware.GetPlayingTrackID();
 
+#ifdef PLATFORM_PSP
+    // With the sound off (audio 0) there's no stream to load a track: a cutscene's or a beat track's preload never
+    // got ready, and the intro's script, which waits for its beat track to load after the second cutscene
+    // (GET_BEAT_TRACK_STATUS while it says loading), waited for good with the screen faded out. Each track is ready at
+    // once and ends as soon as it's played
+    if (!pspTune.audio)
+    {
+        switch (m_nCutsceneStatus)
+        {
+        case CUTSCENE_STARTING:
+        case CUTSCENE_WAITING_TO_PLAY:
+            m_nCutsceneStatus = CUTSCENE_READY_TO_PLAY;
+            break;
+        case CUTSCENE_READY_TO_PLAY:
+            if (m_bStartCutscenePlayback)
+            {
+                m_nCutsceneStatus = CUTSCENE_PLAYING;
+                m_bStartCutscenePlayback = false;
+            }
+            break;
+        case CUTSCENE_PLAYING:
+        case CUTSCENE_STOPPING:
+        case CUTSCENE_STOPPING_SILENCED:
+        case CUTSCENE_STOPPING_CHANNELS_STOPPED:
+        case CUTSCENE_WAITING_TO_STOP:
+            m_nCutsceneStatus = CUTSCENE_STOPPED;
+            break;
+        }
+        return;
+    }
+#endif
     switch (m_nCutsceneStatus)
     {
     case CUTSCENE_STARTING:
@@ -140,6 +174,13 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
     case CUTSCENE_WAITING_TO_PLAY:
         if (m_ActiveSettings.PlayTime == STREAM_STATUS_READY)
             m_nCutsceneStatus = CUTSCENE_READY_TO_PLAY;
+#ifdef PLATFORM_PSP
+        // a track the stream thread couldn't open (music 0, or its pack missing) reports no track, never ready: the
+        // scripts' waits for a beat track to load spun for good. It's ready (and plays as nothing, below)
+        else if (m_ActiveSettings.PlayTime == STREAM_STATUS_NO_TRACK &&
+                 m_ActiveSettings.PlayingTrackID == m_RequestedSettings.TrackID)
+            m_nCutsceneStatus = CUTSCENE_READY_TO_PLAY;
+#endif
         break;
     case CUTSCENE_READY_TO_PLAY:
         if (m_bStartCutscenePlayback)
@@ -178,6 +219,10 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
         CheckForPause();
         if (m_ActiveSettings.PlayTime == STREAM_STATUS_STOPPED)
             m_nCutsceneStatus = CUTSCENE_STOPPED;
+#ifdef PLATFORM_PSP
+        else if (m_ActiveSettings.PlayTime == STREAM_STATUS_NO_TRACK)
+            m_nCutsceneStatus = CUTSCENE_STOPPED;  // (no track to play: it's over)
+#endif
         break;
     }
 }

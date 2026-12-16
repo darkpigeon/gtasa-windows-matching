@@ -393,6 +393,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   their places in cutscenes. Now rounded 2048ths (under 0.25 mm off), an int16 change past 6 cm, floats past 15.9 m.
   Files converted before keep the old steps (the flag isn't set) until converted again; the log's "ANPV" line counts
   the bones still in them.
+- **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
+  played, and a track the stream couldn't open (music 0, a missing pack) counts as ready and then over. The intro's
+  script waits for its beat track to load after the second cutscene (GET_BEAT_TRACK_STATUS while loading), and with the
+  sound off it waited for good behind a faded-out screen.
 - The log's 10-second lines name the running mission script's place, wait and the screen's fade, and its last 32
   commands with their first argument, to find what a stuck mission waits on.
 - The log's Init2 has memory steps for each of its parts (the paths, the first vehicles and peds, ped.ifp, the
