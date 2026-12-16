@@ -1179,6 +1179,7 @@ static void PspLogHeartbeat()
             pspLog("RenderWare arena: over 90%% used (rw_arena_kb in psp_settings.txt)\n");
         gPspArenaEvictions = 0;
     }
+    CStreaming::PspLogRequests();
     // the streaming's churn in these 10 seconds (streaming.cpp's counters): loads, removals (to make room: the budget
     // full), what came back within 20 s of going, the entities' models let go for room, and the waits for loading
     {

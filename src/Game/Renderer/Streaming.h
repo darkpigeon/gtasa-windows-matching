@@ -303,7 +303,8 @@ public:
     // a model drawn now, and its texture dictionary (CRenderer::AddEntityToRenderList); drawn in the last few seconds
     static void PspMarkSeen(int32 index, float dist);
     static bool PspSeenRecently(int32 index);
-    static void PspMarkRequested(int32 index);  // asked for or loaded now (RequestModel, ConvertBufferToObject)
+    static void PspMarkRequested(int32 index);
+    static void PspLogRequests();  // the 10-second log: what's waited over 3 s to load (osw_psp.cpp)  // asked for or loaded now (RequestModel, ConvertBufferToObject)
     // the log's: the memory the loaded models and textures take, how many are loaded
     static int32 PspMemoryUsed() { return ms_memoryUsed; }
     static int32 PspModelsLoaded();

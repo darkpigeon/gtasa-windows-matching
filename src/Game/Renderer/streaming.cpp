@@ -2792,6 +2792,65 @@ void CStreaming::PspMarkRequested(int32 index)
     ms_aInfoForModel[index].m_pspSeen = PspSeenClock();
 }
 
+// what has waited over 3 seconds in the request list: its index (a model below 20000, then TXDs, collision, IPLs,
+// animations...), its size, its flags and image, how long it has waited. A model left there for good is one a
+// cutscene or the scenery never gets (a PSP-1000 log: "1 requested" through the whole of Big Smoke's cutscene)
+void CStreaming::PspLogRequests()
+{
+    if (ms_pStartRequestedList == NULL || ms_pEndRequestedList == NULL)
+        return;
+    uint16 now = PspSeenClock();
+    int32 shown = 0, waiting = 0;
+    char line[600];
+    int32 n = snprintf(line, sizeof(line), "streaming: waiting over 3 s:");
+    for (CStreamingInfo *pInfo = ms_pStartRequestedList->GetNext(); pInfo && pInfo != ms_pEndRequestedList;
+         pInfo = pInfo->GetNext())
+    {
+        int32 index = (int32)(pInfo - ms_aInfoForModel);
+        uint16 since = pInfo->m_pspSeen;
+        uint32 frames = since ? (uint16)(now - since) : 0;
+        if (frames < 90)
+            continue;
+        waiting++;
+        if (shown >= 10 || n > (int32)sizeof(line) - 80)
+            continue;
+        const char *kind = index < RESOURCE_ID_TXD ? "model"
+                           : index < RESOURCE_ID_COL ? "txd"
+                           : index < RESOURCE_ID_IPL ? "col"
+                           : index < RESOURCE_ID_DAT ? "ipl"
+                           : index < RESOURCE_ID_IFP ? "dat"
+                           : index < RESOURCE_ID_RRR ? "ifp"
+                           : index < RESOURCE_ID_SCM ? "rrr" : "scm";
+        int32 base = index < RESOURCE_ID_TXD ? 0
+                     : index < RESOURCE_ID_COL ? RESOURCE_ID_TXD
+                     : index < RESOURCE_ID_IPL ? RESOURCE_ID_COL
+                     : index < RESOURCE_ID_DAT ? RESOURCE_ID_IPL
+                     : index < RESOURCE_ID_IFP ? RESOURCE_ID_DAT
+                     : index < RESOURCE_ID_RRR ? RESOURCE_ID_IFP
+                     : index < RESOURCE_ID_SCM ? RESOURCE_ID_RRR : RESOURCE_ID_SCM;
+        int32 txd = -1;
+        if (index < RESOURCE_ID_TXD && CModelInfo::GetModelInfo(index))
+            txd = CModelInfo::GetModelInfo(index)->GetTexDictionary();
+        n += snprintf(line + n, sizeof(line) - n, " %s %d (%u KB, flags %x, image %d, status %d, %u s)", kind,
+                      index - base, pInfo->m_cdSize * 2, pInfo->m_flags, pInfo->m_image, pInfo->m_status,
+                      frames / 30);
+        if (txd >= 0)
+        {
+            // the model's TXD and whether it's loaded (a model waits for its TXD)
+            n += snprintf(line + n, sizeof(line) - n, "[txd %d %s]", txd,
+                          ms_aInfoForModel[RESOURCE_ID_TXD + txd].m_status == STRINFO_LOADED ? "loaded" : "not loaded");
+        }
+        shown++;
+    }
+    if (waiting)
+    {
+        if (waiting > shown)
+            snprintf(line + n, sizeof(line) - n, " and %d more", waiting - shown);
+        pspLog("%s; area free %d KB, largest %d KB\n", line, pspArenaActive() ? pspArenaFreeKB() : 0,
+               pspArenaActive() ? pspArenaLargestKB() : 0);
+    }
+}
+
 bool CStreaming::PspSeenRecently(int32 index)
 {
     uint16 seen = ms_aInfoForModel[index].m_pspSeen;
