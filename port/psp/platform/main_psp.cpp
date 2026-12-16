@@ -196,20 +196,30 @@ void pspLog(const char *format, ...)
 
 // For the watchdog and the crash catcher (pspcrash.cpp), which mustn't wait for a lock a frozen thread may hold: a
 // line written to the file at once, past the buffer; and the buffer written if its lock is free now
+extern "C" SceUID __real_sceIoOpen(const char *file, int flags, SceMode mode);
+extern "C" int __real_sceIoClose(SceUID fd);
+extern "C" int __real_sceIoWrite(SceUID fd, const void *data, SceSize size);
 void pspLogWriteNow(const char *text)
 {
     if (logModeKnown && logMode == 0)
         return;
+    // straight to the kernel: newlib's fopen allocates and takes its locks, and a thread that crashed or froze inside
+    // malloc or stdio holds them (the watchdog then waited for good and the log said nothing). The wrapped sceIoOpen
+    // isn't used either: a refused open closes the streaming's files, which takes their lock
     char path[300];
     snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
-    FILE *f = fopen(path, logStarted ? "a" : "w");
+    SceUID fd = __real_sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | (logStarted ? PSP_O_APPEND : PSP_O_TRUNC), 0777);
     logStarted = true;
-    if (f) {
-        char stamp[24];
+    if (fd >= 0) {
+        char line[600];
         unsigned long long us = sceKernelGetSystemTimeWide() - logStartUs;
-        fprintf(f, "[%5u.%02u] %s", (unsigned)(us / 1000000), (unsigned)(us / 10000 % 100), text);
-        fclose(f);
-        (void)stamp;
+        int n = snprintf(line, sizeof(line), "[%5u.%02u] %s", (unsigned)(us / 1000000), (unsigned)(us / 10000 % 100),
+                         text);
+        if (n > (int)sizeof(line) - 1)
+            n = sizeof(line) - 1;
+        if (n > 0)
+            __real_sceIoWrite(fd, line, n);
+        __real_sceIoClose(fd);
     }
 }
 
@@ -718,8 +728,6 @@ static void LogRefusal(const char *call, size_t a, size_t b, void *caller)
 }
 
 #ifdef GTASA_PSP_LITE
-extern "C" SceUID __real_sceIoOpen(const char *file, int flags, SceMode mode);
-extern "C" int __real_sceIoClose(SceUID fd);
 
 static volatile bool pspOomExiting;
 

@@ -216,21 +216,28 @@ report(PspDebugRegBlock *regs)
 		for(int i = 0; i < 256; i += 4)
 			n = append(n, "%08x %08x %08x %08x\n", s[i], s[i+1], s[i+2], s[i+3]);
 	}
+	// on the screen first (it needs nothing but the display), then the file: a write the Memory Stick never finished
+	// left nothing at all before. A photo of the screen is the report then
+	pspDebugScreenInit();
+	pspDebugScreenSetBackColor(0x00400000);
+	pspDebugScreenSetTextColor(0xFFFFFFFF);
+	pspDebugScreenClear();
+	pspDebugScreenPuts("GTA San Andreas crashed. Writing gta_sa_crash.txt...\n");
+	pspDebugScreenPuts("If this line stays, take a photo of this screen.\n\n");
+	char save = buf[1500];
+	buf[1500] = 0;
+	pspDebugScreenPuts(buf);
+	buf[1500] = save;
 	if(crashPath[0]){
 		SceUID fd = sceIoOpen(crashPath, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
 		if(fd >= 0){
 			sceIoWrite(fd, buf, n);
 			sceIoClose(fd);
+			pspDebugScreenSetXY(0, 0);
+			pspDebugScreenPuts("GTA San Andreas crashed. Saved to gta_sa_crash.txt   \n");
+			pspDebugScreenPuts("Please send it. Hold the power switch to turn off.  \n");
 		}
 	}
-	pspDebugScreenInit();
-	pspDebugScreenSetBackColor(0x00400000);
-	pspDebugScreenSetTextColor(0xFFFFFFFF);
-	pspDebugScreenClear();
-	pspDebugScreenPuts("GTA San Andreas crashed. Saved to gta_sa_crash.txt\n");
-	pspDebugScreenPuts("Please send this file. Hold the power switch to turn off.\n\n");
-	buf[1500] = 0;
-	pspDebugScreenPuts(buf);
 }
 
 // waits for the exception handler's flag, then writes the report
@@ -272,7 +279,7 @@ module_start(SceSize args, void *argp)
 		if(gameMemory(log, sizeof(UnalignedLog)) && !(log & 3))
 			unalignedLog = (UnalignedLog*)log;
 	}
-	SceUID th = sceKernelCreateThread("gtasacrashwatch", watcher, 0x10, 0x2000, 0, 0);
+	SceUID th = sceKernelCreateThread("gtasacrashwatch", watcher, 0x08, 0x2000, 0, 0);	// above every game thread
 	if(th >= 0)
 		sceKernelStartThread(th, 0, 0);
 	return sceKernelRegisterDefaultExceptionHandler((void*)((unsigned)crashExceptionHandler | 0x80000000));

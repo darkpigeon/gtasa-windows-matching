@@ -50,10 +50,12 @@ struct PspUnalignedLog
 PspUnalignedLog unalignedLog __attribute__((aligned(16)));
 
 // where a crashed thread is sent (it can't go back to what crashed); the crash catcher's thread writes the report
+// asleep, not spinning: a crashed thread busy at its own priority kept every thread at or below it from running (the
+// watchdog's 0x12 under a crashed mixer or callbacks thread)
 void __attribute__((noinline)) CrashPark(void)
 {
     for (;;)
-        __asm__ volatile("nop");
+        sceKernelSleepThread();
 }
 
 // where the game's code is: a crash's addresses minus this are the ELF's (crash2line.sh)
