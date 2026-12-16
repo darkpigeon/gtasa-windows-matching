@@ -556,8 +556,13 @@ int pspStreamingBudget(void)
     // the emergency reserve's 512 KB included); either overflows into the other when it's full
     int arenaKB = pspTune.streamArenaKB;
 #ifdef GTASA_PSP_LITE
-    if (arenaKB == 0)
+    if (arenaKB == 0) {
         arenaKB = free - 3584;
+        // with the sound on, 512 KB more for the rest: each sound effect playing has a buffer of its own from the heap,
+        // and the PSP-1000's log ran out of heap opening the pause menu (a 64 KB texture, 316 KB free)
+        if (pspTune.audio)
+            arenaKB -= 512;
+    }
 #else
     if (arenaKB == 0)
         arenaKB = -1;

@@ -156,6 +156,7 @@ CStreamingInfo CStreaming::ms_aInfoForModel[NUM_RESOURCE_IDS];
 
 #ifdef PLATFORM_PSP
 #include "../../../port/psp/platform/streamarena.h"
+#include "../../../port/psp/platform/psptune.h"
 #endif
 
 #ifdef PLATFORM_PSP
@@ -1061,6 +1062,22 @@ void CStreaming::RemoveModel(int32 index)
 {
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_NOTLOADED)
         return;
+#ifdef PLATFORM_PSP
+    // which code lets an animation block go (the PSP-1000's logs: the coach and truck blocks went and came back every
+    // second or two, though asked for): the first 40, with the caller's address (crash2line.sh finds it)
+    if (index >= RESOURCE_ID_IFP && index < RESOURCE_ID_RRR)
+    {
+        static int32 logged;
+        if (logged < 40)
+        {
+            logged++;
+            pspLog("animations: %s let go of, by the code at %08x, %d refs\n",
+                   CAnimManager::GetAnimationBlock(index - RESOURCE_ID_IFP)->m_name,
+                   (unsigned)(uintptr_t)__builtin_return_address(0),
+                   (int)CAnimManager::GetNumRefsToAnimBlock(index - RESOURCE_ID_IFP));
+        }
+    }
+#endif
 #ifdef PLATFORM_PSP
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_LOADED)
     {

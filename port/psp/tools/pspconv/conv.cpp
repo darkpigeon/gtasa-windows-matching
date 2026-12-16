@@ -475,12 +475,14 @@ void defaultsFor(Target target, Options &opt)
         opt.lowColours = true;
         opt.mips = false;
         opt.bitrate = 64;
+        opt.sfxHalfRate = true;
     } else {
         opt.worldSize = 128;
         opt.uiSize = 256;
         opt.lowColours = false;
         opt.mips = true;
         opt.bitrate = 96;
+        opt.sfxHalfRate = false;
     }
 }
 
@@ -634,8 +636,9 @@ bool run(const Options &opt, Listener &listener)
             report.cancelled = [&]() { return job.out.cancelled(); };
             std::string dstAudio = job.target("audio");
             audioconv::SfxStats sfx;
-            job.say("sound effects: making them 4-bit ADPCM...");
-            if (!audioconv::convertSfx(srcAudio, dstAudio, report, sfx, err)) {
+            job.say(opt.sfxHalfRate ? "sound effects: making them 4-bit ADPCM at half their sample rate..."
+                                    : "sound effects: making them 4-bit ADPCM...");
+            if (!audioconv::convertSfx(srcAudio, dstAudio, report, sfx, err, opt.sfxHalfRate)) {
                 if (err == "cancelled")
                     job.checkCancel();
                 job.fail("sound effects: %s", err.c_str());

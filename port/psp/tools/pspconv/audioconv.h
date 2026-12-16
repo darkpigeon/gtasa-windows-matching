@@ -22,7 +22,7 @@ struct Report {
 };
 
 struct SfxStats {
-    int banks = 0, sounds = 0;
+    int banks = 0, sounds = 0, halved = 0;
     int64_t pcmBytes = 0, adpcmBytes = 0, slotsBefore = 0, slotsAfter = 0;
 };
 
@@ -31,8 +31,10 @@ int64_t sfxBytes(const std::string &srcAudio);
 int64_t streamBytes(const std::string &srcAudio);
 
 // srcAudio, dstAudio: the game's audio folder and the output's
+// halfRate: each sound above 16 kHz at half its rate (two samples averaged, its frequency and loop start halved in
+// the bank's header): about half the game's sound memory, the PSP-1000's
 bool convertSfx(const std::string &srcAudio, const std::string &dstAudio, Report &report, SfxStats &stats,
-                std::string &error);
+                std::string &error, bool halfRate = false);
 
 struct StreamSettings {
     int bitrate = 96;   // kbit/s

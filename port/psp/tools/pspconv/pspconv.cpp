@@ -51,6 +51,8 @@ static void usage(const char *me)
            "                         streams: no radio, about 1.5 GB smaller\n"
            "  --bitrate 64|80|96|128 the streams' MP3s, kbit/s (default 96; lite 64; 80 saves\n"
            "                         about 95 MB, 64 about 190 MB)\n"
+           "  --sfx-rate full|half   the sound effects' sample rate: half takes half the game's\n"
+           "                         sound memory, a little duller (default full; PSP-1000 half)\n"
            "  --threads N            (default: all the computer's)\n"
            "  --eboot <EBOOT.PBP>    the port's EBOOT that goes in (default: EBOOT.PBP, or\n"
            "                         EBOOT-PSP1000.PBP with lite, next to this program)\n"
@@ -100,6 +102,8 @@ int main(int argc, char *argv[])
             opt.audio = v == "sfx" ? conv::AUDIO_SFX_ONLY : conv::AUDIO_ALL;
         } else if (a == "--bitrate" && more) {
             opt.bitrate = atoi(argv[++i]);
+        } else if (a == "--sfx-rate" && more) {
+            opt.sfxHalfRate = std::string(argv[++i]) == "half";
         } else if (a == "--threads" && more) {
             opt.threads = atoi(argv[++i]);
         } else if (a == "--eboot" && more) {

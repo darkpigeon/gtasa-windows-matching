@@ -17,7 +17,7 @@ namespace {
 enum {
 	ID_SRC = 100, ID_SRC_BROWSE, ID_DST, ID_DST_BROWSE,
 	ID_OUT_FOLDER, ID_OUT_ISO, ID_OUT_CSO, ID_DST_LABEL, ID_EBOOT_LABEL, ID_EBOOT, ID_EBOOT_BROWSE,
-	ID_PSP2000, ID_PSP1000, ID_TEXTURES, ID_LOWCOLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE,
+	ID_PSP2000, ID_PSP1000, ID_TEXTURES, ID_LOWCOLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_SFXHALF,
 	ID_CONVERT, ID_CANCEL, ID_PROGRESS, ID_LOG,
 };
 enum {
@@ -126,7 +126,7 @@ void
 setRunning(bool running)
 {
 	static const int inputs[] = { ID_SRC, ID_SRC_BROWSE, ID_DST, ID_DST_BROWSE, ID_PSP2000, ID_PSP1000,
-		ID_TEXTURES, ID_LOWCOLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_CONVERT,
+		ID_TEXTURES, ID_LOWCOLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_SFXHALF, ID_CONVERT,
 		ID_OUT_FOLDER, ID_OUT_ISO, ID_OUT_CSO, ID_EBOOT, ID_EBOOT_BROWSE };
 	for(int id : inputs)
 		EnableWindow(GetDlgItem(gWnd, id), !running);
@@ -218,6 +218,7 @@ modelChanged(void)
 	SendDlgItemMessageW(gWnd, ID_TEXTURES, CB_SETCURSEL, d.worldSize == 64 ? 0 : d.worldSize == 256 ? 2 : 1, 0);
 	SendDlgItemMessageW(gWnd, ID_LOWCOLOURS, BM_SETCHECK, d.lowColours ? BST_CHECKED : BST_UNCHECKED, 0);
 	SendDlgItemMessageW(gWnd, ID_BITRATE, CB_SETCURSEL, d.bitrate <= 64 ? 0 : d.bitrate <= 80 ? 1 : d.bitrate >= 128 ? 3 : 2, 0);
+	SendDlgItemMessageW(gWnd, ID_SFXHALF, BM_SETCHECK, d.sfxHalfRate ? BST_CHECKED : BST_UNCHECKED, 0);
 	ebootForModel();
 }
 
@@ -235,6 +236,7 @@ startConversion(void)
 	o.audio = selection(ID_AUDIO) == 1 ? conv::AUDIO_SFX_ONLY : conv::AUDIO_ALL;
 	int b = selection(ID_BITRATE);
 	o.bitrate = b == 0 ? 64 : b == 1 ? 80 : b == 3 ? 128 : 96;
+	o.sfxHalfRate = checked(ID_SFXHALF);
 	o.output = outputKind();
 	o.eboot = utf8(text(ID_EBOOT));
 	o.assets = utf8(exeFolder() + L"\\assets");
@@ -368,7 +370,10 @@ createControls(void)
 		L"128 kbit/s (best, biggest)",
 	};
 	for(auto s : brItems) SendMessageW(br, CB_ADDSTRING, 0, (LPARAM)s);
-	y += 40;
+	y += 30;
+	add(L"BUTTON", L"Sound effects at half their sample rate: half the game's sound memory, a little duller (the PSP-1000's)",
+		WS_TABSTOP | BS_AUTOCHECKBOX, M, y, W, 20, ID_SFXHALF);
+	y += 34;
 
 	add(L"BUTTON", L"Convert", WS_TABSTOP | BS_DEFPUSHBUTTON, M, y, 120, 28, ID_CONVERT);
 	add(L"BUTTON", L"Cancel", WS_TABSTOP, M + 130, y, 100, 28, ID_CANCEL);
@@ -503,7 +508,7 @@ wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
 	RegisterClassExW(&wc);
 
 	DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-	RECT r = { 0, 0, S(624), S(712) };
+	RECT r = { 0, 0, S(624), S(736) };
 	AdjustWindowRect(&r, style, FALSE);
 	HWND w = CreateWindowExW(0, wc.lpszClassName, L"GTA San Andreas PSP Converter", style,
 		CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);

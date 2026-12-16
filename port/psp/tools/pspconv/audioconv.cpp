@@ -270,7 +270,7 @@ int64_t streamBytes(const std::string &srcAudio)
 }
 
 bool convertSfx(const std::string &srcAudio, const std::string &dstAudio, Report &report, SfxStats &stats,
-                std::string &error)
+                std::string &error, bool halfRate)
 {
     std::vector<uint8_t> paks, lookup, slots;
     std::string pakPath = Config(srcAudio, "PAKFILES.DAT"), lookupPath = Config(srcAudio, "BANKLKUP.DAT"),
@@ -346,6 +346,22 @@ bool convertSfx(const std::string &srcAudio, const std::string &dstAudio, Report
                     memcpy(pcm.data(), &data[start], samples * 2);  // (little-endian, as the PC's)
                 else
                     pcm[0] = 0;
+                // half the rate: each two samples averaged (a simple low-pass before dropping every other one), the
+                // header's frequency (bytes 8-9) and loop start in samples (4-7, -1 none) halved with it
+                uint16_t rate = (uint16_t)(sound[8] | sound[9] << 8);
+                if (halfRate && samples >= 2 && rate > 16000) {
+                    uint32_t half = samples / 2;
+                    for (uint32_t k = 0; k < half; k++)
+                        pcm[k] = (int16_t)(((int32_t)pcm[2 * k] + pcm[2 * k + 1]) / 2);
+                    samples = half;
+                    rate = (uint16_t)(rate / 2);
+                    sound[8] = (uint8_t)rate;
+                    sound[9] = (uint8_t)(rate >> 8);
+                    int32_t loop = (int32_t)U32(sound + 4);
+                    if (loop > 0)
+                        Set32(sound + 4, (uint32_t)(loop / 2));
+                    stats.halved++;
+                }
                 size_t at = adpcm.size();
                 adpcm.resize(at + SfxaSoundBytes(samples));
                 SfxaEncodeSound(pcm.data(), samples, &adpcm[at]);

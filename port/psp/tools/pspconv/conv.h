@@ -38,6 +38,7 @@ struct Options {
     bool mips = true;
     Audio audio = AUDIO_ALL;
     int bitrate = 96;     // the streams' MP3s, kbit/s
+    bool sfxHalfRate = false;  // the sound effects at half their sample rate: half the game's sound memory
     bool packModels = true;  // the models' geometry packed for the PSP (dffconv.h)
     int threads = 0;      // 0: as many as the computer has
 };

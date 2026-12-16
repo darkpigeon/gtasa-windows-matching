@@ -343,12 +343,16 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 
 - **The streaming's own area** (`platform/streamarena.cpp`, `stream_arena_kb`): on the PSP-1000 the streamed models,
   textures, collision, animations and scripts are allocated from one block taken from the heap when stream.ini is
-  read (what's free then less 3.5 MB), the rest of the game from the heap; either overflows into the other when it's
+  read (what's free then less 3.5 MB, 4 MB with the sound on), the rest of the game from the heap; either overflows into the other when it's
   full. From one heap, the dropped models' blocks were left as gaps between the game's long-lived data and the heap
   was cut into pieces (4.9 MB free, the largest piece 105 KB, after the first cutscene; the next one's 171 KB
   refused). The memory upkeep follows what's free in the area. The log's `streaming area:` line every 10 s gives its
   room and what spilled either way. `stream_arena_kb -1` turns it off; a size in KB sets it (the other build has none
   unless it's set).
+- **Half-rate sound effects** (the converter's PSP-1000 default, `--sfx-rate half`, a checkbox in the window): each
+  sound above 16 kHz at half its rate (two samples averaged; its frequency and loop start halved in the bank's
+  header), so the bank slots in BANKSLOT.DAT take about half (2213 KB -> about 1.1 MB), and so does the buffer each
+  sound effect playing gets. The game reads the rate from the header: nothing changes in it.
 - **The PSP-1000's music buffers** (`AEStreamingChannel.h`): each half of the stream's buffer is 0.5 s at 48 kHz
   (PC's 2 s), so the buffer and the read buffer take 288 KB instead of 1152; the stream thread refills every 5 ms.
 - **Recently drawn or asked-for models kept** (`CStreaming::PspMarkSeen`, `PspMarkRequested` in RequestModel and
