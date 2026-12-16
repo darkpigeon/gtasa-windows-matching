@@ -579,6 +579,10 @@ int pspStreamingBudget(void)
         // and the PSP-1000's log ran out of heap opening the pause menu (a 64 KB texture, 316 KB free)
         if (pspTune.audio)
             arenaKB -= 512;
+        // with the sound effect cache, 512 KB more again: the cache gave the area the banks' 1.8 MB, and the rest ran
+        // down to 288 KB free (largest block 67 KB) in play while the area kept 1-2 MB unused
+        if (pspTune.audio && pspTune.sfxCacheKB != 0)
+            arenaKB -= 512;
     }
 #else
     if (arenaKB == 0)
