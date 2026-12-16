@@ -349,7 +349,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   refused). The memory upkeep follows what's free in the area. The log's `streaming area:` line every 10 s gives its
   room and what spilled either way. `stream_arena_kb -1` turns it off; a size in KB sets it (the other build has none
   unless it's set).
-- **Recently drawn models kept** (`CStreaming::PspMarkSeen`): a model drawn in the last 5 seconds, and its texture
+- **The PSP-1000's music buffers** (`AEStreamingChannel.h`): each half of the stream's buffer is 0.5 s at 48 kHz
+  (PC's 2 s), so the buffer and the read buffer take 288 KB instead of 1152; the stream thread refills every 5 ms.
+- **Recently drawn or asked-for models kept** (`CStreaming::PspMarkSeen`, `PspMarkRequested` in RequestModel and
+  ConvertBufferToObject): a model drawn, asked for or loaded in the last 5 seconds, and a drawn model's texture
   dictionary, are dropped for room only when nothing older is left (RemoveLeastUsedModel, PspRemoveLeastUsedLod and
   DeleteLeastUsedEntityRwObject look twice). The stamp sits in CStreamingInfo's padding.
 - **No loading pictures** (`loading_pictures 0`, the default): PC keeps `loadscs.txd`'s pictures (about 1 MB on the

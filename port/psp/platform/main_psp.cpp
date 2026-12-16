@@ -846,7 +846,10 @@ static bool MemFailed(int attempt)
     }
 #endif
     guardDepth--;
-    if (attempt == 0)
+    // (at most once a second: with the area full it came hundreds of times a second)
+    static unsigned int lastNothingLog;
+    unsigned int nowUs = sceKernelGetSystemTimeLow();
+    if (attempt == 0 && (!lastNothingLog || nowUs - lastNothingLog >= 1000000u) && (lastNothingLog = nowUs | 1))
         pspLog("memory: the guard had no model to let go of (loaded %d, streaming %u KB, requested %d, deferred %d)\n",
                CStreaming::PspModelsLoaded(), (unsigned)CStreaming::PspMemoryUsed() / 1024,
                CStreaming::GetNumberModelsRequested(), rwPspDeferredCount());
@@ -885,8 +888,15 @@ static void *GuardedAlloc(const char *call, size_t a, size_t b, size_t align, si
                        "models let go%s\n",
                        (unsigned)size, pspArenaFreeKB(), pspArenaLargestKB(), logged == 10 ? " (no more logged)" : "");
             }
-            for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
-                p = AreaTry(align, size, zero);
+            // the guard once a load: when it found nothing to let go of, the load's other allocations go straight to
+            // the heap (it was asked again for each, 1461 times in 8 s with the sound on, 5 ms of every frame)
+            static unsigned int gaveUpLoad = ~0u;
+            if (gaveUpLoad != pspArenaLoadSerial) {
+                for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+                    p = AreaTry(align, size, zero);
+                if (p == NULL)
+                    gaveUpLoad = pspArenaLoadSerial;
+            }
             if (p == NULL) {
                 p = HeapTry(align, size, zero);
                 if (p)

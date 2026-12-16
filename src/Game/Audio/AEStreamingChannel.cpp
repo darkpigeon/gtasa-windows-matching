@@ -146,7 +146,11 @@ long CAEStreamingChannel::UpdatePlayTime()
     float streamTime = (float)m_lStreamTime;
     char lastSlot = m_lastWrittenSlot;
     // STREAM_SLOT_SIZE as a float, over the frequency's 4 bytes a sample frame a millisecond
+#ifdef PLATFORM_PSP
+    float readBufSizeMs = (float)STREAM_SLOT_SIZE / ((float)m_frequency * 0.004f);
+#else
     float readBufSizeMs = 393216.0f / ((float)m_frequency * 0.004f);
+#endif
     float bufCurTime = (float)playPos / ((float)m_frequency * 0.004f);
     char playSlot = (char)(playPos / STREAM_SLOT_SIZE);
 
@@ -761,7 +765,11 @@ void CAEStreamingChannel::Service()
     {
         if (read > 0)
             memcpy(pAudio, m_pReadBuffer, read < dwBytes ? read : dwBytes);
+#ifdef PLATFORM_PSP
+        memset((char *)pAudio + read, 0, STREAM_SLOT_SIZE - read);
+#else
         memset((char *)pAudio + read, 0, 0x60000 - read);
+#endif
 
         for (unsigned int i = 0; i < dwBytes / 4; i++)
             ((DWORD *)pAudio)[i] |= 0x10001;

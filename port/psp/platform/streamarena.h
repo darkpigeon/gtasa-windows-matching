@@ -15,6 +15,7 @@ int pspArenaInit(size_t bytes);
 int pspArenaActive(void);
 // on the main thread inside a streaming load (pspArenaEnter/Leave, streaming.cpp): allocations go to the area
 extern volatile int pspArenaDepth;
+extern volatile unsigned int pspArenaLoadSerial;  // counts the streaming loads (pspArenaEnter at depth 0)
 void pspArenaEnter(void);
 void pspArenaLeave(void);
 int pspArenaWanted(void);  // this allocation is the area's (a streaming load under way on this thread)

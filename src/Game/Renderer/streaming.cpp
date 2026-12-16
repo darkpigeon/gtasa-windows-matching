@@ -995,6 +995,11 @@ void CStreaming::RequestModel(int32 index, int32 flags)
     // so RequestAnimations' copy comes out in the head run, as the original's (407120). C2 deletes it: the same bytes
     if (0)
         RequestIpl(index, flags);
+#ifdef PLATFORM_PSP
+    // asked for now: kept from being dropped for a few seconds, as a model drawn is (the coach and truck animations,
+    // asked for again and again but never drawn, went and came back every second or two)
+    PspMarkRequested(index);
+#endif
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_LOADREQUESTED)
     {
         if ((flags & STRFLAG_PRIORITY_LOAD) && !ms_aInfoForModel[index].IsFlagSet(STRFLAG_PRIORITY_LOAD))
@@ -1197,6 +1202,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     memInfo.length = size * CDSTREAM_SECTOR_SIZE;
 #ifdef PLATFORM_PSP
     PspSavedStart(index, true);
+    PspMarkRequested(index);
     // what's made from it comes from the streaming's own area (port/psp/platform/streamarena.cpp), if there's one
     PspArenaScope pspArena;
 #endif
@@ -2735,6 +2741,11 @@ void CStreaming::PspMarkSeen(int32 index)
     CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
     if (pModelInfo && pModelInfo->GetTexDictionary() >= 0)
         ms_aInfoForModel[RESOURCE_ID_TXD + pModelInfo->GetTexDictionary()].m_pspSeen = now;
+}
+
+void CStreaming::PspMarkRequested(int32 index)
+{
+    ms_aInfoForModel[index].m_pspSeen = PspSeenClock();
 }
 
 bool CStreaming::PspSeenRecently(int32 index)

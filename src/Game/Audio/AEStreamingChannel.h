@@ -17,7 +17,14 @@
 // PC's DirectSound streaming buffer (Android's OpenAL queue has STREAM_BUFFER_SIZE and MAX_QUEUED_STREAM_BUFFERS in
 // their place): STREAM_NUM_SLOTS halves of STREAM_SLOT_SIZE bytes, each filled from m_ReadBuffer while the other plays;
 // the volume fades take STREAM_FADE_TIME ms. Real names unknown
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+// The PSP-1000: each half a quarter of PC's, 0.5 s at 48 kHz (PC's 2 s halves took 768 KB of the heap and the read
+// buffer 384 KB more, of the PSP-1000's 14.8 MB: the streaming's area got 3.5 MB with the sound on, 7.2 MB off; now
+// 192 and 96 KB)
+#define STREAM_SLOT_SIZE 0x18000
+#else
 #define STREAM_SLOT_SIZE 0x60000  // real name unknown
+#endif
 #define STREAM_NUM_SLOTS 2  // real name unknown
 #define STREAM_FADE_TIME 35  // real name unknown
 

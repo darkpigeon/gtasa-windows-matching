@@ -16,6 +16,7 @@
 extern "C" void *__real_memalign(size_t align, size_t size);
 
 volatile int pspArenaDepth;
+volatile unsigned int pspArenaLoadSerial;
 volatile unsigned int pspArenaToHeap, pspHeapToArena;
 
 namespace {
@@ -181,8 +182,10 @@ int pspArenaActive(void) { return base != NULL; }
 
 void pspArenaEnter(void)
 {
-    if (pspArenaDepth++ == 0)
+    if (pspArenaDepth++ == 0) {
         arenaThread = sceKernelGetThreadId();
+        pspArenaLoadSerial++;
+    }
 }
 
 void pspArenaLeave(void)
