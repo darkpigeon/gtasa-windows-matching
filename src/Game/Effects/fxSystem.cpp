@@ -266,6 +266,12 @@ void FxSystem_c::AddParticle(RwMatrix *mat, RwV3d *vel, float timeSince, FxPrtMu
 
 void FxSystem_c::EnablePrim(int32 primId, bool8 on)
 {
+#ifdef PLATFORM_PSP
+    // particles 0's stand-in for g_fx's systems (fx.cpp's sDummyFxSys) has no prims: Fx_c::AddDebris enabled them on it
+    // when a car hit something (PPSSPP: read at 0 in EnablePrim, twice)
+    if (m_fxPrimPtrs == NULL || m_bpPtr == NULL || primId >= m_bpPtr->m_numFxPrimBPs)
+        return;
+#endif
     m_fxPrimPtrs[primId]->Enable(on);
 }
 

@@ -1089,12 +1089,12 @@ static void PspLogHeartbeat()
     CVector pos = FindPlayerCoors();
     CVehicle *pVehicle = FindPlayerVehicle();
     pspLog("play: %02d:%02d, at (%.0f, %.0f, %.0f) area %d, %s %d, health %.0f, wanted %d; %.1f fps, draw distance "
-           "%.0f, heap free %d KB\n",
+           "%.0f, detail %.2f of %.2f, heap free %d KB\n",
            CClock::GetGameClockHours(), CClock::GetGameClockMinutes(), pos.x, pos.y, pos.z, (int)CGame::currArea,
            pVehicle ? "in vehicle model" : "on foot, weapon", pVehicle ? (int)pVehicle->GetModelIndex()
                                                                       : (int)pPlayer->GetWeapon()->GetWeaponType(),
            pPlayer->GetHealth(), (int)pPlayer->GetWantedLevel(), seconds > 0.0f ? frames / seconds : 0.0f,
-           pspDynDrawDistance, pspFreeHeapKB());
+           pspDynDrawDistance, pspDynLodScale, pspTune.lodScale, pspFreeHeapKB());
     // the pools, the streaming, the GE's list and VRAM: what runs out first
     PspPools pools;
     pools.Read();

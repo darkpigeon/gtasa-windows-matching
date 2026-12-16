@@ -595,6 +595,10 @@ int pspStreamingBudget(void)
         // down to 288 KB free (largest block 67 KB) in play while the area kept 1-2 MB unused
         if (pspTune.audio && pspTune.sfxCacheKB != 0)
             arenaKB -= 512;
+        // and with the sound off, 512 KB more than the 3584: a PSP-1000 log without sound went down to 387 KB free
+        // (largest block 194 KB) outside the area while the area kept 1.8-4.6 MB free
+        if (!pspTune.audio)
+            arenaKB -= 512;
     }
 #else
     if (arenaKB == 0)
@@ -1294,7 +1298,11 @@ void pspAutoQualityFrame(unsigned int frameUs)
                 pspDynLodScale *= 0.92f;
             else if (pspDynDrawDistance > pspTune.minDrawDistance)
                 pspDynDrawDistance *= 0.92f;
-        } else if (fastFrames > frames * 9 / 10) {
+        } else if (fastFrames > frames * 9 / 10 || slowFrames == 0) {
+            // back up after 30 frames that all made their vertical blank: frameUs counts the wait for it, so with
+            // vsync at the 30 fps cap a frame is never under 0.75 of the budget, and the detail lowered once (after a
+            // cutscene's loading, say) stayed at 0.6 of lod_scale for good: buildings and objects only close up and
+            // LODs kept near (a PSP-1000 report)
             if (pspDynDrawDistance < pspTune.drawDistance)
                 pspDynDrawDistance *= 1.04f;
             else if (pspDynLodScale < pspTune.lodScale)
