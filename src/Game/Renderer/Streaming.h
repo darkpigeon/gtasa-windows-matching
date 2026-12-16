@@ -303,6 +303,9 @@ public:
     // a model drawn now, and its texture dictionary (CRenderer::AddEntityToRenderList); drawn in the last few seconds
     static void PspMarkSeen(int32 index, float dist);
     static bool PspSeenRecently(int32 index);
+    // the area's (streamarena.cpp) cheapest run of neighbouring blocks of unused models adding up to bytes, its models
+    // let go: their count, 0 when the run was already free, -1 when there's no such run
+    static int32 PspMakeContiguousRoom(uint32 bytes, bool allowSeen);
     static void PspMarkRequested(int32 index);
     static void PspLogRequests();  // the 10-second log: what's waited over 3 s to load (osw_psp.cpp)  // asked for or loaded now (RequestModel, ConvertBufferToObject)
     // the log's: the memory the loaded models and textures take, how many are loaded

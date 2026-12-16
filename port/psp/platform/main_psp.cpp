@@ -682,6 +682,7 @@ extern "C" void *__real_memalign(size_t align, size_t size);
 static volatile int guardDepth;
 volatile int pspAllocDepth;     // inside the allocator now (the freeze report's)
 volatile int pspMemFailures;    // allocations refused so far
+volatile unsigned int pspArenaJoined;  // models let go to join pieces of the streaming's area (the log's)
 volatile int pspSoftAllocDepth; // recoverable mid-frame renderer allocations (skip 1 frame instead of OOM exit)
 volatile bool pspDeferredOomPurge;
 
@@ -954,7 +955,25 @@ static void *GuardedAlloc(const char *call, size_t a, size_t b, size_t align, si
             // the guard once a load: when it found nothing to let go of, the load's other allocations go straight to
             // the heap (it was asked again for each, 1461 times in 8 s with the sound on, 5 ms of every frame)
             static unsigned int gaveUpLoad = ~0u;
-            if (gaveUpLoad != pspArenaLoadSerial) {
+            // the area in pieces with room enough in all (2-4 MB free in pieces of 40-60 KB, after a quarter of an
+            // hour): the unused models between two pieces go (CStreaming::PspMakeContiguousRoom), which joins them,
+            // first those not drawn lately. Letting go of the least used anywhere, as the guard below does, seldom
+            // joins any, and it let go of the models in view
+            if (gaveUpLoad != pspArenaLoadSerial && guardDepth == 0 && sceKernelGetThreadId() == mainThread &&
+                (size_t)pspArenaFreeKB() * 1024 >= size + 64 * 1024) {
+                guardDepth++;
+                for (int pass = 0; p == NULL && pass < 2; pass++) {
+                    int n = CStreaming::PspMakeContiguousRoom((unsigned)(size + align + 64), pass == 1);
+                    if (n < 0)
+                        continue;
+                    rwPspFlushDeferredOnOom();
+                    p = AreaTry(align, size, zero);
+                    if (p)
+                        pspArenaJoined += n;
+                }
+                guardDepth--;
+            }
+            if (p == NULL && gaveUpLoad != pspArenaLoadSerial) {
                 for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
                     p = AreaTry(align, size, zero);
                 if (p == NULL)
@@ -1241,10 +1260,21 @@ static void PspLiteMemoryMaintenance(void)
                 // allocation can never trigger an infinite eviction loop.
                 CCollision::PspFlushColModelCache();
                 rwPspPurgeInstancesOnOom();
-                if (pspTune.streamingKB == 0 && freeNow < StreamMinFreeKB() &&
-                    CStreaming::ms_memoryAvailable > 3584 * 1024)
-                    CStreaming::ms_memoryAvailable -= 256 * 1024;
-                PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 256);
+                if (pspArenaActive() && freeNow >= StreamMinFreeKB()) {
+                    // the area in pieces with room enough: only the unused models between two pieces, not drawn
+                    // lately, go (letting go of the least used, the models in view among them, every 10 s, seldom
+                    // joined any: the buildings standing still around the player went and came back)
+                    int n = CStreaming::PspMakeContiguousRoom(256 * 1024, false);
+                    if (n > 0) {
+                        rwPspFlushDeferredOnOom();
+                        pspArenaJoined += n;
+                    }
+                } else {
+                    if (pspTune.streamingKB == 0 && freeNow < StreamMinFreeKB() &&
+                        CStreaming::ms_memoryAvailable > 3584 * 1024)
+                        CStreaming::ms_memoryAvailable -= 256 * 1024;
+                    PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 256);
+                }
                 defragCooldown = (StreamLargestKB() > largestNow + 32) ? 180 : 300;
             } else if (freeNow < trigger) {
                 PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 0);

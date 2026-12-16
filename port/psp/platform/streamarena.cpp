@@ -30,7 +30,8 @@ struct Block
 {
     uint32_t prevSize;  // the block before's size (0 for the first)
     uint32_t size;      // with the header; bit 0: used
-    uint32_t pad[2];
+    int32_t owner;      // a used block's: the streaming's index of the model it was loaded for (-1 none)
+    int32_t cost;       // pspArenaFindWindow's, while it looks
 };
 struct Links  // in a free block's payload
 {
@@ -48,6 +49,9 @@ uint32_t arenaBytes, freeBytes;
 Block *bins[kBins];
 SceUID lock = -1;
 SceUID arenaThread = -1;
+// the model each nested streaming load is for (pspArenaEnterOwner): its blocks are tagged with it
+const int kOwnerDepth = 8;
+int ownerStack[kOwnerDepth];
 
 inline uint32_t SizeOf(const Block *b) { return b->size & ~15u; }
 inline bool IsUsed(const Block *b) { return (b->size & kUsed) != 0; }
@@ -142,6 +146,9 @@ void *AllocLocked(size_t size, size_t align)
         }
     }
     uint32_t have = SizeOf(b);
+    b->owner = (pspArenaDepth > 0 && pspArenaDepth <= kOwnerDepth && sceKernelGetThreadId() == arenaThread)
+                   ? ownerStack[pspArenaDepth - 1]
+                   : -1;
     if (have - need >= kMinBlock) {
         SetBlock(b, need, true);
         Block *rest = NextOf(b);
@@ -209,13 +216,17 @@ int pspArenaAddRegion(void *p, size_t bytes)
 
 int pspArenaActive(void) { return base != NULL; }
 
-void pspArenaEnter(void)
+void pspArenaEnterOwner(int owner)
 {
+    if (pspArenaDepth < kOwnerDepth)
+        ownerStack[pspArenaDepth] = owner;
     if (pspArenaDepth++ == 0) {
         arenaThread = sceKernelGetThreadId();
         pspArenaLoadSerial++;
     }
 }
+
+void pspArenaEnter(void) { pspArenaEnterOwner(-1); }
 
 void pspArenaLeave(void)
 {
@@ -276,6 +287,68 @@ void pspArenaFree(void *p)
 size_t pspArenaUsable(const void *p)
 {
     return SizeOf(HeaderOf(p)) - kHeader;
+}
+
+// The cheapest run of neighbouring blocks, free or used by models cost() says may go (>= 0; < 0 may not), whose
+// sizes add up to bytes: the models in it, each once, go into owners. A full area is in pieces between models that
+// stay: letting go of the least used ones anywhere (RemoveLeastUsedModel) seldom joins two pieces, and it went on
+// letting go, the models in view among them, while 2-4 MB were free in pieces of 40-60 KB
+int pspArenaFindWindow(unsigned int bytes, int (*cost)(int owner, void *ctx), void *ctx, int *owners, int maxOwners)
+{
+    if (!base || maxOwners <= 0)
+        return -1;
+    Lock();
+    Block *bestFirst = NULL, *bestLast = NULL;
+    long bestCost = 0x7fffffff;
+    uint32_t bestBytes = 0;
+    for (int r = 0; r < numRegions; r++) {
+        Block *first = (Block *)regionBase[r];
+        Block *end = (Block *)(regionEnd[r] - kHeader);  // the sentinel
+        uint32_t sum = 0;
+        long sumCost = 0;
+        for (Block *b = first; b < end; b = NextOf(b)) {
+            int c = 0;
+            if (IsUsed(b)) {
+                c = cost(b->owner, ctx);
+                if (c < 0) {
+                    first = NextOf(b);  // the run starts again after a block that stays
+                    sum = 0;
+                    sumCost = 0;
+                    continue;
+                }
+            }
+            b->cost = c;
+            sum += SizeOf(b);
+            sumCost += c;
+            while (sum >= bytes) {
+                if (sumCost < bestCost || (sumCost == bestCost && sum < bestBytes)) {
+                    bestCost = sumCost;
+                    bestBytes = sum;
+                    bestFirst = first;
+                    bestLast = b;
+                }
+                sum -= SizeOf(first);
+                sumCost -= IsUsed(first) ? first->cost : 0;
+                first = NextOf(first);
+            }
+        }
+    }
+    int n = 0;
+    if (bestFirst) {
+        for (Block *b = bestFirst;; b = NextOf(b)) {
+            if (IsUsed(b)) {
+                int k = 0;
+                while (k < n && owners[k] != b->owner)
+                    k++;
+                if (k == n && n < maxOwners)
+                    owners[n++] = b->owner;
+            }
+            if (b == bestLast)
+                break;
+        }
+    }
+    Unlock();
+    return bestFirst ? n : -1;
 }
 
 int pspArenaSizeKB(void) { return (int)(arenaBytes / 1024); }

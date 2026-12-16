@@ -393,6 +393,14 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   their places in cutscenes. Now rounded 2048ths (under 0.25 mm off), an int16 change past 6 cm, floats past 15.9 m.
   Files converted before keep the old steps (the flag isn't set) until converted again; the log's "ANPV" line counts
   the bones still in them.
+- **Joining the streaming area's pieces** (streamarena.cpp's pspArenaFindWindow, CStreaming::PspMakeContiguousRoom):
+  each block of the area is tagged with the model it was loaded for. After a quarter of an hour the area was in
+  pieces, 2-4 MB free with the largest 40-60 KB, and the memory upkeep let go of the least used models every 10 s
+  (and the guard on each load that didn't fit), the ones in view among them: those seldom joined any pieces, so the
+  buildings around a player standing still went and came back, and some kept their far-away models. Now the cheapest
+  run of neighbouring blocks that adds up to the room asked for is found, free or of models nothing uses (no entity's
+  object, no model's textures, not the mission's), the ones drawn lately left for last, and only those go. The log's
+  "streaming area" line counts them.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
   played, and a track the stream couldn't open (music 0, a missing pack) counts as ready and then over. The intro's
   script waits for its beat track to load after the second cutscene (GET_BEAT_TRACK_STATUS while loading), and with the

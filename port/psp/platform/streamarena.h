@@ -19,6 +19,7 @@ int pspArenaAddRegion(void *p, size_t bytes);
 extern volatile int pspArenaDepth;
 extern volatile unsigned int pspArenaLoadSerial;  // counts the streaming loads (pspArenaEnter at depth 0)
 void pspArenaEnter(void);
+void pspArenaEnterOwner(int owner);  // the same, for this model (the streaming's index): its blocks are tagged with it
 void pspArenaLeave(void);
 int pspArenaWanted(void);  // this allocation is the area's (a streaming load under way on this thread)
 
@@ -31,6 +32,9 @@ size_t pspArenaUsable(const void *p);
 int pspArenaSizeKB(void);
 int pspArenaFreeKB(void);
 int pspArenaLargestKB(void);
+// the cheapest run of neighbouring blocks adding up to bytes, free or of models cost(owner) >= 0 allows: those models,
+// each once, in owners; -1 when there's none (streamarena.cpp)
+int pspArenaFindWindow(unsigned int bytes, int (*cost)(int owner, void *ctx), void *ctx, int *owners, int maxOwners);
 // counts for the log: allocations that didn't fit and went to the heap, and the heap's that went to the area
 extern volatile unsigned int pspArenaToHeap, pspHeapToArena;
 
@@ -40,6 +44,7 @@ extern volatile unsigned int pspArenaToHeap, pspHeapToArena;
 struct PspArenaScope
 {
     PspArenaScope() { pspArenaEnter(); }
+    explicit PspArenaScope(int owner) { pspArenaEnterOwner(owner); }
     ~PspArenaScope() { pspArenaLeave(); }
 };
 #endif

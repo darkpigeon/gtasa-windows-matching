@@ -1128,13 +1128,15 @@ static void PspLogHeartbeat()
     }
     if (pspArenaActive()) {
         // the streaming's own area (streamarena.cpp): its room, and what spilled either way in these 10 s
-        static unsigned lastToHeap, lastToArea;
+        static unsigned lastToHeap, lastToArea, lastJoined;
+        extern volatile unsigned int pspArenaJoined;
         pspLog("streaming area: %d KB, %d KB free, largest free %d KB; %u loads' allocations went to the heap, %u of "
-               "the heap's to the area\n",
+               "the heap's to the area; %u unused models let go to join its pieces\n",
                pspArenaSizeKB(), pspArenaFreeKB(), pspArenaLargestKB(), pspArenaToHeap - lastToHeap,
-               pspHeapToArena - lastToArea);
+               pspHeapToArena - lastToArea, pspArenaJoined - lastJoined);
         lastToHeap = pspArenaToHeap;
         lastToArea = pspHeapToArena;
+        lastJoined = pspArenaJoined;
     }
     if (pspSfxCacheActive()) {
         // the sound effect cache (sfxcache.h) in these 10 s: the sounds found in it, read into it and dropped from it,

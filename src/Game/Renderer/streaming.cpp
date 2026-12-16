@@ -1244,8 +1244,9 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
 #ifdef PLATFORM_PSP
     PspSavedStart(index, true);
     PspMarkRequested(index);
-    // what's made from it comes from the streaming's own area (port/psp/platform/streamarena.cpp), if there's one
-    PspArenaScope pspArena;
+    // what's made from it comes from the streaming's own area (port/psp/platform/streamarena.cpp), if there's one,
+    // tagged with the model (PspMakeContiguousRoom)
+    PspArenaScope pspArena(index);
 #endif
 
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
@@ -1465,7 +1466,7 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
         return false;
     }
 #ifdef PLATFORM_PSP
-    PspArenaScope pspArena;
+    PspArenaScope pspArena(index);
 #endif
 
     memInfo.start = (RwUInt8 *)pBuffer;
@@ -2849,6 +2850,45 @@ void CStreaming::PspLogRequests()
         pspLog("%s; area free %d KB, largest %d KB\n", line, pspArenaActive() ? pspArenaFreeKB() : 0,
                pspArenaActive() ? pspArenaLargestKB() : 0);
     }
+}
+
+// PspMakeContiguousRoom's: may the model a block of the area was loaded for go (>= 0, the dearer the less), or must
+// it stay (< 0): only loaded models and texture dictionaries nothing uses (no entity's object, no model's textures),
+// not the mission's, the scene's or the ones that mustn't be deleted; ones drawn lately only when allowed, and dearer
+static int PspWindowCost(int owner, void *ctx)
+{
+    bool allowSeen = *(bool *)ctx;
+    if (owner < 0 || owner >= RESOURCE_ID_COL)
+        return -1;
+    CStreamingInfo &info = CStreaming::ms_aInfoForModel[owner];
+    if (info.GetStatus() != STRINFO_LOADED ||
+        info.IsFlagSet(STRFLAG_DONTDELETE | STRFLAG_MISSION_REQUIRED | STRFLAG_PRIORITY_LOAD | STRFLAG_LOADSCENE))
+        return -1;
+    if (owner < RESOURCE_ID_TXD)
+    {
+        CBaseModelInfo *pModel = CModelInfo::GetModelInfo(owner);
+        if (!pModel || pModel->GetNumRefs() != 0)
+            return -1;
+    }
+    else if (CTxdStore::GetNumRefs(owner - RESOURCE_ID_TXD) != 0)
+        return -1;
+    if (CStreaming::PspSeenRecently(owner))
+        return allowSeen ? 16 : -1;
+    return 1;
+}
+
+int32 CStreaming::PspMakeContiguousRoom(uint32 bytes, bool allowSeen)
+{
+    if (!pspArenaActive() || ms_pStartLoadedList == NULL)
+        return -1;
+    int owners[64];
+    int n = pspArenaFindWindow(bytes, PspWindowCost, &allowSeen, owners, 64);
+    if (n <= 0)
+        return n;
+    PspRoomScope pspRoom;
+    for (int i = 0; i < n; i++)
+        RemoveModel(owners[i]);
+    return n;
 }
 
 bool CStreaming::PspSeenRecently(int32 index)
