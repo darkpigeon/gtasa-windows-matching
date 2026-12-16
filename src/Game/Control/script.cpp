@@ -4011,6 +4011,45 @@ Int8 CRunningScript::ProcessCommands200To299(Int32 CurrCommand)
     return -1;
 }
 
+#ifdef PLATFORM_PSP
+// The mission script's last commands (the 10-second log, CTheScripts::PspLogMission): a script stuck in a wait loop
+// shows the condition it's waiting on, by its command number and place in the script
+#define PSP_SCRIPT_TRACE 32
+static struct
+{
+    Int32 Offset;
+    Int32 Arg;  // the first argument's value, when it's a number or a variable (0 otherwise)
+    Int16 Command;
+} sPspTrace[PSP_SCRIPT_TRACE];
+static UInt32 sPspTraceNext;
+
+void CTheScripts::PspLogMission()
+{
+    Int32 fade = TheCamera.GetScreenFadeStatus();
+    for (CRunningScript *pScript = pActiveScripts; pScript; pScript = pScript->pNext)
+    {
+        if (!pScript->IsThisAMissionScript)
+            continue;
+        Int32 wait = (Int32)(pScript->ActivateTime - CTimer::GetTimeInMilliseconds());
+        pspLog("script: mission %.8s at %d, wakes in %d ms, condition %d, fade %d, stack %d\n", pScript->ScriptName,
+               (int)(pScript->PCPointer - ScriptSpace), (int)(wait > 0 ? wait : 0), (int)pScript->CmpFlag, (int)fade,
+               (int)pScript->StackDepth);
+    }
+    char line[800];
+    int n = 0;
+    for (UInt32 i = 0; i < PSP_SCRIPT_TRACE && n < (int)sizeof(line) - 24; i++)
+    {
+        UInt32 k = (sPspTraceNext + i) % PSP_SCRIPT_TRACE;
+        if (sPspTrace[k].Command == 0 && sPspTrace[k].Offset == 0)
+            continue;
+        n += snprintf(line + n, sizeof(line) - n, " %d@%d(%d)", (int)sPspTrace[k].Command, (int)sPspTrace[k].Offset,
+                      (int)sPspTrace[k].Arg);
+    }
+    if (n)
+        pspLog("script: the mission's last commands (number@place, oldest first):%s\n", line);
+}
+#endif
+
 Int8 CRunningScript::ProcessOneCommand()
 {
     // the type and the table, declared here as libGTASA's DWARF has them (script.cpp:4547-4548)
@@ -4039,6 +4078,37 @@ Int8 CRunningScript::ProcessOneCommand()
     CurrentCommand = CTheScripts::ReadInt16FromScript(PCPointer);
     NotForLatestExpression = (CurrentCommand & COMMAND_NOT_FLAG) ? TRUE : FALSE;
     CurrentCommand &= COMMAND_ID_MASK;
+#ifdef PLATFORM_PSP
+    if (IsThisAMissionScript)
+    {
+        sPspTrace[sPspTraceNext].Offset = (Int32)(PCPointer - sizeof(Int16) - CTheScripts::ScriptSpace);
+        sPspTrace[sPspTraceNext].Command = CurrentCommand;
+        Int32 Arg = 0;
+        UInt8 *pArg = PCPointer;
+        switch (*pArg)
+        {
+        case ARGLIST_VALUE:
+        case ARGLIST_FLOAT:
+            memcpy(&Arg, pArg + 1, 4);
+            break;
+        case ARGLIST_VALUE8:
+            Arg = (Int8)pArg[1];
+            break;
+        case ARGLIST_VALUE16:
+            Arg = (Int16)(pArg[1] | (pArg[2] << 8));
+            break;
+        case ARGLIST_GLOBAL:
+            memcpy(&Arg, &CTheScripts::ScriptSpace[pArg[1] | (pArg[2] << 8)], 4);
+            break;
+        case ARGLIST_LOCAL:
+            if ((pArg[1] | (pArg[2] << 8)) < (ThisMustBeTheOnlyMissionRunning ? NUM_MISSION_LOCAL_VARIABLES : NUM_LOCAL_VARIABLES))
+                Arg = *GetPointerToLocalVariable(pArg[1] | (pArg[2] << 8));
+            break;
+        }
+        sPspTrace[sPspTraceNext].Arg = Arg;
+        sPspTraceNext = (sPspTraceNext + 1) % PSP_SCRIPT_TRACE;
+    }
+#endif
 
     // A memory-safety fix of PC's own code (#4427, saveB): PC indexes the table by the command / 100 with no test, so a
     // command from 2700 to 32767 calls what lies after its 27 handlers (0x8a61d4: DbgLineColour's 0xffff, then

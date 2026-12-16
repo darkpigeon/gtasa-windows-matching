@@ -1079,7 +1079,8 @@ static void PspLogHeartbeat()
     unsigned now = sceKernelGetSystemTimeLow();
     if (lastUs && now - lastUs < 10000000u)
         return;
-    unsigned frames = CTimer::m_FrameCounter - lastFrame;
+    // (a new game or a load starts the frame counter again)
+    unsigned frames = CTimer::m_FrameCounter >= lastFrame ? CTimer::m_FrameCounter - lastFrame : CTimer::m_FrameCounter;
     float seconds = lastUs ? (now - lastUs) / 1000000.0f : 0.0f;
     lastUs = now;
     lastFrame = CTimer::m_FrameCounter;
@@ -1182,6 +1183,7 @@ static void PspLogHeartbeat()
         gPspArenaEvictions = 0;
     }
     CStreaming::PspLogRequests();
+    CTheScripts::PspLogMission();
     // the streaming's churn in these 10 seconds (streaming.cpp's counters): loads, removals (to make room: the budget
     // full), what came back within 20 s of going, the entities' models let go for room, and the waits for loading
     {

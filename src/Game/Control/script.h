@@ -708,6 +708,9 @@ class CTheScripts
 public:
     static CRunningScript ScriptsArray[NUM_SCRIPTS];
     static CRunningScript *pActiveScripts;
+#ifdef PLATFORM_PSP
+    static void PspLogMission();  // the 10-second log: the mission script's place and last commands (osw_psp.cpp)
+#endif
     static CRunningScript *pIdleScripts;
     static UInt8 ScriptSpace[SIZE_SCRIPT_SPACE];
     static Int32 LocalVariablesForCurrentMission[NUM_MISSION_LOCAL_VARIABLES];
