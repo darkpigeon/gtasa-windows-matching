@@ -355,6 +355,9 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   sound effect playing gets. The game reads the rate from the header: nothing changes in it.
 - **The PSP-1000's music buffers** (`AEStreamingChannel.h`): each half of the stream's buffer is 0.5 s at 48 kHz
   (PC's 2 s), so the buffer and the read buffer take 288 KB instead of 1152; the stream thread refills every 5 ms.
+- **Driving lookahead** (`drive_lookahead`, on by default; from the Nintendo DS port of SA, jans-gtasands): in a
+  vehicle at 10 m/s or more, every 4th frame CStreaming::Update asks for the models round the point 0.6 s ahead (35 m
+  at most) too, after the camera's, unless the streaming is very busy.
 - **The PSP's volatile 4 MB** (`extra_memory`, the PSP-1000's default 1): the memory partition the system borrows
   to sleep (0x08400000) is locked at stream.ini time and added to the streaming's area as a second region; the PSP's
   sleep is held off while the game runs (scePowerLock, as DaedalusX64 does: the system waits for the unlock to

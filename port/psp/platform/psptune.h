@@ -45,7 +45,8 @@ struct PspTune
     int logMode;            // gta_sa_log.txt: 0 none, 1 buffered, 2 every line at once
     int loadingPictures;
     int streamArenaKB;
-    int extraMemory;        // the PSP's volatile 4 MB for the streaming's area (the PSP can't sleep while it runs)      // the streaming's own area: -1 none, 0 the build's choice, or KB
+    int extraMemory;
+    int driveLookahead;     // in a moving vehicle, the models ahead asked for too (0.6 s ahead, up to 35 m)        // the PSP's volatile 4 MB for the streaming's area (the PSP can't sleep while it runs)      // the streaming's own area: -1 none, 0 the build's choice, or KB
     int loadingMusic;       // 1 the loading tune, 0 none (its two halves not read into the sound slots either)    // 1 the loading screens' pictures (loadscs.txd), 0 black with the bar
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
                             // looks behind

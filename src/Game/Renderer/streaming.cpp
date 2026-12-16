@@ -599,6 +599,30 @@ void CStreaming::Update()
         }
         else if (CGame::currArea == AREA_MAIN_MAP)
             AddLodsToRequestList(TheCamera.GetPosition(), 0);
+#ifdef PLATFORM_PSP
+        // Driving lookahead (the Nintendo DS port of SA, jhelb1993/jans-gtasands, leads its streaming window 0.6 s
+        // ahead of a moving vehicle, 35 m at most): every 4th frame, at 10 m/s or more, the models round the point
+        // the player's vehicle will reach are asked for too, after the camera's, so they're in when it gets there.
+        // The move speed is in metres a 1/50 s step
+        if (pspTune.driveLookahead && height < STREAMING_HIGH_CAMERA_HEIGHT && CGame::currArea == AREA_MAIN_MAP &&
+            (CTimer::m_FrameCounter & 3) == 2 && !IsVeryBusy())
+        {
+            CVehicle *pVehicle = FindPlayerVehicle();
+            if (pVehicle)
+            {
+                CVector speed = pVehicle->GetMoveSpeed();
+                speed.z = 0.0f;
+                float perStep = speed.Magnitude();
+                if (perStep > 0.2f)
+                {
+                    float ahead = perStep * 50.0f * 0.6f;
+                    if (ahead > 35.0f)
+                        ahead = 35.0f;
+                    AddModelsToRequestList(TheCamera.GetPosition() + speed * (ahead / perStep), 0);
+                }
+            }
+        }
+#endif
     }
 
     if ((CTimer::m_FrameCounter & 127) == 106)

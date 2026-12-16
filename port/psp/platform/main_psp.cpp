@@ -328,6 +328,7 @@ static void TuneDefaults(PspTune *t)
     t->loadingPictures = 0;
     t->loadingMusic = 0;
     t->streamArenaKB = 0;
+    t->driveLookahead = 1;
 #ifdef GTASA_PSP_LITE
     t->extraMemory = 1;
 #else
@@ -382,6 +383,7 @@ static const TuneKey tuneKeys[] = {
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
     {"loading_pictures", NULL, &pspTune.loadingPictures, "0 the loading screen is black with its bar, and its pictures' memory (about 1 MB, kept all game on PC) goes to the streaming; 1 PC's pictures"},
     {"stream_arena_kb", NULL, &pspTune.streamArenaKB, "the streamed models' and textures' own area of memory, so dropping them doesn't cut the rest into pieces: 0 the build's choice (the PSP-1000's: what's free when the game loads less 3.5 MB; the other's: none), -1 none, or its size in KB"},
+    {"drive_lookahead", NULL, &pspTune.driveLookahead, "1 in a moving vehicle the models 0.6 s ahead (up to 35 m) are asked for too, so less pops in while driving; 0 only around the camera, as PC"},
     {"extra_memory", NULL, &pspTune.extraMemory, "1 the PSP's spare 4 MB (its volatile memory) go to the streamed models and textures, but the PSP can't sleep while the game runs (the power switch does nothing; quit from the HOME menu); 0 off, sleep works (the PSP-1000's default 1, the other's 0)"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
