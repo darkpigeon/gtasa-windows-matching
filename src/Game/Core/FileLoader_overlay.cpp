@@ -1,4 +1,7 @@
 #include "FileLoader.h"
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include <string>
 #include <vector>
 #include "Debug.h"
@@ -524,6 +527,9 @@ int32 CFileLoader::LoadObject(const char *pLine)
     pModelInfo->SetModelName(name);
     pModelInfo->SetTexDictionary(txdName);
     SetAtomicModelInfoFlags(pModelInfo, flags);
+#ifdef PLATFORM_PSP
+    pspNoteWireModel(modelIndex, name);  // hide_wires (main_psp.cpp)
+#endif
 
     return modelIndex;
 }

@@ -1,3 +1,4 @@
+#include <ctype.h>
 // The PSP port's entry point and its housekeeping: the module's info, the CPU's clock, the log, the performance
 // settings (psptune.h), the memory guard, the fast angle reduction for sinf/cosf, and auto quality. The game's own
 // start is osw_psp.cpp's PortMain (PC's WinMain). Much of this follows reVC-psp's src/skel/psp/psp.cpp.
@@ -332,9 +333,11 @@ static void TuneDefaults(PspTune *t)
 #ifdef GTASA_PSP_LITE
     t->extraMemory = 1;
     t->sfxCacheKB = -1;
+    t->hideWires = 1;
 #else
     t->extraMemory = 0;
     t->sfxCacheKB = -1;
+    t->hideWires = 0;
 #endif
     t->logMode = 1;
 }
@@ -387,6 +390,7 @@ static const TuneKey tuneKeys[] = {
     {"stream_arena_kb", NULL, &pspTune.streamArenaKB, "the streamed models' and textures' own area of memory, so dropping them doesn't cut the rest into pieces: 0 the build's choice (the PSP-1000's: what's free when the game loads less 3.5 MB; the other's: none), -1 none, or its size in KB"},
     {"drive_lookahead", NULL, &pspTune.driveLookahead, "1 in a moving vehicle the models 0.6 s ahead (up to 35 m) are asked for too, so less pops in while driving; 0 only around the camera, as PC"},
     {"extra_memory", NULL, &pspTune.extraMemory, "1 the PSP's spare 4 MB (its volatile memory) go to the streamed models and textures, but the PSP can't sleep while the game runs (the power switch does nothing; quit from the HOME menu); 0 off, sleep works (the PSP-1000's default 1, the other's 0)"},
+    {"hide_wires", NULL, &pspTune.hideWires, "1 the overhead wires and cables (telegraph and power lines between the poles) aren't loaded or drawn, for more memory and fewer draws; the poles, fences, bins and the rest of the street stay (the PSP-1000's default 1, the other's 0); 0 drawn as PC"},
     {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB, "the sound effects: -1 the build's choice (the PSP-1000's: a 384 KB cache the sounds are read into when they're played, in place of the whole sound banks' 1-2 MB; the other's: whole banks), 0 whole banks as PC, or the cache's size in KB (a sound bigger than it isn't played; the log says)"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
@@ -1381,4 +1385,50 @@ int main(int argc, char **argv)
     pspLogFlush();
     sceKernelExitGame();
     return result;
+}
+
+// hide_wires: the overhead wires' and cables' models, by name. SA's are *wires*, *telewire*, *telwire*, cables*,
+// *powercable*, *tellines*, *teline* (LS's scumwires and lawnwires, LV's vegastwires and vgsewires, SF's wires_NN_sfs and
+// cables, the country's cuntwwires and w_townwires, the desert's des_powercable and pylon_wires, the countryside's cn_teline and sw_teline, and their LODs; the
+// poles and pylons stay). Not
+// the ground's: bwire_fence (barbed wire fences), cj_cableroll and nt_cablebox
+#define PSP_WIRE_MODELS 20000
+static unsigned char pspWireModels[PSP_WIRE_MODELS / 8];
+static int pspWireCount;
+
+static bool PspNameHas(const char *name, const char *part)
+{
+    size_t n = strlen(part);
+    for (const char *p = name; *p; p++) {
+        size_t i = 0;
+        while (i < n && p[i] && tolower((unsigned char)p[i]) == part[i])
+            i++;
+        if (i == n)
+            return true;
+    }
+    return false;
+}
+
+void pspNoteWireModel(int modelIndex, const char *name)
+{
+    if (!pspTune.hideWires || modelIndex < 0 || modelIndex >= PSP_WIRE_MODELS || !name)
+        return;
+    bool wire = PspNameHas(name, "wire") || PspNameHas(name, "cables") || PspNameHas(name, "powercable") ||
+                PspNameHas(name, "tellines") || PspNameHas(name, "teline");
+    if (wire && (PspNameHas(name, "bwire") || PspNameHas(name, "fence") || PspNameHas(name, "cableroll") ||
+                 PspNameHas(name, "cablebox")))
+        wire = false;
+    if (!wire)
+        return;
+    if (!(pspWireModels[modelIndex >> 3] & (1 << (modelIndex & 7)))) {
+        pspWireModels[modelIndex >> 3] |= (unsigned char)(1 << (modelIndex & 7));
+        if (++pspWireCount <= 3 || (pspWireCount % 50) == 0)
+            pspLog("hide_wires: %d wire models so far (%s, %d)\n", pspWireCount, name, modelIndex);
+    }
+}
+
+bool pspIsWireModel(int modelIndex)
+{
+    return modelIndex >= 0 && modelIndex < PSP_WIRE_MODELS &&
+           (pspWireModels[modelIndex >> 3] & (1 << (modelIndex & 7)));
 }

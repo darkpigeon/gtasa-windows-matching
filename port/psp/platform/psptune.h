@@ -47,6 +47,7 @@ struct PspTune
     int streamArenaKB;
     int extraMemory;
     int driveLookahead;     // in a moving vehicle, the models ahead asked for too (0.6 s ahead, up to 35 m)        // the PSP's volatile 4 MB for the streaming's area (the PSP can't sleep while it runs)      // the streaming's own area: -1 none, 0 the build's choice, or KB
+    int hideWires;          // the overhead wires and cables (telegraph, power lines) not loaded or drawn
     int sfxCacheKB;         // the sound effect cache (sfxcache.h): -1 the build's choice, 0 whole banks (PC's way), or KB
     int loadingMusic;       // 1 the loading tune, 0 none (its two halves not read into the sound slots either)    // 1 the loading screens' pictures (loadscs.txd), 0 black with the bar
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
@@ -59,6 +60,10 @@ extern float pspDynDrawDistance;
 extern float pspDynLodScale;
 
 void pspLoadTune(void);
+// hide_wires: a model is an overhead wire or cable by its name (the IDE's), its objects are hidden when placed
+void pspNoteWireModel(int modelIndex, const char *name);
+bool pspIsWireModel(int modelIndex);
+
 void pspApplyTune(void);  // the densities and detail, at the start of play
 int pspStreamingBudget(void);  // bytes for CStreaming's models and textures
 void pspMemMark(const char *what);  // logs the heap's use

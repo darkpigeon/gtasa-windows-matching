@@ -1,4 +1,7 @@
 #include "FileLoader.h"
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "FileMgr.h"
 #include "KeyGen.h"
 #include "ModelIndices.h"
@@ -1037,6 +1040,12 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
 
     pEntity->SetAreaCode(pObject->aaf.areacode);
     pEntity->SetLodIndex(pObject->lodIndex);
+#ifdef PLATFORM_PSP
+    // hide_wires: an overhead wire or cable is placed hidden, so it's neither streamed in nor drawn (streaming.cpp
+    // and Renderer.cpp go by bIsVisible)
+    if (pspIsWireModel(pObject->instanceIndex))
+        pEntity->m_nFlags.bIsVisible = false;
+#endif
 
     if (pObject->instanceIndex == MI_TRAINCROSSING)
     {

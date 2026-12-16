@@ -355,6 +355,12 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   sound effect playing gets. The game reads the rate from the header: nothing changes in it.
 - **The PSP-1000's music buffers** (`AEStreamingChannel.h`): each half of the stream's buffer is 0.5 s at 48 kHz
   (PC's 2 s), so the buffer and the read buffer take 288 KB instead of 1152; the stream thread refills every 5 ms.
+- **Overhead wires hidden** (`hide_wires`, the PSP-1000's default 1, the other's 0; the street-clutter idea of the
+  Nintendo DS port of SA, kept to what hangs overhead): the models named like SA's wires and cables (*wire*, cables*,
+  *powercable*, *tellines*, *teline*: telegraph and power lines in all three cities and the countryside, 185 models
+  and their LODs) are noted as the IDEs load, and their objects placed hidden, so they're neither streamed in nor
+  drawn. Barbed wire fences, cable rolls and cable boxes don't count; the poles, pylons, bins, bags and the rest of
+  the street stay. `hide_wires 0` draws them as PC.
 - **Sound effect cache** (`sfx_cache_kb`, the PSP-1000's default -1 = 384 KB; the full build's whole banks; from the
   Nintendo DS port of SA, jans-gtasands): the bank slots get only their banks' headers, and each sound is read from
   its pack into a 384 KB ring (port/psp/platform/sfxcache.cpp) the first time it's played, in place of the whole
