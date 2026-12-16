@@ -73,6 +73,7 @@
 #include "Audio/AudioEngine.h"
 #include "Renderer/PostEffects.h"
 #include "psptune.h"
+#include "streamarena.h"
 #include "pspvfpu.h"
 
 // ---- osw.cpp's globals that other units read (osw.h, win.h) ----
@@ -1119,6 +1120,16 @@ static void PspLogHeartbeat()
         pspLog("files: %d open; the streaming opened its images' files %u times\n", (int)pspFilesOpen,
                opens - lastOpens);
         lastOpens = opens;
+    }
+    if (pspArenaActive()) {
+        // the streaming's own area (streamarena.cpp): its room, and what spilled either way in these 10 s
+        static unsigned lastToHeap, lastToArea;
+        pspLog("streaming area: %d KB, %d KB free, largest free %d KB; %u loads' allocations went to the heap, %u of "
+               "the heap's to the area\n",
+               pspArenaSizeKB(), pspArenaFreeKB(), pspArenaLargestKB(), pspArenaToHeap - lastToHeap,
+               pspHeapToArena - lastToArea);
+        lastToHeap = pspArenaToHeap;
+        lastToArea = pspHeapToArena;
     }
     if (pspHeapSamples) {
         pspLog("memory: least free %d KB in the last 10 s (at %.2f s), %d KB since play started; largest free block "

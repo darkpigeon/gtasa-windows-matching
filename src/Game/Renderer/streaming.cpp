@@ -155,6 +155,10 @@ bool CStreaming::ms_disableStreaming;
 CStreamingInfo CStreaming::ms_aInfoForModel[NUM_RESOURCE_IDS];
 
 #ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/streamarena.h"
+#endif
+
+#ifdef PLATFORM_PSP
 // The streaming's churn for the PSP's log (port/psp/platform/osw_psp.cpp's heartbeat, every 10 seconds): what was
 // loaded, what was removed (and how much of that to make room), what came back soon after it went (the churn of a
 // full budget), the entities' models let go for room, and the waits for loading (LoadAllRequestedModels: the game
@@ -1193,6 +1197,8 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     memInfo.length = size * CDSTREAM_SECTOR_SIZE;
 #ifdef PLATFORM_PSP
     PspSavedStart(index, true);
+    // what's made from it comes from the streaming's own area (port/psp/platform/streamarena.cpp), if there's one
+    PspArenaScope pspArena;
 #endif
 
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
@@ -1411,6 +1417,9 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
             CModelInfo::GetModelInfo(index)->RemoveRef();
         return false;
     }
+#ifdef PLATFORM_PSP
+    PspArenaScope pspArena;
+#endif
 
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
@@ -2425,11 +2434,21 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly, uint32 ignoreF
     CPlayerPed *pPlayerPed = FindPlayerPed();
     float farPlane = RwCameraGetFarClipPlane(TheCamera.m_pRwCamera);
 
+#ifdef PLATFORM_PSP
+    // the first pass leaves the entities whose model was drawn in the last few seconds (PspSeenRecently)
+    for (int32 pspPass = 0; pspPass < 2; pspPass++)
+    {
+    pLastLink = ms_rwObjectInstances.GetLast()->GetPrevious();
+#endif
     while (pLastLink != ms_rwObjectInstances.GetFirst())
     {
         CEntity *pEntity = pLastLink->item;
         pLastLink = pLastLink->GetPrevious();
 
+#ifdef PLATFORM_PSP
+        if (pspPass == 0 && PspSeenRecently(pEntity->GetModelIndex()))
+            continue;
+#endif
         if (!pEntity->m_nFlags.bImBeingRendered && !pEntity->m_nFlags.bStreamingDontDelete)
         {
             int32 index = pEntity->GetModelIndex();
@@ -2477,6 +2496,9 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly, uint32 ignoreF
             }
         }
     }
+#ifdef PLATFORM_PSP
+    }
+#endif
 
     return false;
 }
@@ -2700,16 +2722,40 @@ int32 CStreaming::PspModelsLoaded()
     return n;
 }
 
+// Dropping for room: a model drawn in the last few seconds goes only when nothing older is left to go (the
+// PSP-1000's log: 186-432 models a 10 seconds were loaded again within 20 s of going, the camera turned back to them).
+// The clock counts 64 ms steps, the game's time; a stamp is kept odd, so 0 is "never"
+static const uint32 kPspKeepSeenMs = 5000;
+static inline uint16 PspSeenClock() { return (uint16)((CTimer::GetTimeInMilliseconds() >> 6) | 1); }
+
+void CStreaming::PspMarkSeen(int32 index)
+{
+    uint16 now = PspSeenClock();
+    ms_aInfoForModel[index].m_pspSeen = now;
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
+    if (pModelInfo && pModelInfo->GetTexDictionary() >= 0)
+        ms_aInfoForModel[RESOURCE_ID_TXD + pModelInfo->GetTexDictionary()].m_pspSeen = now;
+}
+
+bool CStreaming::PspSeenRecently(int32 index)
+{
+    uint16 seen = ms_aInfoForModel[index].m_pspSeen;
+    return seen && (uint16)(PspSeenClock() - seen) < (uint16)(kPspKeepSeenMs >> 6);
+}
+
 bool CStreaming::PspRemoveLeastUsedLod(uint32 ignoreFlags)
 {
     // (the memory guard can be called before CStreaming::Init has set the lists up: nothing to let go of yet)
     if (ms_pStartLoadedList == NULL || ms_pEndLoadedList == NULL)
         return false;
     PspRoomScope pspRoom;
+    for (int32 pass = 0; pass < 2; pass++)
     for (CStreamingInfo *pInfo = ms_pEndLoadedList->GetPrev(); pInfo != ms_pStartLoadedList; pInfo = pInfo->GetPrev())
     {
         int32 index = (int32)(pInfo - ms_aInfoForModel);
         if (pInfo->IsFlagSet(ignoreFlags) || index >= RESOURCE_ID_TXD)
+            continue;
+        if (pass == 0 && PspSeenRecently(index))
             continue;
         CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
         if (pModelInfo && pModelInfo->GetIsLod() && pModelInfo->GetNumRefs() == 0)
@@ -2766,6 +2812,11 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
     CStreamingInfo *pToDelete;
     int32 index;
 
+#ifdef PLATFORM_PSP
+    // the first pass leaves what was drawn in the last few seconds (PspSeenRecently)
+    for (int32 pspPass = 0; pspPass < 2; pspPass++)
+    {
+#endif
     pToDelete = ms_pEndLoadedList->GetPrev();
     while (pToDelete != ms_pStartLoadedList)
     {
@@ -2775,6 +2826,13 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
             pToDelete = pToDelete->GetPrev();
             continue;
         }
+#ifdef PLATFORM_PSP
+        if (pspPass == 0 && PspSeenRecently(index))
+        {
+            pToDelete = pToDelete->GetPrev();
+            continue;
+        }
+#endif
         if (index < RESOURCE_ID_TXD)
         {
             if (CModelInfo::GetModelInfo(index)->GetNumRefs() == 0)
@@ -2812,6 +2870,9 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
         }
         pToDelete = pToDelete->GetPrev();
     }
+#ifdef PLATFORM_PSP
+    }
+#endif
 
     if (TheCamera.GetPosition().z - TheCamera.CalculateGroundHeight(0) > STREAMING_HIGH_CAMERA_HEIGHT)
     {

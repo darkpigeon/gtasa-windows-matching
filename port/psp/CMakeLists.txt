@@ -176,7 +176,7 @@ target_link_libraries(gta_sa PRIVATE gtasa_psp_flags
 # the memory guard and the fast angle reduction (platform/main_psp.cpp), and the cached display list's write-back
 # (renderer/rwpsp_device.cpp), as reVC-psp does them
 target_link_options(gta_sa PRIVATE
-  -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign
+  -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=free
   -Wl,--wrap=sinf -Wl,--wrap=cosf -Wl,--wrap=sceGeListUpdateStallAddr
   -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoClose -Wl,--wrap=sceIoDclose -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoChdir -Wl,--wrap=sceIoWrite
   -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/gta_sa.map)

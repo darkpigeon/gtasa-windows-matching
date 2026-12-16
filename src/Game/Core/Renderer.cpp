@@ -727,6 +727,9 @@ void CRenderer::ScanWorld()
 
 void CRenderer::AddEntityToRenderList(CEntity *pEntity, float dist)
 {
+#ifdef PLATFORM_PSP
+    CStreaming::PspMarkSeen(pEntity->GetModelIndex());
+#endif
     CModelInfo::GetModelInfo(pEntity->GetModelIndex())->SetHasBeenPreRendered(false);
 
     if (pEntity->m_nFlags.bDistanceFade)

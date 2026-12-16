@@ -3,6 +3,7 @@
 // start is osw_psp.cpp's PortMain (PC's WinMain). Much of this follows reVC-psp's src/skel/psp/psp.cpp.
 #include "platform.h"
 #include "psptune.h"
+#include "streamarena.h"
 
 #include <pspfpu.h>
 #include <pspkernel.h>
@@ -324,6 +325,7 @@ static void TuneDefaults(PspTune *t)
     t->aimButtons = 1;
     t->loadingPictures = 0;
     t->loadingMusic = 0;
+    t->streamArenaKB = 0;
     t->logMode = 1;
 }
 
@@ -372,6 +374,7 @@ static const TuneKey tuneKeys[] = {
     {"log", NULL, &pspTune.logMode, "0 no log, 1 User Files/gta_sa_log.txt written every 2 seconds (every line while starting and loading), 2 every line at once (to find what led to a crash; slower)"},
     {"lod_first", NULL, &pspTune.lodFirst, "1 unused far-away (LOD) models are let go of first when memory runs short, 0 off"},
     {"loading_pictures", NULL, &pspTune.loadingPictures, "0 the loading screen is black with its bar, and its pictures' memory (about 1 MB, kept all game on PC) goes to the streaming; 1 PC's pictures"},
+    {"stream_arena_kb", NULL, &pspTune.streamArenaKB, "the streamed models' and textures' own area of memory, so dropping them doesn't cut the rest into pieces: 0 the build's choice (the PSP-1000's: what's free when the game loads less 3.5 MB; the other's: none), -1 none, or its size in KB"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/cross/square/circle aim (the right stick up/down/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; L tapped twice is L1 (the camera behind, held: the stats); 0 the buttons stay themselves with R and L, and one tap of L is L1"},
@@ -482,6 +485,7 @@ int pspFreeHeapKB(void)
 }
 
 extern "C" void *__real_malloc(size_t size);
+extern "C" void __real_free(void *p);
 
 int pspLargestFreeKB(void)
 {
@@ -493,7 +497,7 @@ int pspLargestFreeKB(void)
         int mid = (low + high + 1) / 2;
         void *p = __real_malloc((size_t)mid * 1024);
         if (p) {
-            free(p);
+            __real_free(p);
             low = mid;
         } else
             high = mid - 1;
@@ -547,6 +551,36 @@ int pspStreamingBudget(void)
         return initialStreamingBudget;
     }
     int free = pspFreeHeapKB();
+    // The streaming's own area (streamarena.cpp): made now, while the heap is still in one piece. The PSP-1000's
+    // leaves 3.5 MB for the rest (from stream.ini to the start of play it took 1.7 MB more, and in play up to 2.6 MB,
+    // the emergency reserve's 512 KB included); either overflows into the other when it's full
+    int arenaKB = pspTune.streamArenaKB;
+#ifdef GTASA_PSP_LITE
+    if (arenaKB == 0)
+        arenaKB = free - 3584;
+#else
+    if (arenaKB == 0)
+        arenaKB = -1;
+#endif
+    if (arenaKB > 0 && !pspArenaActive()) {
+        if (arenaKB > free - 1024)
+            arenaKB = free - 1024;
+        if (arenaKB >= 2048 && pspArenaInit((size_t)arenaKB * 1024))
+            pspLog("streaming area: %d KB of its own (heap free %d KB, %d KB left for the rest)\n", pspArenaSizeKB(),
+                   free, pspFreeHeapKB());
+        else
+            pspLog("streaming area: none (%d KB asked, heap free %d KB)\n", arenaKB, free);
+    }
+    if (pspArenaActive()) {
+        // the area less 1 MB to start with; the memory upkeep (PspLiteFollowFreeMemory) follows what's free in it
+        int budget = pspArenaSizeKB() - 1024 - pspTune.spareKB;
+        if (budget < 2048)
+            budget = 2048;
+        pspLog("streaming budget: %d KB (its area %d KB, %d KB free in it)\n", budget, pspArenaSizeKB(),
+               pspArenaFreeKB());
+        initialStreamingBudget = budget * 1024;
+        return initialStreamingBudget;
+    }
     // the fixed data still to come after stream.ini is read (the IPLs' buildings, the paths, the collision's boxes),
     // the audio's and a reserve, then spare_kb
 #ifdef GTASA_PSP_LITE
@@ -819,10 +853,54 @@ static bool MemFailed(int attempt)
     return false;
 }
 
-extern "C" void *__wrap_malloc(size_t size)
+// The allocations, with the streaming's own area (streamarena.cpp): inside a streaming load on the main thread they
+// come from the area first; when it's full the guard lets models go (which frees room in it) and it's tried again,
+// then the heap. Anything else comes from the heap first, then the area when the heap has no room; then the guard.
+static void *HeapTry(size_t align, size_t size, bool zero)
+{
+    if (zero)
+        return __real_calloc(1, size);
+    return align > 8 ? __real_memalign(align, size) : __real_malloc(size);
+}
+
+static void *AreaTry(size_t align, size_t size, bool zero)
+{
+    void *p = pspArenaAlloc(size, align);
+    if (p && zero)
+        memset(p, 0, size);
+    return p;
+}
+
+static void *GuardedAlloc(const char *call, size_t a, size_t b, size_t align, size_t size, bool zero, void *caller)
 {
     pspAllocDepth++;
-    void *p = __real_malloc(size);
+    void *p = NULL;
+    if (pspArenaWanted()) {
+        p = AreaTry(align, size, zero);
+        if (p == NULL && size) {
+            static int logged;
+            if (logged < 10) {
+                logged++;
+                pspLog("memory: the streaming's area had no room for %u bytes (%d KB free in it, largest %d KB): "
+                       "models let go%s\n",
+                       (unsigned)size, pspArenaFreeKB(), pspArenaLargestKB(), logged == 10 ? " (no more logged)" : "");
+            }
+            for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+                p = AreaTry(align, size, zero);
+            if (p == NULL) {
+                p = HeapTry(align, size, zero);
+                if (p)
+                    pspArenaToHeap++;
+            }
+        }
+    } else {
+        p = HeapTry(align, size, zero);
+        if (p == NULL && size && pspArenaActive()) {
+            p = AreaTry(align, size, zero);
+            if (p)
+                pspHeapToArena++;
+        }
+    }
     if (p == NULL && size) {
 #ifdef GTASA_PSP_LITE
         if (pspSoftAllocDepth > 0) {
@@ -831,95 +909,85 @@ extern "C" void *__wrap_malloc(size_t size)
             return NULL;
         }
 #endif
-        LogRefusal("malloc", size, (size_t)-1, __builtin_return_address(0));
-        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
-            p = __real_malloc(size);
+        LogRefusal(call, a, b, caller);
+        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++) {
+            p = HeapTry(align, size, zero);
+            if (p == NULL)
+                p = AreaTry(align, size, zero);
+        }
         if (p == NULL)
-            p = __real_malloc(size);  // one final try after LogRefusal/eviction coalescing
+            p = HeapTry(align, size, zero);  // one final try after LogRefusal/eviction coalescing
+        if (p == NULL)
+            p = AreaTry(align, size, zero);
     }
     pspAllocDepth--;
 #ifdef GTASA_PSP_LITE
-    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
-        PspLiteOomFailSafe("unrecoverable malloc failure", size);
+    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId()) {
+        char reason[48];
+        snprintf(reason, sizeof(reason), "unrecoverable %s failure", call);
+        PspLiteOomFailSafe(reason, size);
+    }
 #endif
     return p;
+}
+
+extern "C" void *__wrap_malloc(size_t size)
+{
+    return GuardedAlloc("malloc", size, (size_t)-1, 8, size, false, __builtin_return_address(0));
 }
 
 extern "C" void *__wrap_calloc(size_t n, size_t size)
 {
-    pspAllocDepth++;
-    void *p = __real_calloc(n, size);
-    if (p == NULL && n && size) {
-#ifdef GTASA_PSP_LITE
-        if (pspSoftAllocDepth > 0) {
-            pspDeferredOomPurge = true;
-            pspAllocDepth--;
-            return NULL;
-        }
-#endif
-        LogRefusal("calloc", n, size, __builtin_return_address(0));
-        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
-            p = __real_calloc(n, size);
-        if (p == NULL)
-            p = __real_calloc(n, size);
-    }
-    pspAllocDepth--;
-#ifdef GTASA_PSP_LITE
-    if (p == NULL && n && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
-        PspLiteOomFailSafe("unrecoverable calloc failure", n * size);
-#endif
-    return p;
-}
-
-extern "C" void *__wrap_realloc(void *ptr, size_t size)
-{
-    pspAllocDepth++;
-    void *p = __real_realloc(ptr, size);
-    if (p == NULL && size) {
-#ifdef GTASA_PSP_LITE
-        if (pspSoftAllocDepth > 0) {
-            pspDeferredOomPurge = true;
-            pspAllocDepth--;
-            return NULL;
-        }
-#endif
-        LogRefusal("realloc", size, (size_t)-1, __builtin_return_address(0));
-        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
-            p = __real_realloc(ptr, size);
-        if (p == NULL)
-            p = __real_realloc(ptr, size);
-    }
-    pspAllocDepth--;
-#ifdef GTASA_PSP_LITE
-    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
-        PspLiteOomFailSafe("unrecoverable realloc failure", size);
-#endif
-    return p;
+    if (n && size > (size_t)-1 / n)
+        return NULL;
+    return GuardedAlloc("calloc", n, size, 8, n * size, true, __builtin_return_address(0));
 }
 
 extern "C" void *__wrap_memalign(size_t align, size_t size)
 {
-    pspAllocDepth++;
-    void *p = __real_memalign(align, size);
-    if (p == NULL && size) {
-#ifdef GTASA_PSP_LITE
-        if (pspSoftAllocDepth > 0) {
-            pspDeferredOomPurge = true;
-            pspAllocDepth--;
-            return NULL;
-        }
-#endif
-        LogRefusal("memalign", align, size, __builtin_return_address(0));
-        for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
-            p = __real_memalign(align, size);
-        if (p == NULL)
-            p = __real_memalign(align, size);
+    return GuardedAlloc("memalign", align, size, align, size, false, __builtin_return_address(0));
+}
+
+extern "C" void __wrap_free(void *p)
+{
+    if (pspArenaOwns(p))
+        pspArenaFree(p);
+    else
+        __real_free(p);
+}
+
+extern "C" void *__wrap_realloc(void *ptr, size_t size)
+{
+    if (ptr == NULL)
+        return GuardedAlloc("realloc", size, (size_t)-1, 8, size, false, __builtin_return_address(0));
+    if (size == 0) {
+        __wrap_free(ptr);
+        return NULL;
     }
+    // a block of the area: kept if it's big enough, else moved to a new one (the area or the heap, as any other)
+    if (pspArenaOwns(ptr)) {
+        size_t have = pspArenaUsable(ptr);
+        if (size <= have)
+            return ptr;
+        void *p = GuardedAlloc("realloc", size, (size_t)-1, 8, size, false, __builtin_return_address(0));
+        if (p) {
+            memcpy(p, ptr, have);
+            pspArenaFree(ptr);
+        }
+        return p;
+    }
+    pspAllocDepth++;
+    void *p = __real_realloc(ptr, size);
     pspAllocDepth--;
-#ifdef GTASA_PSP_LITE
-    if (p == NULL && size && guardDepth == 0 && logOwner != sceKernelGetThreadId())
-        PspLiteOomFailSafe("unrecoverable memalign failure", size);
-#endif
+    if (p)
+        return p;
+    // the heap can't grow it: a new block anywhere, the old copied over
+    size_t have = malloc_usable_size(ptr);
+    p = GuardedAlloc("realloc", size, (size_t)-1, 8, size, false, __builtin_return_address(0));
+    if (p) {
+        memcpy(p, ptr, have < size ? have : size);
+        __real_free(ptr);
+    }
     return p;
 }
 
@@ -955,6 +1023,12 @@ void pspLogPoolFull(int size, int slotBytes)
 }
 
 #ifdef GTASA_PSP_LITE
+// What the streaming's memory has free: its own area's when it has one (streamarena.cpp), else the heap's; and the
+// least it keeps free (the heap's was sized for dlmalloc's pieces, the area's merges its own)
+static int StreamFreeKB(void) { return pspArenaActive() ? pspArenaFreeKB() : pspFreeHeapKB(); }
+static int StreamLargestKB(void) { return pspArenaActive() ? pspArenaLargestKB() : pspLargestFreeKB(); }
+static int StreamMinFreeKB(void) { return pspArenaActive() ? 384 : PSP_LITE_MIN_FREE_KB; }
+
 // Ported from reVC-psp's followFreeMemory() + memoryMaintenance(): dynamically adjust CStreaming::ms_memoryAvailable
 // to real free heap so permanent/cutscene assets never starve world buildings & roads, proactively trim before heap
 // fragments below 1 MB, and re-acquire the 512 KB emergency reserve once memory is calm again.
@@ -976,8 +1050,8 @@ static void PspLiteFollowFreeMemory(bool failed)
     int nextKB = curKB;
     const char *why = NULL;
     if (failed) {
-        int freeKB = pspFreeHeapKB();
-        if (freeKB >= PSP_LITE_MIN_FREE_KB) {
+        int freeKB = StreamFreeKB();
+        if (freeKB >= StreamMinFreeKB()) {
             // Pure fragmentation with ample free RAM: lowering the budget only causes buildings to pop in/out.
             return;
         }
@@ -990,13 +1064,13 @@ static void PspLiteFollowFreeMemory(bool failed)
         if (++frame < FOLLOW_EVERY)
             return;
         frame = 0;
-        int freeKB = pspFreeHeapKB();
-        int spareKB = freeKB - PSP_LITE_MIN_FREE_KB - FOLLOW_MARGIN_KB;
+        int freeKB = StreamFreeKB();
+        int spareKB = freeKB - StreamMinFreeKB() - FOLLOW_MARGIN_KB;
         if (hold == 0 && spareKB > 128 && (usedKB > curKB * 9 / 10 || usedKB >= curKB)) {
             int step = spareKB < FOLLOW_STEP_KB ? spareKB : FOLLOW_STEP_KB;
             nextKB = curKB + step;
             why = "free memory";
-        } else if (freeKB < PSP_LITE_MIN_FREE_KB && usedKB < curKB) {
+        } else if (freeKB < StreamMinFreeKB() && usedKB < curKB) {
             nextKB = usedKB;
             why = "memory running short, held at what's loaded";
         }
@@ -1010,8 +1084,8 @@ static void PspLiteFollowFreeMemory(bool failed)
     CStreaming::ms_memoryAvailable = (uint32)nextKB * 1024;
     if (nextKB < curKB || nextKB - lastLoggedKB >= 512 || lastLoggedKB - nextKB >= 512) {
         lastLoggedKB = nextKB;
-        pspLog("memory: streaming budget %d KB (%s: %d KB free, used %d KB)\n",
-               nextKB, why, pspFreeHeapKB(), usedKB);
+        pspLog("memory: streaming budget %d KB (%s: %d KB free%s, used %d KB)\n",
+               nextKB, why, StreamFreeKB(), pspArenaActive() ? " in its area" : "", usedKB);
     }
 }
 
@@ -1020,9 +1094,15 @@ static void PspLiteEnsureFreeMemory(int targetKB, int minLargestKB)
     if (guardDepth > 0 || gGameState != GS_PLAYING_GAME)
         return;
     guardDepth++;
+    if (pspArenaActive()) {
+        // (the callers' heap figures in the area's terms: what's let go of frees room there)
+        targetKB = StreamMinFreeKB() + (targetKB > PSP_LITE_MIN_FREE_KB ? 128 : 0);
+        if (minLargestKB > 128)
+            minLargestKB = 128;
+    }
     int n = 0;
-    int startLargest = minLargestKB > 0 ? pspLargestFreeKB() : 0;
-    while (n < 32 && (pspFreeHeapKB() < targetKB || (minLargestKB > 0 && pspLargestFreeKB() < minLargestKB))) {
+    int startLargest = minLargestKB > 0 ? StreamLargestKB() : 0;
+    while (n < 32 && (StreamFreeKB() < targetKB || (minLargestKB > 0 && StreamLargestKB() < minLargestKB))) {
         // 0x26 = LOADSCENE (0x20) | PRIORITY_REQUEST (0x04) | MISSION_REQUIRED (0x02): never evict mission/script assets.
         bool freed = pspTune.lodFirst && CStreaming::PspRemoveLeastUsedLod(0x26);
         if (!freed)
@@ -1034,9 +1114,9 @@ static void PspLiteEnsureFreeMemory(int targetKB, int minLargestKB)
             rwPspFlushDeferredOnOom();
             // If we already have enough total free RAM and 8 evictions didn't improve the largest block, a pinned
             // allocation is splitting the heap — stop evicting instead of thrashing streaming models.
-            if (minLargestKB > 0 && pspFreeHeapKB() >= targetKB && pspLargestFreeKB() <= startLargest)
+            if (minLargestKB > 0 && StreamFreeKB() >= targetKB && StreamLargestKB() <= startLargest)
                 break;
-            startLargest = pspLargestFreeKB();
+            startLargest = StreamLargestKB();
         }
     }
     if (n > 0)
@@ -1059,7 +1139,7 @@ static void PspLiteMemoryMaintenance(void)
         CCollision::PspFlushColModelCache();
         rwPspPurgeInstancesOnOom();
         PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 256);
-        if (pspTune.streamingKB == 0 && CStreaming::ms_memoryAvailable > 3584 * 1024 && pspFreeHeapKB() < PSP_LITE_MIN_FREE_KB)
+        if (pspTune.streamingKB == 0 && CStreaming::ms_memoryAvailable > 3584 * 1024 && StreamFreeKB() < StreamMinFreeKB())
             CStreaming::ms_memoryAvailable -= 256 * 1024;
         pspLog("memory: deferred mid-frame OOM purge: %d KB free (largest %d KB), streaming %u KB / %u KB\n",
                pspFreeHeapKB(), pspLargestFreeKB(), (unsigned)(CStreaming::PspMemoryUsed() / 1024),
@@ -1074,18 +1154,23 @@ static void PspLiteMemoryMaintenance(void)
         if ((++maintFrame % 10) == 0) {
             bool interior = (CGame::currArea != AREA_MAIN_MAP);
             int trigger = interior ? PSP_LITE_TRIGGER_INDOOR_KB : PSP_LITE_TRIGGER_OUTDOOR_KB;
-            int freeNow = pspFreeHeapKB();
-            int largestNow = pspLargestFreeKB();
-            if (largestNow < 160 && defragCooldown == 0 && !rwPspFrameOpen()) {
+            int defragBelowKB = 160;
+            if (pspArenaActive()) {
+                trigger = 256;
+                defragBelowKB = 96;
+            }
+            int freeNow = StreamFreeKB();
+            int largestNow = StreamLargestKB();
+            if (largestNow < defragBelowKB && defragCooldown == 0 && !rwPspFrameOpen()) {
                 // Proactively defragment when largest contiguous block drops below 160 KB, with a cooldown so a pinned
                 // allocation can never trigger an infinite eviction loop.
                 CCollision::PspFlushColModelCache();
                 rwPspPurgeInstancesOnOom();
-                if (pspTune.streamingKB == 0 && freeNow < PSP_LITE_MIN_FREE_KB &&
+                if (pspTune.streamingKB == 0 && freeNow < StreamMinFreeKB() &&
                     CStreaming::ms_memoryAvailable > 3584 * 1024)
                     CStreaming::ms_memoryAvailable -= 256 * 1024;
                 PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 256);
-                defragCooldown = (pspLargestFreeKB() > largestNow + 32) ? 180 : 300;
+                defragCooldown = (StreamLargestKB() > largestNow + 32) ? 180 : 300;
             } else if (freeNow < trigger) {
                 PspLiteEnsureFreeMemory(PSP_LITE_MIN_FREE_KB, 0);
             }

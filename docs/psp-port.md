@@ -341,6 +341,17 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 
 ## Memory
 
+- **The streaming's own area** (`platform/streamarena.cpp`, `stream_arena_kb`): on the PSP-1000 the streamed models,
+  textures, collision, animations and scripts are allocated from one block taken from the heap when stream.ini is
+  read (what's free then less 3.5 MB), the rest of the game from the heap; either overflows into the other when it's
+  full. From one heap, the dropped models' blocks were left as gaps between the game's long-lived data and the heap
+  was cut into pieces (4.9 MB free, the largest piece 105 KB, after the first cutscene; the next one's 171 KB
+  refused). The memory upkeep follows what's free in the area. The log's `streaming area:` line every 10 s gives its
+  room and what spilled either way. `stream_arena_kb -1` turns it off; a size in KB sets it (the other build has none
+  unless it's set).
+- **Recently drawn models kept** (`CStreaming::PspMarkSeen`): a model drawn in the last 5 seconds, and its texture
+  dictionary, are dropped for room only when nothing older is left (RemoveLeastUsedModel, PspRemoveLeastUsedLod and
+  DeleteLeastUsedEntityRwObject look twice). The stamp sits in CStreamingInfo's padding.
 - **No loading pictures** (`loading_pictures 0`, the default): PC keeps `loadscs.txd`'s pictures (about 1 MB on the
   PSP) from the start to the end, so they were still held when the streaming's budget is worked out while the game
   loads. Only the title is kept, for the start, and let go of as the game starts loading; the loading screens are

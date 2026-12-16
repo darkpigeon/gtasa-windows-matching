@@ -1,0 +1,44 @@
+// The streaming's own area of memory (streamarena.cpp): one block taken from the heap when the streaming's budget is
+// worked out, from which the models, textures, collision, animations and scripts the streaming loads are allocated.
+// The rest of the game allocates from the heap as before; either overflows into the other when it's full.
+#ifndef PSP_STREAMARENA_H
+#define PSP_STREAMARENA_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// made once (later calls keep the first area): bytes of the heap. false if the heap couldn't give them
+int pspArenaInit(size_t bytes);
+int pspArenaActive(void);
+// on the main thread inside a streaming load (pspArenaEnter/Leave, streaming.cpp): allocations go to the area
+extern volatile int pspArenaDepth;
+void pspArenaEnter(void);
+void pspArenaLeave(void);
+int pspArenaWanted(void);  // this allocation is the area's (a streaming load under way on this thread)
+
+void *pspArenaAlloc(size_t size, size_t align);  // NULL when it has no room
+int pspArenaOwns(const void *p);
+void pspArenaFree(void *p);
+size_t pspArenaUsable(const void *p);
+
+// KB: the area's size, what's free in it, its largest free piece
+int pspArenaSizeKB(void);
+int pspArenaFreeKB(void);
+int pspArenaLargestKB(void);
+// counts for the log: allocations that didn't fit and went to the heap, and the heap's that went to the area
+extern volatile unsigned int pspArenaToHeap, pspHeapToArena;
+
+#ifdef __cplusplus
+}
+
+struct PspArenaScope
+{
+    PspArenaScope() { pspArenaEnter(); }
+    ~PspArenaScope() { pspArenaLeave(); }
+};
+#endif
+
+#endif

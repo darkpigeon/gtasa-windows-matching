@@ -83,6 +83,10 @@ class CStreamingInfo
     uint32 m_cdPosn;
     uint32 m_cdSize;
     uint8 m_status;
+#ifdef PLATFORM_PSP
+    // (in the struct's padding: still 20 bytes) when it was last drawn, CStreaming::PspMarkSeen's clock; 0 never
+    uint16 m_pspSeen;
+#endif
     static CStreamingInfo *ms_pArrayBase;
     friend class CStreaming;
 public:
@@ -294,6 +298,9 @@ public:
     // the PSP's memory guard: an unused LOD model (drawn only far away, quick to load again) first
     static bool PspRemoveLeastUsedLod(uint32 ignoreFlags);
     static void PspLetStreetsGo();
+    // a model drawn now, and its texture dictionary (CRenderer::AddEntityToRenderList); drawn in the last few seconds
+    static void PspMarkSeen(int32 index);
+    static bool PspSeenRecently(int32 index);
     // the log's: the memory the loaded models and textures take, how many are loaded
     static int32 PspMemoryUsed() { return ms_memoryUsed; }
     static int32 PspModelsLoaded();
