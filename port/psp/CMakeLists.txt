@@ -168,6 +168,31 @@ foreach(gitfile .git/HEAD .git/logs/HEAD)
 endforeach()
 set_property(SOURCE ${PORT}/platform/pspcrash.cpp APPEND PROPERTY COMPILE_DEFINITIONS GTASA_GIT_SHA="${GTASA_GIT_SHA}")
 
+# GTASA_PSP_SIZE (the PSP-1000's default): the code that isn't run every frame at length (the peds' tasks and the
+# scripts' commands, the menus, events, interiors, saving, clothes, text, weapons, objects, the game's sound entities,
+# the third-party libraries) compiled for size (-Os), and the functions and data nothing calls or reads left out of the
+# link (--gc-sections). The program's code is the largest single thing in the PSP-1000's memory (5.4 MB of 24, 4.4 with this); the
+# renderer, streaming, collision, animation, vehicles, peds, world, RenderWare and the port's layers stay at -O2
+if(GTASA_PSP_LITE)
+  option(GTASA_PSP_SIZE "Cold code at -Os and unused sections dropped (smaller program, more heap)" ON)
+else()
+  option(GTASA_PSP_SIZE "Cold code at -Os and unused sections dropped (smaller program, more heap)" OFF)
+endif()
+if(GTASA_PSP_SIZE)
+  set(SIZE_DIRS Task Control FrontEnd Event EventHandler Interiors SaveLoad Clothes Text Weapons Objects Ragdoll
+                Bugstar win skeleton Network jpeg Audio)
+  string(JOIN "|" SIZE_DIRS_RE ${SIZE_DIRS})
+  foreach(source ${GAME_SOURCES})
+    if(source MATCHES "/src/Game/(${SIZE_DIRS_RE})/")
+      set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS -Os)
+    endif()
+  endforeach()
+  foreach(source ${JPEG_SOURCES} ${ZLIB_SOURCES} ${PNG_SOURCES})
+    set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS -Os)
+  endforeach()
+  target_compile_options(gtasa_psp_flags INTERFACE -ffunction-sections -fdata-sections)
+endif()
+
 add_executable(gta_sa $<TARGET_OBJECTS:gtasa_game> $<TARGET_OBJECTS:gtasa_renderware>
                $<TARGET_OBJECTS:gtasa_thirdparty> $<TARGET_OBJECTS:gtasa_port>)
 target_link_libraries(gta_sa PRIVATE gtasa_psp_flags
@@ -197,3 +222,23 @@ create_pbp_file(
   PREVIEW_PATH NULL
   BUILD_PRX
 )
+
+# --gc-sections drops every section nothing reaches, and pspsdk's linkfile.prx doesn't KEEP the module's export table
+# (.lib.ent, which holds module_start and module_info: without it the PSP can't start the PRX), its stub table or
+# .rodata.sceResident. So the size build links with a copy of it that keeps them, in place of the one create_pbp_file
+# put in
+if(GTASA_PSP_SIZE)
+  file(READ ${PSPDEV}/psp/sdk/lib/linkfile.prx LINKFILE)
+  foreach(sec .lib.ent.top .lib.ent .lib.ent.btm .lib.stub.top .lib.stub .lib.stub.btm .rodata.sceResident)
+    string(REPLACE "{ *(${sec}) }" "{ KEEP (*(${sec})) }" LINKFILE "${LINKFILE}")
+  endforeach()
+  string(REPLACE "{ *(.rodata.sceVstub) *(SORT(.rodata.sceVstub.*)) }"
+                 "{ KEEP (*(.rodata.sceVstub)) KEEP (*(SORT(.rodata.sceVstub.*))) }" LINKFILE "${LINKFILE}")
+  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/linkfile_gc.prx "${LINKFILE}")
+  get_target_property(GTA_LINK_OPTIONS gta_sa LINK_OPTIONS)
+  string(REPLACE "-T${PSPDEV}/psp/sdk/lib/linkfile.prx" "-T${CMAKE_CURRENT_BINARY_DIR}/linkfile_gc.prx"
+         GTA_LINK_OPTIONS "${GTA_LINK_OPTIONS}")
+  set_target_properties(gta_sa PROPERTIES LINK_OPTIONS "${GTA_LINK_OPTIONS}")
+  target_link_options(gta_sa PRIVATE -Wl,--gc-sections)
+  set_property(TARGET gta_sa APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/linkfile_gc.prx)
+endif()

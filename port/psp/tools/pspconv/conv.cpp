@@ -294,6 +294,8 @@ struct Job {
                 imgAnims.kept += animStats[t].kept;
                 imgAnims.bytesIn += animStats[t].bytesIn;
                 imgAnims.bytesOut += animStats[t].bytesOut;
+                imgAnims.keysIn += animStats[t].keysIn;
+                imgAnims.keysOut += animStats[t].keysOut;
                 imgModels.files += modelStats[t].files;
                 imgModels.kept += modelStats[t].kept;
                 imgModels.geometries += modelStats[t].geometries;
@@ -316,6 +318,8 @@ struct Job {
             anims.kept += imgAnims.kept;
             anims.bytesIn += imgAnims.bytesIn;
             anims.bytesOut += imgAnims.bytesOut;
+            anims.keysIn += imgAnims.keysIn;
+            anims.keysOut += imgAnims.keysOut;
             say("%s: %d of %d animations delta-compressed (%.1f MB to %.1f MB)", item.rel.c_str(),
                 imgAnims.files - imgAnims.kept, imgAnims.files, imgAnims.bytesIn / 1048576.0,
                 imgAnims.bytesOut / 1048576.0);
@@ -348,6 +352,8 @@ struct Job {
         anims.kept += st.kept;
         anims.bytesIn += st.bytesIn;
         anims.bytesOut += st.bytesOut;
+        anims.keysIn += st.keysIn;
+        anims.keysOut += st.keysOut;
         write(target(item.rel), data);
         advance(item.size);
     }
@@ -624,9 +630,11 @@ bool run(const Options &opt, Listener &listener)
         for (auto &k : job.keptNames)
             job.say("  %s", k.c_str());
         if (job.anims.files)
-            job.say("animations: %d of %d files delta-compressed (%.1f MB -> %.1f MB)",
+            job.say("animations: %d of %d files delta-compressed (%.1f MB -> %.1f MB), %.0f%% of the keyframes kept "
+                    "(the rest come back within a quarter of a degree)",
                     job.anims.files - job.anims.kept, job.anims.files, job.anims.bytesIn / 1048576.0,
-                    job.anims.bytesOut / 1048576.0);
+                    job.anims.bytesOut / 1048576.0,
+                    job.anims.keysIn ? 100.0 * job.anims.keysOut / job.anims.keysIn : 100.0);
 
         // the sound
         if (!srcAudio.empty()) {

@@ -7,7 +7,13 @@
 #include "color.h"
 
 // The shared immediate-mode buffers' sizes. Names ours, not the original's (unconfirmed)
+#if defined(GTASA_PSP_LITE)
+// the PSP-1000's: half the 3D vertices (36 KB less). Every 3D user flushes on these names or draws a few dozen
+// vertices; the water, clouds and effects flush twice as often and the glass's three parts are halved (glass.h)
+#define TEMPBUFFERVERTSIZE 1024
+#else
 #define TEMPBUFFERVERTSIZE 2048
+#endif
 #define TEMPBUFFERINDEXSIZE 4096
 // the 2D half is 1536 vertices in the exe (TempVertexBuffer c4d958-c6a158, its m_2d at c5f958), where Android's has
 // TEMPBUFFERVERTSIZE; CSprite2d's buffer is full at 1532. Name ours (real name unknown)

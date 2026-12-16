@@ -31,6 +31,7 @@ enum
 #define MAX_STATIC_SHADOWS 48  // real name unknown
 #define MAX_PERMANENT_SHADOWS 48  // real name unknown
 #define MAX_POLYBUNCHES 360  // real name unknown
+#define PSP_POLYBUNCHES_NO_SHADOWS 48
 #define MAX_POLYBUNCH_POINTS 7  // real name unknown
 // the time step of PC's 25 fps frame: a vehicle's or its lights' shadow is cached as a static one only below a frame's
 // worth of that time step of movement (StoreShadowForVehicle, StoreCarLightShadow, #4956)
@@ -174,7 +175,14 @@ class CShadows
 public:
     static UInt16 ShadowsStoredToBeRendered;
     static CStoredShadow asShadowsStored[MAX_STORED_SHADOWS];
+#if defined(GTASA_PSP_LITE)
+    // the PSP-1000's: allocated by Init, MAX_POLYBUNCHES with shadows on and PSP_POLYBUNCHES_NO_SHADOWS with them off
+    // (then only oil and the scripts' oil are stored: 30 KB less)
+    static CPolyBunch *aPolyBunches;
+    static int32 NumPolyBunches;
+#else
     static CPolyBunch aPolyBunches[MAX_POLYBUNCHES];
+#endif
     static CStaticShadow aStaticShadows[MAX_STATIC_SHADOWS];
     static CPolyBunch *pEmptyBunchList;
     static CPermanentShadow aPermanentShadows[MAX_PERMANENT_SHADOWS];

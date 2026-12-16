@@ -500,16 +500,25 @@ bool CGame::Init2(const char *pDatFile)
 
     CTheZones::PostZoneCreation();
     CEntryExitManager::PostEntryExitsCreation();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: zones and entry-exits");
+#endif
 
     LoadingScreen("Loading the Game", "Setup paths", NULL);
 
     ThePaths.PreparePathData();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the paths");
+#endif
 
     for (Int32 C = 0; C < WORLD_MAX_PLAYERS; C++)
     {
         CWorld::Players[C].Clear();
     }
     CWorld::Players[0].LoadPlayerSkin();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the player's skin");
+#endif
 
     TestModelIndices();
 
@@ -517,33 +526,54 @@ bool CGame::Init2(const char *pDatFile)
 
     CClothes::Init();
     CWaterLevel::WaterLevelInitialise();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: clothes and water");
+#endif
 
     CDraw::SetFOV(INITIAL_FOV);
     CDraw::SetLODDistance(INITIAL_LOD_DISTANCE);
 
     if (!CCustomCarPlateMgr::Initialise())
         return false;
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: number plates");
+#endif
 
     LoadingScreen("Loading the Game", "Setup streaming", NULL);
     CStreaming::LoadInitialVehicles();
     CStreaming::LoadInitialPeds();
     CStreaming::LoadAllRequestedModels(false);
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the first vehicles and peds");
+#endif
 
     LoadingScreen("Loading the Game", "Load animations", NULL);
     CAnimManager::LoadAnimFiles();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the animations (ped.ifp)");
+#endif
 
     LoadingScreen("Loading the Game", "Setup streaming", NULL);
     CStreaming::LoadInitialWeapons();
     CStreaming::LoadAllRequestedModels(false);
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the weapons");
+#endif
 
     LoadingScreen("Loading the Game", "Ped Init", NULL);
     CPed::Initialise();
 
     CRenderer::Init();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: peds and renderer");
+#endif
 
     LoadingScreen("Loading the Game", "Setup game variables", NULL);
     CRadar::Initialise();
     CRadar::LoadTextures();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the radar");
+#endif
 
     LoadingScreen(NULL, NULL, NULL);
     CWeapon::InitialiseWeapons();
@@ -552,6 +582,9 @@ bool CGame::Init2(const char *pDatFile)
 
     LoadingScreen(NULL, NULL, NULL);
     CPopulation::Initialise();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: weapons, roadblocks, population");
+#endif
 
     LoadingScreen(NULL, NULL, NULL);
     CWorld::PlayerInFocus = 0;
@@ -564,10 +597,16 @@ bool CGame::Init2(const char *pDatFile)
 
     CGlass::Init();
     CGarages::Init_AfterRestart();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: coronas, shadows, skidmarks, glass, garages");
+#endif
 
     LoadingScreen("Loading the Game", "Load scripts", NULL);
 
     CTheScripts::Init();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: the scripts");
+#endif
 
     CGangs::Initialise();
 
@@ -589,6 +628,9 @@ bool CGame::Init2(const char *pDatFile)
 
     CClouds::Init();
     CSpecialFX::Init();
+#ifdef PLATFORM_PSP
+    pspMemStep("Init2: gangs to special effects");
+#endif
 
     LoadingScreen(NULL, NULL, NULL);
 

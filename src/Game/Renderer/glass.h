@@ -18,9 +18,11 @@ class CVehicle;
 #define NUM_GLASS_PANE_TRIANGLES 5  // real name unknown
 // CGlass::Render shares the temporary buffers out: the highlights from vertex 0 (index 0), the shattered panes from
 // these and the reflections from these. Real names unknown: Android has the literals
-#define GLASS_SHATTERED_FIRST_VERTEX 1024  // real name unknown
+// the three parts of TempVertexBuffer's 3D vertices (highlights, shattered pieces, reflections): halves, quarters,
+// quarters of TEMPBUFFERVERTSIZE (the PSP-1000's is half the PC's)
+#define GLASS_SHATTERED_FIRST_VERTEX (TEMPBUFFERVERTSIZE / 2)  // real name unknown
 #define GLASS_SHATTERED_FIRST_INDEX 2048  // real name unknown
-#define GLASS_REFLECTION_FIRST_VERTEX 1536  // real name unknown
+#define GLASS_REFLECTION_FIRST_VERTEX (TEMPBUFFERVERTSIZE * 3 / 4)  // real name unknown
 #define GLASS_REFLECTION_FIRST_INDEX 3072  // real name unknown
 // a falling pane's fall per time step: a car's windscreen and any other pane. Real names unknown
 #define GLASS_WINDSCREEN_PANE_GRAVITY 0.01f  // real name unknown

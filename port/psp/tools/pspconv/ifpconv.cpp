@@ -5,6 +5,9 @@
 #include <string.h>
 
 namespace ifpconv {
+
+float reduceRotDeg = 0.25f, reduceTransM = 0.002f;
+
 namespace {
 
 const float kTwoPi = 6.28318530717958647692f;
@@ -276,6 +279,92 @@ void RemoveQuaternionFlips(std::vector<Quat> &rots)
         }
         last = rots[i];
     }
+}
+
+// the game's CQuaternion::Slerp between two keys with a positive dot (AnimBlendNode.cpp), in doubles
+Quat SlerpQuat(const Quat &a, const Quat &b, double t)
+{
+    double d = (double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z + (double)a.w * b.w;
+    if (d > 1.0)
+        d = 1.0;
+    double theta = acos(d);
+    double wa, wb;
+    if (theta < 1e-6) {
+        wa = 1.0 - t;
+        wb = t;
+    } else {
+        double s = sin(theta);
+        wa = sin((1.0 - t) * theta) / s;
+        wb = sin(t * theta) / s;
+    }
+    return Quat{(float)(wa * a.x + wb * b.x), (float)(wa * a.y + wb * b.y), (float)(wa * a.z + wb * b.z),
+                (float)(wa * a.w + wb * b.w)};
+}
+
+// Whether the keys between a and c come back within the tolerances from a and c alone
+bool SpanFits(const Sequence &seq, size_t a, size_t c, double cosHalfRot)
+{
+    double span = (double)seq.times[c] - (double)seq.times[a];
+    if (!(span > 0.0))
+        return false;
+    if (DotQuat(seq.rots[a], seq.rots[c]) <= 0.0f)
+        return false;
+    for (size_t k = a + 1; k < c; k++) {
+        double t = ((double)seq.times[k] - (double)seq.times[a]) / span;
+        if (t < 0.0 || t > 1.0)
+            return false;
+        Quat q = SlerpQuat(seq.rots[a], seq.rots[c], t);
+        double len = sqrt((double)DotQuat(q, q));
+        double d = fabs((double)DotQuat(q, seq.rots[k])) / (len > 0.0 ? len : 1.0);
+        if (d < cosHalfRot)
+            return false;
+        if (seq.hasTrans) {
+            const Vec3 &p = seq.trans[a], &n = seq.trans[c], &o = seq.trans[k];
+            if (fabs(p.x + (n.x - p.x) * t - o.x) > reduceTransM || fabs(p.y + (n.y - p.y) * t - o.y) > reduceTransM ||
+                fabs(p.z + (n.z - p.z) * t - o.z) > reduceTransM)
+                return false;
+        }
+    }
+    return true;
+}
+
+// Leaves out the keyframes the game would get back (within reduceRotDeg and reduceTransM) by interpolating between
+// the ones either side: each kept key reaches as far ahead as the keys in between allow. The first and last stay, so
+// an animation's length and its last pose (the root's end translation, which the movement uses) are as they were;
+// ANPV keeps each key's time, so the game needs nothing new to play them
+void ReduceKeys(Sequence &seq)
+{
+    const size_t n = seq.rots.size();
+    if (n < 3 || reduceRotDeg <= 0.0f || seq.times.size() != n || (seq.hasTrans && seq.trans.size() != n))
+        return;
+    const double cosHalfRot = cos((double)reduceRotDeg * 0.5 * 3.14159265358979 / 180.0);
+    std::vector<size_t> keep;
+    keep.push_back(0);
+    size_t a = 0, b = 1;
+    while (b < n) {
+        if (b + 1 < n && SpanFits(seq, a, b + 1, cosHalfRot)) {
+            b++;
+            continue;
+        }
+        keep.push_back(b);
+        a = b;
+        b = a + 1;
+    }
+    if (keep.size() == n)
+        return;
+    Sequence out;
+    out.name = seq.name;
+    out.boneTag = seq.boneTag;
+    out.hasTrans = seq.hasTrans;
+    for (size_t i : keep) {
+        out.rots.push_back(seq.rots[i]);
+        out.times.push_back(seq.times[i]);
+        if (seq.hasTrans)
+            out.trans.push_back(seq.trans[i]);
+    }
+    seq.rots.swap(out.rots);
+    seq.times.swap(out.times);
+    seq.trans.swap(out.trans);
 }
 
 bool EncodeSequence(const Sequence &seq, uint16_t &outFlags, std::vector<uint8_t> &payload, std::string &why)
@@ -716,6 +805,13 @@ bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &st
     w.u32(0);  // patched below
     w.name(block.name);
     w.i32((int32_t)block.anims.size());
+
+    for (Animation &anim : block.anims)
+        for (Sequence &seq : anim.seqs) {
+            stats.keysIn += (int64_t)seq.rots.size();
+            ReduceKeys(seq);
+            stats.keysOut += (int64_t)seq.rots.size();
+        }
 
     for (size_t a = 0; a < block.anims.size(); a++) {
         const Animation &anim = block.anims[a];

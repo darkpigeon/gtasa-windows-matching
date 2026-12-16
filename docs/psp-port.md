@@ -368,7 +368,27 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   least) and refilled them. `sfx_mixer_decode 0` brings the 16-bit copies back.
 - **Fixed memory:** the JPEG writer and reader's buffer is 16 KB (PC's 200 KB; it's filled and emptied a piece at a
   time), 184 KB back to the heap. The log's "model infos" lines at the start of play give each model info store's
-  use, to size them to what the game's IDEs fill.
+  use, to size them to what the game's IDEs fill. On the PSP-1000, TempVertexBuffer's 3D half is 1024 vertices
+  (PC's 2048; its users flush on the name, the glass's three parts are halves and quarters of it): 36 KB. The static
+  shadows' polygon bunches come from the heap at the start, all 360 with `shadows` 1 or 2, 48 with `shadows` 0 (only
+  oil is stored then): 31 KB.
+- **Smaller program** (`GTASA_PSP_SIZE`, the PSP-1000's default ON): the code that isn't the frame's hot path (the
+  tasks, the scripts' commands and the rest of Control, the menus, events, interiors, saving, clothes, text, weapons,
+  objects, the game's sound entities, the third-party libraries) is compiled with -Os, and the functions and data
+  nothing reaches are left out of the link (-ffunction-sections, -fdata-sections, --gc-sections). pspsdk's
+  linkfile.prx doesn't KEEP the module's export and stub tables, so the build links with a copy that does
+  (linkfile_gc.prx in the build directory; without it the PSP can't start the module). The PSP-1000's code and constants went
+  from 5.4 MB to 4.4 MB: 1.1 MB more heap with the data dropped, the streaming's area takes it.
+- **Music buffer** (`music_buffer_kb`, the PSP-1000's default 48, the other's 384 as PC): the music stream's two
+  halves and its read buffer, each this size (the PSP-1000's were 96 KB: 144 KB back). A quarter of a second a half at
+  48 kHz; the stream thread refills a half every 5 ms of need, so a bigger one only helps if the radio stutters while
+  the Memory Stick is busy.
+- **Fewer animation keyframes** (the converter): ped.ifp and the images' animations leave out the keyframes the
+  game's own slerp and lerp between the kept ones bring back within a quarter of a degree and 2 mm (the first and
+  last stay, so the lengths and end poses are the same; ANPV keeps each key's time, so the game needs nothing new).
+  The converter's report gives the share kept. Older converted files keep their keyframes until converted again.
+- The log's Init2 has memory steps for each of its parts (the paths, the first vehicles and peds, ped.ifp, the
+  radar, the scripts...).
 - **Sound effect cache** (`sfx_cache_kb`, the PSP-1000's default -1 = 384 KB; the full build's whole banks; from the
   Nintendo DS port of SA, jans-gtasands): the bank slots get only their banks' headers, and each sound is read from
   its pack into a 384 KB ring (port/psp/platform/sfxcache.cpp) the first time it's played, in place of the whole

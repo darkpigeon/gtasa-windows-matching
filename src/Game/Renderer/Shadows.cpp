@@ -62,7 +62,12 @@ UInt16 CShadows::ShadowsStoredToBeRendered;
 CPolyBunch *CShadows::pEmptyBunchList;
 
 CStoredShadow CShadows::asShadowsStored[MAX_STORED_SHADOWS];
+#if defined(GTASA_PSP_LITE)
+CPolyBunch *CShadows::aPolyBunches;
+int32 CShadows::NumPolyBunches;
+#else
 CPolyBunch CShadows::aPolyBunches[MAX_POLYBUNCHES];
+#endif
 CStaticShadow CShadows::aStaticShadows[MAX_STATIC_SHADOWS];
 CPermanentShadow CShadows::aPermanentShadows[MAX_PERMANENT_SHADOWS];
 
@@ -111,10 +116,22 @@ void CShadows::Init()
         aStaticShadows[C].pFirstBunch = NULL;
     }
 
+#if defined(GTASA_PSP_LITE)
+    if (aPolyBunches == NULL)
+    {
+        NumPolyBunches = pspTune.shadows >= 1 ? MAX_POLYBUNCHES : PSP_POLYBUNCHES_NO_SHADOWS;
+        aPolyBunches = new CPolyBunch[NumPolyBunches];
+    }
+    pEmptyBunchList = &aPolyBunches[0];
+    for (int32 C = 0; C < NumPolyBunches - 1; C++)
+        aPolyBunches[C].pNext = &aPolyBunches[C + 1];
+    aPolyBunches[NumPolyBunches - 1].pNext = NULL;
+#else
     pEmptyBunchList = &aPolyBunches[0];
     for (int32 C = 0; C < MAX_POLYBUNCHES - 1; C++)
         aPolyBunches[C].pNext = &aPolyBunches[C + 1];
     aPolyBunches[MAX_POLYBUNCHES - 1].pNext = NULL;
+#endif
 
     for (int32 C = 0; C < MAX_PERMANENT_SHADOWS; C++)
         aPermanentShadows[C].Type = SHAD_TYPE_NONE;

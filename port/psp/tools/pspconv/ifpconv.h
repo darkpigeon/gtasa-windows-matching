@@ -32,7 +32,12 @@ namespace ifpconv {
 struct Stats {
     int files = 0, kept = 0;
     int64_t bytesIn = 0, bytesOut = 0;
+    int64_t keysIn = 0, keysOut = 0;  // the keyframes before and after ReduceKeys
 };
+
+// The keyframes the game gets back within these of the original by its own interpolation (slerp, lerp) between the
+// ones kept are left out (ReduceKeys): a bone's turn, in degrees, and a translation's, in metres. 0 keeps every key
+extern float reduceRotDeg, reduceTransM;
 
 // Converts an ANPK, ANP2, or ANP3 .ifp buffer into ANPV spherical-quaternion delta-compressed format.
 // Returns false (out untouched, why set) if the file cannot be converted or is already ANPV.
