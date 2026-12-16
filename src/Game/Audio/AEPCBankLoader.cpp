@@ -9,6 +9,8 @@
 #ifdef PLATFORM_PSP
 #include "../../../port/psp/platform/psptune.h"
 #include "../../../port/psp/common/sfxadpcm.h"
+#include "../../../port/psp/platform/sfxcache.h"
+
 #endif
 #include <string.h>
 
@@ -17,6 +19,103 @@
 #include "../Core/FileMgr.h"
 #include "../RwStuff/MemoryMgr.h"
 #include "../IOP/cdstream/CdStream.h"
+
+#ifdef PLATFORM_PSP
+// The sound effect cache (sfx_cache_kb, port/psp/platform/sfxcache.h). With it the slots get only their banks'
+// headers (each sound's offset, loop, rate and headroom), not the sounds: a sound is read from its pack into the cache
+// the first time it's played (CAEAudioHardware::PlaySound waits for it), and a lone sound (LoadSound: speech, the
+// scripts' sounds) is read into the cache when it's loaded, as SA reads it into its slot. A slot's Sounds keep the
+// bank's own offsets (SA moves a lone sound's to 0), so a sound's place in its pack is the bank's offset, the header
+// and the sound's offset.
+#define PSP_SLOT_MAX 128
+#define PSP_FETCH_MAX 16
+static Int16 pspSlotSounds[PSP_SLOT_MAX];  // a lone sound's slot: its bank's number of sounds (the slot says -1)
+static int pspReqEntry[BANK_MAX_REQUESTS];   // a lone sound's read: its cache entry, and where its bytes start in it
+static UInt32 pspReqSkip[BANK_MAX_REQUESTS];
+struct PspFetch
+{
+    int Pack;
+    UInt32 FileOffset;
+    UInt32 NumBytes;
+    UInt32 Order;
+    Bool8 Queued;
+};
+static PspFetch pspFetches[PSP_FETCH_MAX];  // the sounds played that weren't in the cache, read in the order asked for
+static UInt32 pspFetchOrder;
+static int pspFetchEntry = -1;              // the one being read
+static UInt32 pspFetchSkip;
+bool pspSfxLastMiss;                         // GetSoundBuffer's NULL was a sound being read (AEAudioHardwarePC.cpp)
+static bool pspSfxTooBigLogged;
+
+static inline bool PspCacheOn()
+{
+    return pspSfxCacheActive();
+}
+
+// a sound's PCM bytes before it's read: its ADPCM blocks' samples (the last block's few short of it at most)
+static inline UInt32 PspPcmBytesGuess(UInt32 Bytes)
+{
+    if (!pspSfxAdpcm())
+        return Bytes;
+    return Bytes < SFXA_HEADER ? 0 : (Bytes - SFXA_HEADER) / SFXA_BYTES * SFXA_BLOCK * 2;
+}
+
+Bool8 CAEBankLoader::PspSoundSpan(UInt16 SoundID, Int16 BankSlotID, int *pPack, UInt32 *pFileOffset,
+                                  UInt32 *pNumBytes)
+{
+    if (!m_bInitialised || BankSlotID < 0 || BankSlotID >= m_nBankSlotCount)
+        return false;
+    tBankSlot &Slot = m_pBankSlotData[BankSlotID];
+    if (Slot.Bank < 0 || Slot.Bank >= m_nBankCount)
+        return false;
+    int NumSounds = Slot.NumSounds;
+    if (NumSounds == -1) {
+        if (field_66c[BankSlotID] != SoundID || BankSlotID >= PSP_SLOT_MAX)
+            return false;
+        NumSounds = pspSlotSounds[BankSlotID];
+    }
+    if (SoundID >= NumSounds || SoundID >= SFX_BANK_MAX_SOUNDS)
+        return false;
+    tBankLookup &Lookup = m_pBankLookupData[Slot.Bank];
+    UInt32 Offset = Slot.Sounds[SoundID].BankOffset;
+    UInt32 End = SoundID == NumSounds - 1 ? Lookup.NumBytes : (UInt32)Slot.Sounds[SoundID + 1].BankOffset;
+    if (End <= Offset || End > Lookup.NumBytes)
+        return false;
+    *pPack = Lookup.PackFile;
+    *pFileOffset = Lookup.FileOffset + sizeof(tBankHeader) + Offset;
+    *pNumBytes = End - Offset;
+    return true;
+}
+
+void CAEBankLoader::PspFetchSound(int Pack, UInt32 FileOffset, UInt32 NumBytes)
+{
+    int Free = -1;
+    for (int i = 0; i < PSP_FETCH_MAX; i++) {
+        if (pspFetches[i].Queued) {
+            if (pspFetches[i].Pack == Pack && pspFetches[i].FileOffset == FileOffset)
+                return;
+        } else if (Free < 0)
+            Free = i;
+    }
+    if (Free < 0)
+        return;  // the sound waiting for it gives up (PlaySound's wait)
+    pspFetches[Free].Pack = Pack;
+    pspFetches[Free].FileOffset = FileOffset;
+    pspFetches[Free].NumBytes = NumBytes;
+    pspFetches[Free].Order = pspFetchOrder++;
+    pspFetches[Free].Queued = true;
+}
+
+Bool8 CAEBankLoader::PspSoundReady(UInt16 SoundID, Int16 BankSlotID)
+{
+    int Pack;
+    UInt32 FileOffset, NumBytes;
+    uint8_t *pData;
+    if (!PspSoundSpan(SoundID, BankSlotID, &Pack, &FileOffset, &NumBytes))
+        return false;
+    return pspSfxCacheFind(Pack, FileOffset, &pData) == SFXC_READY;
+}
+#endif
 
 // The numbers left bare in this file (#4452): the subscripts of UpdateVirtualChannels' FAKEMATCH block (the virtual
 // channels written out, explained there), a lone sound's first 4 sectors, the headroom's hundredths, the sectors' >> 11
@@ -178,6 +277,14 @@ void CAEBankLoader::readAudioStreams()
     // order they were made.
     int ChannelStatus = CdStreamGetStatus(field_66a);
 
+#ifdef PLATFORM_PSP
+    // a sound played that wasn't in the cache: its read has ended
+    if (pspFetchEntry >= 0 && ChannelStatus == 0)
+    {
+        pspSfxCacheDone(pspFetchEntry, pspFetchSkip);
+        pspFetchEntry = -1;
+    }
+#endif
     for (int Age = 0; Age < BANK_MAX_REQUESTS; Age++)
     {
         int i = (field_668 + Age) % BANK_MAX_REQUESTS;
@@ -189,6 +296,24 @@ void CAEBankLoader::readAudioStreams()
             if (ChannelStatus == 0 && pRequest->Sound != -1)
             {
 #ifdef PLATFORM_PSP
+                if (PspCacheOn())
+                {
+                    // the lone sound's read into the cache has ended: the slot's Sounds keep the bank's offsets
+                    if (pspReqEntry[i] >= 0)
+                        pspSfxCacheDone(pspReqEntry[i], pspReqSkip[i]);
+                    pspReqEntry[i] = -1;
+                    m_pBankSlotData[pRequest->BankSlot].Bank = pRequest->Bank;
+                    field_66c[pRequest->BankSlot] = pRequest->Sound;
+                    pRequest->Bank = -1;
+                    pRequest->BankSlot = -1;
+                    pRequest->Sound = -1;
+                    pRequest->pBuffer = NULL;
+                    pRequest->Status = BANK_REQUEST_FREE;
+                    field_666--;
+                    if (field_664 == i)
+                        field_664 = (field_664 + 1) % BANK_MAX_REQUESTS;
+                    break;
+                }
                 if (pRequest->NumBytes > pRequest->pBankSlot->NumBytes)
                     pspLog("audio: sound %d of bank %d (%u bytes) is bigger than slot %d (%u bytes)\n",
                            (int)pRequest->Sound, (int)pRequest->Bank, (unsigned)pRequest->NumBytes,
@@ -217,6 +342,23 @@ void CAEBankLoader::readAudioStreams()
                 if (pRequest->Sound == -1)
                 {
 #ifdef PLATFORM_PSP
+                    if (PspCacheOn())
+                    {
+                        // only the bank's header: its sounds are read when they're played
+                        memcpy(m_pBankSlotData[pRequest->BankSlot].Sounds, ((tBankHeader *)pRequest->pData)->Sounds,
+                               sizeof(tSound) * SFX_BANK_MAX_SOUNDS);
+                        m_pBankSlotData[pRequest->BankSlot].Bank = pRequest->Bank;
+                        m_pBankSlotData[pRequest->BankSlot].NumSounds = ((tBankHeader *)pRequest->pData)->NumSounds;
+                        field_66c[pRequest->BankSlot] = -1;
+                        CMemoryMgr::Free(pRequest->pBuffer);
+                        pRequest->Bank = -1;
+                        pRequest->BankSlot = -1;
+                        pRequest->Sound = -1;
+                        pRequest->pBuffer = NULL;
+                        pRequest->Status = BANK_REQUEST_FREE;
+                        field_666--;
+                        break;
+                    }
                     if (pRequest->NumBytes > pRequest->pBankSlot->NumBytes)
                         pspLog("audio: bank %d (%u bytes) is bigger than slot %d (%u bytes)\n", (int)pRequest->Bank,
                                (unsigned)pRequest->NumBytes, (int)pRequest->BankSlot,
@@ -263,7 +405,47 @@ void CAEBankLoader::readAudioStreams()
                     pRequest->Offset += pSound->BankOffset + sizeof(tBankHeader);
                     UInt32 Sector = pRequest->Offset >> 11;
 
+#ifdef PLATFORM_PSP
+                    if (PspCacheOn() && pRequest->BankSlot < PSP_SLOT_MAX)
+                        pspSlotSounds[pRequest->BankSlot] = pHeader->NumSounds;  // before the header's freed
+#endif
                     CMemoryMgr::Free(pRequest->pBuffer);
+#ifdef PLATFORM_PSP
+                    if (PspCacheOn())
+                    {
+                        pRequest->pBuffer = NULL;
+                        pspReqEntry[i] = -1;
+                        uint8_t *pCached;
+                        UInt32 Last = (pRequest->Offset + pRequest->NumBytes - 1) >> 11;
+                        NumSectors = Last - Sector + 1;
+                        if (pspSfxCacheFind(pRequest->PackFile, pRequest->Offset, &pCached) == SFXC_READY)
+                        {
+                            // already there: done at the next pass with nothing to read
+                            pRequest->Status = BANK_REQUEST_READING_SOUND;
+                            break;
+                        }
+                        uint8_t *pRoom = pspSfxCacheBegin(pRequest->PackFile, pRequest->Offset, pRequest->NumBytes,
+                                                          NumSectors << 11, &pspReqEntry[i]);
+                        if (!pRoom)
+                        {
+                            if (!pspSfxTooBigLogged)
+                                pspLog("audio: sound %d of bank %d (%u bytes) doesn't fit the sound cache (%u KB): "
+                                       "a bigger sfx_cache_kb plays it\n",
+                                       (int)pRequest->Sound, (int)pRequest->Bank, (unsigned)pRequest->NumBytes,
+                                       (unsigned)(pspSfxCacheSize() / 1024));
+                            pspSfxTooBigLogged = true;
+                            pRequest->Status = BANK_REQUEST_READING_SOUND;
+                            break;
+                        }
+                        pspReqSkip[i] = pRequest->Offset - (Sector << 11);
+                        pRequest->pData = (char *)pRoom + pspReqSkip[i];
+                        CdStreamRead(field_66a, pRoom, field_20[pRequest->PackFile] | (Sector & CDSTREAM_SECTOR_MASK),
+                                     NumSectors);
+                        pRequest->Status = BANK_REQUEST_READING_SOUND;
+                        ChannelStatus = CDSTREAM_STATUS_READING;
+                        break;
+                    }
+#endif
                     pRequest->pBuffer = CMemoryMgr::Malloc(NumSectors << 11, 0);
                     pRequest->pData = (char *)pRequest->pBuffer + (pRequest->Offset - (Sector << 11));
                     CdStreamRead(field_66a, pRequest->pBuffer, field_20[pRequest->PackFile] | (Sector & CDSTREAM_SECTOR_MASK),
@@ -282,6 +464,10 @@ void CAEBankLoader::readAudioStreams()
                     NumSectors = ((pRequest->NumBytes + sizeof(tBankHeader)) >> 11) + 2;
                 else
                     NumSectors = 4;  // a lone sound's header and its first sectors
+#ifdef PLATFORM_PSP
+                if (PspCacheOn())
+                    NumSectors = 4;  // the header only (4804 bytes from anywhere in a sector)
+#endif
 
                 UInt32 Sector = pRequest->Offset >> 11;
 
@@ -295,6 +481,43 @@ void CAEBankLoader::readAudioStreams()
             break;
         }
     }
+#ifdef PLATFORM_PSP
+    // the channel's free: the oldest sound played that isn't in the cache
+    if (PspCacheOn() && ChannelStatus == 0 && pspFetchEntry < 0)
+    {
+        for (;;)
+        {
+            int Next = -1;
+            for (int f = 0; f < PSP_FETCH_MAX; f++)
+                if (pspFetches[f].Queued && (Next < 0 || (Int32)(pspFetches[f].Order - pspFetches[Next].Order) < 0))
+                    Next = f;
+            if (Next < 0)
+                break;
+            PspFetch &Fetch = pspFetches[Next];
+            Fetch.Queued = false;
+            uint8_t *pCached;
+            if (pspSfxCacheFind(Fetch.Pack, Fetch.FileOffset, &pCached) != SFXC_NONE)
+                continue;
+            UInt32 Sector = Fetch.FileOffset >> 11;
+            UInt32 NumSectors = ((Fetch.FileOffset + Fetch.NumBytes - 1) >> 11) - Sector + 1;
+            uint8_t *pRoom = pspSfxCacheBegin(Fetch.Pack, Fetch.FileOffset, Fetch.NumBytes, NumSectors << 11,
+                                              &pspFetchEntry);
+            if (!pRoom)
+            {
+                pspFetchEntry = -1;
+                if (!pspSfxTooBigLogged)
+                    pspLog("audio: a sound of %u bytes doesn't fit the sound cache (%u KB): a bigger sfx_cache_kb "
+                           "plays it\n",
+                           (unsigned)Fetch.NumBytes, (unsigned)(pspSfxCacheSize() / 1024));
+                pspSfxTooBigLogged = true;
+                continue;
+            }
+            pspFetchSkip = Fetch.FileOffset - (Sector << 11);
+            CdStreamRead(field_66a, pRoom, field_20[Fetch.Pack] | (Sector & CDSTREAM_SECTOR_MASK), NumSectors);
+            break;
+        }
+    }
+#endif
 }
 
 tBankLookup *CAEBankLoader::GetBankLookup(UInt16 BankID)
@@ -346,6 +569,26 @@ void *CAEMP3BankLoader::GetSoundBuffer(UInt16 SoundID, Int16 BankSlotID, UInt32 
     if (!m_bInitialised)
         return NULL;
 
+#ifdef PLATFORM_PSP
+    pspSfxLastMiss = false;
+    if (PspCacheOn())
+    {
+        int Pack;
+        UInt32 FileOffset, NumBytes;
+        uint8_t *pData;
+        if (!PspSoundSpan(SoundID, BankSlotID, &Pack, &FileOffset, &NumBytes))
+            return NULL;
+        if (pspSfxCacheFind(Pack, FileOffset, &pData) != SFXC_READY)
+        {
+            PspFetchSound(Pack, FileOffset, NumBytes);
+            pspSfxLastMiss = true;
+            return NULL;
+        }
+        *pFrequency = m_pBankSlotData[BankSlotID].Sounds[SoundID].Frequency;
+        *pNumBytes = pspSfxAdpcm() ? SfxaPcmBytes(pData, NumBytes) : NumBytes;
+        return pData;
+    }
+#endif
     short Bank = m_pBankSlotData[BankSlotID].Bank;
 
     if (Bank == -1 ||
@@ -552,7 +795,13 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings, In
                         else
                             SoundBytes = m_pBankSlotData[curBankSlot].Sounds[curSound + 1].BankOffset - m_pBankSlotData[curBankSlot].Sounds[curSound].BankOffset;
 #ifdef PLATFORM_PSP
-                        if (pspSfxAdpcm())
+                        int PspPack;
+                        UInt32 PspOffset, PspBytes;
+                        if (PspCacheOn())
+                            SoundBytes = PspSoundSpan(curSound, curBankSlot, &PspPack, &PspOffset, &PspBytes)
+                                             ? PspPcmBytesGuess(PspBytes)
+                                             : 0;
+                        else if (pspSfxAdpcm())
                             SoundBytes = SfxaPcmBytes(
                                 (const uint8_t *)(field_1c + m_pBankSlotData[curBankSlot].SRAMAddress +
                                                   m_pBankSlotData[curBankSlot].Sounds[curSound].BankOffset),
@@ -645,6 +894,40 @@ Bool8 CAEBankLoader::LoadBankSlotFile()
     CalculateBankSlotAddresses();
 
     field_18 = m_pBankSlotData[m_nBankSlotCount - 1].SRAMAddress + m_pBankSlotData[m_nBankSlotCount - 1].NumBytes;
+#ifdef PLATFORM_PSP
+    // the sound effect cache in place of the slots' memory (sfx_cache_kb: -1 the build's choice, 0 none, or KB). The
+    // build's choice: 384 KB (the DS port's is 256 KB of 8-bit sound; the converter's ADPCM at half rate is ~60 KB for
+    // ten seconds of speech), none if that's most of the slots anyway. A sound bigger than the cache isn't played
+    // (the log says): the loading tune's halves are, so loading_music 1 wants sfx_cache_kb 0
+    {
+        UInt32 Largest = 0;
+        for (int i = 0; i < m_nBankSlotCount; i++)
+            if (m_pBankSlotData[i].NumBytes > Largest)
+                Largest = m_pBankSlotData[i].NumBytes;
+        int CacheKB = pspTune.sfxCacheKB;
+        if (CacheKB < 0)
+        {
+#ifdef GTASA_PSP_LITE
+            CacheKB = 384;
+#else
+            CacheKB = 0;
+#endif
+            if ((UInt32)CacheKB * 1024 > field_18 * 3 / 4)
+                CacheKB = 0;
+        }
+        void *pCache = CacheKB > 0 ? CMemoryMgr::Malloc((UInt32)CacheKB * 1024 + 64, 0) : NULL;
+        pspSfxCacheSetup(pCache, pCache ? (size_t)CacheKB * 1024 + 64 : 0);
+        if (pspSfxCacheActive())
+        {
+            field_1c = NULL;
+            pspLog("audio: sound effect cache %u KB in place of the bank slots' %u KB (the biggest slot %u KB); the "
+                   "sounds are read when they're played\n",
+                   (unsigned)(pspSfxCacheSize() / 1024), (unsigned)(field_18 / 1024), (unsigned)(Largest / 1024));
+            return true;
+        }
+        pspLog("audio: the bank slots' %u KB (no sound effect cache)\n", (unsigned)(field_18 / 1024));
+    }
+#endif
     field_1c = (char *)CMemoryMgr::Malloc(field_18, 0);
 
     return true;

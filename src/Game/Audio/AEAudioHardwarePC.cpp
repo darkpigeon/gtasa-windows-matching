@@ -26,6 +26,37 @@
 
 #if defined(PLATFORM_PSP)
 #include <math.h>
+#include <pspkernel.h>
+#include "../../../port/psp/platform/sfxcache.h"
+// The sound effect cache (port/psp/platform/sfxcache.h): a sound played that isn't in it is read first, and its
+// channel waits for it, playing at 0 ms to the sound manager (a -1 would end the sound there). A sound that waits
+// too long (0.4 s, a loop 2 s) is given up as SA gives up a sound whose bank isn't loaded.
+extern bool pspSfxLastMiss;
+struct PspPendingPlay
+{
+    UInt32 Since;
+    Int16 ClientHandle;
+    UInt16 Channel;
+    UInt16 SoundID;
+    UInt16 BankSlotID;
+    Int16 StartOffsetMs;
+    Int16 SoundFlags;
+    float FrequencyFac;
+    Bool8 Loop;
+    Bool8 Active;
+};
+static PspPendingPlay pspPending[AE_NUM_PHYSICAL_CHANNELS + 1];
+static unsigned pspPendingStarted, pspPendingGaveUp, pspPendingWaitMs;
+static inline UInt32 PspNowMs()
+{
+    return sceKernelGetSystemTimeLow() / 1000;
+}
+void PspSfxPendingStats(unsigned *pStarted, unsigned *pGaveUp, unsigned *pWaitMs)
+{
+    *pStarted = pspPendingStarted;
+    *pGaveUp = pspPendingGaveUp;
+    *pWaitMs = pspPendingWaitMs;
+}
 // Fast LUTs replacing 64x powf + 64x log10f per frame in RescaleChannelVolumes() on PSP
 static float pspDbToLinLut[257];
 static float pspLog2MantLut[65];
@@ -245,6 +276,35 @@ void CAEAudioHardware::Service()
     m_pBankLoader->UpdateVirtualChannels(&m_VirtualChannelSettings, m_VirtualChannelSoundLengths,
                                          m_VirtualChannelLoopTimes);
     m_pBankLoader->readAudioStreams();
+#ifdef PLATFORM_PSP
+    // the channels waiting for their sound's read
+    for (int i = 0; i <= AE_NUM_PHYSICAL_CHANNELS; i++)
+    {
+        PspPendingPlay &Pending = pspPending[i];
+        if (!Pending.Active)
+            continue;
+        UInt32 Waited = PspNowMs() - Pending.Since;
+        if (m_pBankLoader->PspSoundReady(Pending.SoundID, Pending.BankSlotID))
+        {
+            PspPendingPlay Was = Pending;
+            Pending.Active = false;
+            PlaySound(Was.ClientHandle, Was.Channel, Was.SoundID, Was.BankSlotID, Was.StartOffsetMs, Was.SoundFlags,
+                      Was.FrequencyFac);
+            if (Pending.Active)
+                Pending.Since = Was.Since;  // missed again (moved out): the same wait
+            else
+            {
+                pspPendingStarted++;
+                pspPendingWaitMs += Waited;
+            }
+        }
+        else if (Waited > (Pending.Loop ? 2000u : 400u))
+        {
+            Pending.Active = false;
+            pspPendingGaveUp++;
+        }
+    }
+#endif
 }
 
 void CAEAudioHardware::PlaySound(Int16 ClientHandle, UInt16 Channel, UInt16 SoundID, UInt16 BankSlotID,
@@ -259,6 +319,30 @@ void CAEAudioHardware::PlaySound(Int16 ClientHandle, UInt16 Channel, UInt16 Soun
     if (ClientHandle >= 0 && Channel < m_ClientChannelAllocationList[ClientHandle])
     {
         buf = m_pBankLoader->GetSoundBuffer(SoundID, BankSlotID, &numBytes, &freq);
+#ifdef PLATFORM_PSP
+        if (ClientHandle + Channel <= AE_NUM_PHYSICAL_CHANNELS)
+        {
+            PspPendingPlay &Pending = pspPending[ClientHandle + Channel];
+            Pending.Active = false;  // a new sound for the channel
+            if (!buf && pspSfxLastMiss)
+            {
+                Pending.Since = PspNowMs();
+                Pending.ClientHandle = ClientHandle;
+                Pending.Channel = Channel;
+                Pending.SoundID = SoundID;
+                Pending.BankSlotID = BankSlotID;
+                Pending.StartOffsetMs = StartOffsetMs;
+                Pending.SoundFlags = SoundFlags;
+                Pending.FrequencyFac = FrequencyFac;
+                Pending.Loop = m_pBankLoader->GetLoopOffset(SoundID, BankSlotID) != -1;
+                Pending.Active = true;
+                // the sound before it on the channel stops now, as SetAudioData would stop it
+                if (m_pPhysicalAudioChannels[ClientHandle + Channel])
+                    m_pPhysicalAudioChannels[ClientHandle + Channel]->Stop();
+                return;
+            }
+        }
+#endif
         if (buf)
         {
             loopStartOffset = m_pBankLoader->GetLoopOffset(SoundID, BankSlotID);
@@ -319,7 +403,13 @@ void CAEAudioHardware::GetChannelPlayTimes(Int16 ClientHandle, Int16 *pPlayTimes
     if (pPlayTimes)
     {
         for (UInt32 i = firstChannel; i < firstChannel + numChannels; i++)
+#ifdef PLATFORM_PSP
+            pPlayTimes[idx++] = i <= AE_NUM_PHYSICAL_CHANNELS && pspPending[i].Active
+                                    ? 0
+                                    : (UInt16)m_pPhysicalAudioChannels[i]->GetPlayTime();
+#else
             pPlayTimes[idx++] = (UInt16)m_pPhysicalAudioChannels[i]->GetPlayTime();
+#endif
     }
 }
 
@@ -349,6 +439,10 @@ void CAEAudioHardware::StopSound(Int16 ClientHandle, UInt16 Channel)
 {
     if (ClientHandle >= 0 && Channel < m_ClientChannelAllocationList[ClientHandle])
     {
+#ifdef PLATFORM_PSP
+        if (ClientHandle + Channel <= AE_NUM_PHYSICAL_CHANNELS)
+            pspPending[ClientHandle + Channel].Active = false;
+#endif
         if (m_pPhysicalAudioChannels[ClientHandle + Channel])
             m_pPhysicalAudioChannels[ClientHandle + Channel]->Stop();
     }

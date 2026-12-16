@@ -355,6 +355,17 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   sound effect playing gets. The game reads the rate from the header: nothing changes in it.
 - **The PSP-1000's music buffers** (`AEStreamingChannel.h`): each half of the stream's buffer is 0.5 s at 48 kHz
   (PC's 2 s), so the buffer and the read buffer take 288 KB instead of 1152; the stream thread refills every 5 ms.
+- **Sound effect cache** (`sfx_cache_kb`, the PSP-1000's default -1 = 384 KB; the full build's whole banks; from the
+  Nintendo DS port of SA, jans-gtasands): the bank slots get only their banks' headers, and each sound is read from
+  its pack into a 384 KB ring (port/psp/platform/sfxcache.cpp) the first time it's played, in place of the whole
+  slots' 1.1-2.2 MB. The oldest sounds go first, and a sound played again from the ring's older half is moved to the
+  front, so footsteps, guns and engines stay. A play that misses waits for its read (one per frame on the sound
+  banks' CD stream channel) and shows the sound manager 0 ms meanwhile; it's given up after 0.4 s (a loop 2 s). A
+  lone sound (speech, the scripts') is read into the ring when it's loaded, as SA reads it into its slot. The static
+  channels decode a sound into their own buffer at once, and a loop's later refill is copied from the buffer's own
+  first copy of the loop, so nothing holds the ring's bytes after a sound starts. The log's "sound cache:" line every
+  10 s gives its use, hits, reads, drops and the waits. A sound bigger than the ring isn't played (the log says; the
+  loading tune's halves are, so `loading_music 1` wants `sfx_cache_kb 0`).
 - **Driving lookahead** (`drive_lookahead`, on by default; from the Nintendo DS port of SA, jans-gtasands): in a
   vehicle at 10 m/s or more, every 4th frame CStreaming::Update asks for the models round the point 0.6 s ahead (35 m
   at most) too, after the camera's, unless the streaming is very busy.

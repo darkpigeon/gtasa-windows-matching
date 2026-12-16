@@ -267,8 +267,11 @@ void CAEStaticChannel::Service()
 
                 for (int c = 0; c < m_preLoopSlots; c++)
 #ifdef PLATFORM_PSP
-                    PspSfxCopy((void *)((u_native)pAudioPtr + c * m_dwLoopLength), m_pAudioData, m_dwLoopStart,
-                               m_dwLoopLength);
+                    // the loop from the buffer's own first copy of it (its slot 0, ahead of the pre-loop's slots: the
+                    // buffer's one block of memory): the sound's bytes may have left the sound effect cache since
+                    // SetAudioData (port/psp/platform/sfxcache.h), and it's a copy where they'd be decoded again
+                    memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength), (void *)((u_native)pAudioPtr - m_plOffset),
+                           m_dwLoopLength);
 #else
                     memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
                            (void *)((u_native)m_pAudioData + m_dwLoopStart), m_dwLoopLength);

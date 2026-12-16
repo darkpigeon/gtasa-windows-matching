@@ -22,6 +22,8 @@
 #include <rwplcore.h>
 
 #include <pspkernel.h>
+#include "sfxcache.h"
+void PspSfxPendingStats(unsigned *pStarted, unsigned *pGaveUp, unsigned *pWaitMs);
 #include <psputility.h>
 
 #include <math.h>
@@ -1130,6 +1132,27 @@ static void PspLogHeartbeat()
                pspHeapToArena - lastToArea);
         lastToHeap = pspArenaToHeap;
         lastToArea = pspHeapToArena;
+    }
+    if (pspSfxCacheActive()) {
+        // the sound effect cache (sfxcache.h) in these 10 s: the sounds found in it, read into it and dropped from it,
+        // and the plays that waited for a read
+        static PspSfxCacheStats last;
+        static unsigned lastStarted, lastGaveUp, lastWaitMs;
+        PspSfxCacheStats now;
+        pspSfxCacheGetStats(&now);
+        unsigned started, gaveUp, waitMs;
+        PspSfxPendingStats(&started, &gaveUp, &waitMs);
+        unsigned waited = started - lastStarted;
+        pspLog("sound cache: %u KB of %u used (%u sounds); %u found, %u read, %u dropped, %u moved up; %u plays "
+               "waited for a read (%u ms each), %u given up%s\n",
+               now.usedKB, (unsigned)(pspSfxCacheSize() / 1024), now.sounds, now.hits - last.hits,
+               now.reads - last.reads, now.dropped - last.dropped, now.refreshed - last.refreshed, waited,
+               waited ? (waitMs - lastWaitMs) / waited : 0, gaveUp - lastGaveUp,
+               now.tooBig != last.tooBig ? ", some too big for it" : "");
+        last = now;
+        lastStarted = started;
+        lastGaveUp = gaveUp;
+        lastWaitMs = waitMs;
     }
     if (pspHeapSamples) {
         pspLog("memory: least free %d KB in the last 10 s (at %.2f s), %d KB since play started; largest free block "

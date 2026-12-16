@@ -100,6 +100,13 @@ public:
     char *GetBankSlotBuffer(UInt16 BankSlotID, UInt32 *pNumBytes);
     float GetSoundHeadroom(UInt16 SoundID, Int16 BankSlotID);
     void UpdateVirtualChannels(tVirtualChannelSettings *pSettings, Int16 *pSoundLengths, Int16 *pLoopTimes);
+#ifdef PLATFORM_PSP
+    // the sound effect cache (sfx_cache_kb, port/psp/platform/sfxcache.h): a sound's place in its pack, and the reads
+    // of the sounds played that aren't in it
+    Bool8 PspSoundSpan(UInt16 SoundID, Int16 BankSlotID, int *pPack, UInt32 *pFileOffset, UInt32 *pNumBytes);
+    void PspFetchSound(int Pack, UInt32 FileOffset, UInt32 NumBytes);
+    Bool8 PspSoundReady(UInt16 SoundID, Int16 BankSlotID);
+#endif
 
 protected:
     tBankLookup *GetBankLookup(UInt16 BankID);
