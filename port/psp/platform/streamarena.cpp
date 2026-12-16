@@ -113,18 +113,36 @@ void *AllocLocked(size_t size, size_t align)
     if (need < kMinBlock)
         need = kMinBlock;
     uint32_t want = need + (align > 16 ? (uint32_t)align + kMinBlock : 0);
+    // Small and big blocks kept apart, so the small ones a load leaves behind don't cut the free room into pieces
+    // (a PSP-1000 log: 5.6 MB free in the area and none of it over 328 KB, a cutscene's model never loaded): a small
+    // one goes at the top end of the highest free block that fits, a big one at the bottom of the lowest
+    const uint32_t kSmall = 16 * 1024;
+    bool small = want < kSmall && align <= 16;
     Block *found = NULL;
-    for (int i = BinOf(want); i < kBins && !found; i++)
+    for (int i = BinOf(want); i < kBins; i++)
         for (Block *b = bins[i]; b; b = LinksOf(b)->next)
-            if (SizeOf(b) >= want) {
+            if (SizeOf(b) >= want && (!found || (small ? b > found : b < found)))
                 found = b;
-                break;
-            }
     if (!found)
         return NULL;
     Unlink(found);
     freeBytes -= SizeOf(found);
     Block *b = found;
+    if (small) {
+        uint32_t have = SizeOf(b);
+        if (have - need >= kMinBlock) {
+            // the free part stays at the bottom, the new block above it
+            SetBlock(b, have - need, false);
+            Insert(b);
+            freeBytes += have - need;
+            Block *top = NextOf(b);
+            top->prevSize = have - need;
+            SetBlock(top, need, true);
+            return (uint8_t *)top + kHeader;
+        }
+        SetBlock(b, have, true);
+        return (uint8_t *)b + kHeader;
+    }
     if (align > 16) {
         // the payload moved up to the alignment; what's before it a free block of its own
         uintptr_t payload = ((uintptr_t)b + kHeader + align - 1) & ~(uintptr_t)(align - 1);
