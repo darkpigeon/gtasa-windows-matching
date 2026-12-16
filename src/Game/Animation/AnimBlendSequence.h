@@ -30,6 +30,12 @@
 #define ABS_DELTA_HAS_TRANS_LARGE (1 << 14)
 #define ABS_DELTA_QUAT0_NEG       (1 << 15)
 #define ABS_DELTA_FLAGS_MASK      0xFF00
+// The translations in 2048ths of a metre (rounded): the first and last as int16s (LARGE floats past 15.9 m), each key's
+// change as an int8 up to 127/2048 (6 cm), an int16 past that, a float past 15.9 m. Without it, the first ANPV's
+// 128ths (truncated) and 127ths, 8 mm steps: the face's bones (the jaw, the lips, the brows), which move a few
+// millimetres, jumped and sat off their places
+#define ABS_DELTA_FINE_TRANS      0x80
+#define ABS_DELTA_FINE_SCALE      2048.0f
 #endif
 
 // a compressed keyframe's fixed-point scales. Real names unknown: Android has the literals

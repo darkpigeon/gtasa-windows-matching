@@ -593,6 +593,7 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
         pAnimBlock->m_loaded = true;
         animIndex = pAnimBlock->m_animIndex;
         uint32 totalBytes = 0;
+        int32 transNodes = 0, fineNodes = 0;  // the log's: bones with translations, and those in 2048ths
 
         for (int32 i = 0; i < iNumAnims; i++)
         {
@@ -634,6 +635,12 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
                 if (pBlock != NULL)
                 {
                     pAnimSeq->SetDeltaFrames(iNumKeys, uFlags, pCur, true);
+                    if (uFlags & ABS_FLAG_HASTRANSLATION)
+                    {
+                        transNodes++;
+                        if (uFlags & ABS_DELTA_FINE_TRANS)
+                            fineNodes++;
+                    }
                     if (uPayloadSize > 0)
                     {
                         RwStreamRead(pStream, pCur, uPayloadSize);
@@ -654,7 +661,14 @@ void CAnimManager::LoadAnimFile(RwStream *pStream, bool bLoadCompressed,
 
         if (animIndex > ms_numAnimations)
             ms_numAnimations = animIndex;
-        pspLog("ANPV %s: %d anims, %u KB\n", pAnimBlock->m_name, (int)iNumAnims, (unsigned)(totalBytes / 1024));
+        if (transNodes > fineNodes)
+            pspLog("ANPV %s: %d anims, %u KB; %d of %d moving bones in the old 8 mm translation steps (the face jumps: "
+                   "convert the animations again)\n",
+                   pAnimBlock->m_name, (int)iNumAnims, (unsigned)(totalBytes / 1024), (int)(transNodes - fineNodes),
+                   (int)transNodes);
+        else
+            pspLog("ANPV %s: %d anims, %u KB, %d moving bones in 2048ths of a metre\n", pAnimBlock->m_name,
+                   (int)iNumAnims, (unsigned)(totalBytes / 1024), (int)transNodes);
         return;
     }
 

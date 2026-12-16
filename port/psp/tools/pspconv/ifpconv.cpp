@@ -6,7 +6,7 @@
 
 namespace ifpconv {
 
-float reduceRotDeg = 0.25f, reduceTransM = 0.002f;
+float reduceRotDeg = 0.25f, reduceTransM = 0.0005f;
 
 namespace {
 
@@ -15,6 +15,7 @@ const float kTwoPi = 6.28318530717958647692f;
 enum {
     KF_ROT = 1 << 0,
     KF_TRANS = 1 << 1,
+    FLAGS_FINE_TRANS = 1 << 7,  // the game's ABS_DELTA_FINE_TRANS: translations in 2048ths, rounded
 
     FLAGS_HAS_ROT_Y = 1 << 8,
     FLAGS_HAS_ROT_P = 1 << 9,
@@ -225,24 +226,25 @@ inline void WriteRotDelta(Writer &w, uint16_t cur, uint16_t &pred)
 
 inline void WriteTransDelta(Writer &w, float cur, float &pred)
 {
+    // FLAGS_FINE_TRANS's: 2048ths of a metre, rounded (the first ANPV's 127ths, truncated, moved the face's bones in
+    // 8 mm steps)
     cur = SanitizeFloat(cur);
     float diff = cur - pred;
-    if (fabsf(diff) > 1.0f) {
-        if (fabsf(diff) < 128.0f) {
-            int16_t d16 = (int16_t)(diff * 128.0f);
-            w.u8(128);
-            w.i16(d16);
-            pred += (float)d16 * (1.0f / 128.0f);
-        } else {
-            w.u8(128);
-            w.u16(32768);
-            w.f32(cur);
-            pred = cur;
-        }
-    } else {
-        int8_t d8 = (int8_t)(diff * 127.0f);
+    float steps = floorf(diff * 2048.0f + 0.5f);
+    if (steps >= -127.0f && steps <= 127.0f) {
+        int8_t d8 = (int8_t)steps;
         w.i8(d8);
-        pred += (float)d8 * (1.0f / 127.0f);
+        pred += (float)d8 * (1.0f / 2048.0f);
+    } else if (steps > -32767.0f && steps < 32767.0f) {
+        int16_t d16 = (int16_t)steps;
+        w.u8(128);
+        w.i16(d16);
+        pred += (float)d16 * (1.0f / 2048.0f);
+    } else {
+        w.u8(128);
+        w.u16(32768);
+        w.f32(cur);
+        pred = cur;
     }
 }
 
@@ -424,9 +426,10 @@ bool EncodeSequence(const Sequence &seq, uint16_t &outFlags, std::vector<uint8_t
         if (maxTz > 0.0001f) flags |= FLAGS_HAS_TRANS_Z;
         const Vec3 &tFirst = seq.trans.front();
         const Vec3 &tLast = seq.trans.back();
-        if (fabsf(tFirst.x) > 127.0f || fabsf(tFirst.y) > 127.0f || fabsf(tFirst.z) > 127.0f ||
-            fabsf(tLast.x) > 127.0f || fabsf(tLast.y) > 127.0f || fabsf(tLast.z) > 127.0f)
+        if (fabsf(tFirst.x) > 15.9f || fabsf(tFirst.y) > 15.9f || fabsf(tFirst.z) > 15.9f ||
+            fabsf(tLast.x) > 15.9f || fabsf(tLast.y) > 15.9f || fabsf(tLast.z) > 15.9f)
             flags |= FLAGS_HAS_TRANS_LARGE;
+        flags |= FLAGS_FINE_TRANS;
     }
 
     payload.reserve(nFrames * 4 + 48);
@@ -454,18 +457,18 @@ bool EncodeSequence(const Sequence &seq, uint16_t &outFlags, std::vector<uint8_t
             w.f32(tLast.y);
             w.f32(tLast.z);
         } else {
-            int16_t fx = (int16_t)(tFirst.x * 128.0f);
-            int16_t fy = (int16_t)(tFirst.y * 128.0f);
-            int16_t fz = (int16_t)(tFirst.z * 128.0f);
+            int16_t fx = (int16_t)floorf(tFirst.x * 2048.0f + 0.5f);
+            int16_t fy = (int16_t)floorf(tFirst.y * 2048.0f + 0.5f);
+            int16_t fz = (int16_t)floorf(tFirst.z * 2048.0f + 0.5f);
             w.i16(fx);
             w.i16(fy);
             w.i16(fz);
-            pred_tx = (float)fx * (1.0f / 128.0f);
-            pred_ty = (float)fy * (1.0f / 128.0f);
-            pred_tz = (float)fz * (1.0f / 128.0f);
-            w.i16((int16_t)(tLast.x * 128.0f));
-            w.i16((int16_t)(tLast.y * 128.0f));
-            w.i16((int16_t)(tLast.z * 128.0f));
+            pred_tx = (float)fx * (1.0f / 2048.0f);
+            pred_ty = (float)fy * (1.0f / 2048.0f);
+            pred_tz = (float)fz * (1.0f / 2048.0f);
+            w.i16((int16_t)floorf(tLast.x * 2048.0f + 0.5f));
+            w.i16((int16_t)floorf(tLast.y * 2048.0f + 0.5f));
+            w.i16((int16_t)floorf(tLast.z * 2048.0f + 0.5f));
         }
     }
 

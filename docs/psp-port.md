@@ -384,9 +384,17 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   48 kHz; the stream thread refills a half every 5 ms of need, so a bigger one only helps if the radio stutters while
   the Memory Stick is busy.
 - **Fewer animation keyframes** (the converter): ped.ifp and the images' animations leave out the keyframes the
-  game's own slerp and lerp between the kept ones bring back within a quarter of a degree and 2 mm (the first and
+  game's own slerp and lerp between the kept ones bring back within a quarter of a degree and half a millimetre (the first and
   last stay, so the lengths and end poses are the same; ANPV keeps each key's time, so the game needs nothing new).
   The converter's report gives the share kept. Older converted files keep their keyframes until converted again.
+- **Animation translations in 2048ths of a metre** (ANPV's ABS_DELTA_FINE_TRANS, the converter and the game's own
+  encoding of unconverted files): the first ANPV kept translations in 128ths (truncated) and their changes in 127ths,
+  8 mm steps, and the face's bones (the jaw, the lips, the brows), which move a few millimetres, jumped and sat off
+  their places in cutscenes. Now rounded 2048ths (under 0.25 mm off), an int16 change past 6 cm, floats past 15.9 m.
+  Files converted before keep the old steps (the flag isn't set) until converted again; the log's "ANPV" line counts
+  the bones still in them.
+- The log's 10-second lines name the running mission script's place, wait and the screen's fade, and its last 32
+  commands with their first argument, to find what a stuck mission waits on.
 - The log's Init2 has memory steps for each of its parts (the paths, the first vehicles and peds, ped.ifp, the
   radar, the scripts...).
 - **Sound effect cache** (`sfx_cache_kb`, the PSP-1000's default -1 = 384 KB; the full build's whole banks; from the

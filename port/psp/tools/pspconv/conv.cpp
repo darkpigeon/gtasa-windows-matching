@@ -631,7 +631,7 @@ bool run(const Options &opt, Listener &listener)
             job.say("  %s", k.c_str());
         if (job.anims.files)
             job.say("animations: %d of %d files delta-compressed (%.1f MB -> %.1f MB), %.0f%% of the keyframes kept "
-                    "(the rest come back within a quarter of a degree)",
+                    "(the rest come back within a quarter of a degree and half a millimetre)",
                     job.anims.files - job.anims.kept, job.anims.files, job.anims.bytesIn / 1048576.0,
                     job.anims.bytesOut / 1048576.0,
                     job.anims.keysIn ? 100.0 * job.anims.keysOut / job.anims.keysIn : 100.0);

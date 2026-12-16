@@ -408,30 +408,29 @@ inline void WriteRotDelta(DeltaBuf &w, uint16 cur, uint16 &pred)
 
 inline void WriteTransDelta(DeltaBuf &w, float cur, float &pred)
 {
+    // ABS_DELTA_FINE_TRANS's: 2048ths, rounded
     cur = SanitizeFloat(cur);
     float diff = cur - pred;
-    if (fabsf(diff) > 1.0f)
+    float steps = floorf(diff * ABS_DELTA_FINE_SCALE + 0.5f);
+    if (steps >= -127.0f && steps <= 127.0f)
     {
-        if (fabsf(diff) < 128.0f)
-        {
-            int16 d16 = (int16)(diff * 128.0f);
-            w.put<uint8>(128);
-            w.put<int16>(d16);
-            pred += (float)d16 * (1.0f / 128.0f);
-        }
-        else
-        {
-            w.put<uint8>(128);
-            w.put<uint16>(32768);
-            w.put<float>(cur);
-            pred = cur;
-        }
+        int8 d8 = (int8)steps;
+        w.put<int8>(d8);
+        pred += (float)d8 * (1.0f / ABS_DELTA_FINE_SCALE);
+    }
+    else if (steps > -32767.0f && steps < 32767.0f)
+    {
+        int16 d16 = (int16)steps;
+        w.put<uint8>(128);
+        w.put<int16>(d16);
+        pred += (float)d16 * (1.0f / ABS_DELTA_FINE_SCALE);
     }
     else
     {
-        int8 d8 = (int8)(diff * 127.0f);
-        w.put<int8>(d8);
-        pred += (float)d8 * (1.0f / 127.0f);
+        w.put<uint8>(128);
+        w.put<uint16>(32768);
+        w.put<float>(cur);
+        pred = cur;
     }
 }
 }  // namespace
@@ -499,9 +498,10 @@ void CAnimBlendPlayer::SeekToStart()
         }
         else
         {
-            startTranslation.x = read<int16>() * (1.0f / 128.0f);
-            startTranslation.y = read<int16>() * (1.0f / 128.0f);
-            startTranslation.z = read<int16>() * (1.0f / 128.0f);
+            const float scale = (flags & ABS_DELTA_FINE_TRANS) ? 1.0f / ABS_DELTA_FINE_SCALE : 1.0f / 128.0f;
+            startTranslation.x = read<int16>() * scale;
+            startTranslation.y = read<int16>() * scale;
+            startTranslation.z = read<int16>() * scale;
             predicted_tx = startTranslation.x;
             predicted_ty = startTranslation.y;
             predicted_tz = startTranslation.z;
@@ -570,6 +570,9 @@ void CAnimBlendPlayer::AdvanceFrame()
     if (flags & ABS_FLAG_HASTRANSLATION)
     {
         currentTranslation = nextTranslation;
+        const bool fine = (flags & ABS_DELTA_FINE_TRANS) != 0;
+        const float scale16 = fine ? 1.0f / ABS_DELTA_FINE_SCALE : 1.0f / 128.0f;
+        const float scale8 = fine ? 1.0f / ABS_DELTA_FINE_SCALE : 1.0f / 127.0f;
         if (flags & ABS_DELTA_HAS_TRANS_X)
         {
             uint8 byteVal = read<uint8>();
@@ -577,13 +580,13 @@ void CAnimBlendPlayer::AdvanceFrame()
             {
                 uint16 diff = read<uint16>();
                 if (diff != 32768)
-                    predicted_tx += (int16)diff * (1.0f / 128.0f);
+                    predicted_tx += (int16)diff * scale16;
                 else
                     predicted_tx = read<float>();
             }
             else
             {
-                predicted_tx += (int8)byteVal * (1.0f / 127.0f);
+                predicted_tx += (int8)byteVal * scale8;
             }
         }
         if (flags & ABS_DELTA_HAS_TRANS_Y)
@@ -593,13 +596,13 @@ void CAnimBlendPlayer::AdvanceFrame()
             {
                 uint16 diff = read<uint16>();
                 if (diff != 32768)
-                    predicted_ty += (int16)diff * (1.0f / 128.0f);
+                    predicted_ty += (int16)diff * scale16;
                 else
                     predicted_ty = read<float>();
             }
             else
             {
-                predicted_ty += (int8)byteVal * (1.0f / 127.0f);
+                predicted_ty += (int8)byteVal * scale8;
             }
         }
         if (flags & ABS_DELTA_HAS_TRANS_Z)
@@ -609,13 +612,13 @@ void CAnimBlendPlayer::AdvanceFrame()
             {
                 uint16 diff = read<uint16>();
                 if (diff != 32768)
-                    predicted_tz += (int16)diff * (1.0f / 128.0f);
+                    predicted_tz += (int16)diff * scale16;
                 else
                     predicted_tz = read<float>();
             }
             else
             {
-                predicted_tz += (int8)byteVal * (1.0f / 127.0f);
+                predicted_tz += (int8)byteVal * scale8;
             }
         }
         nextTranslation = CVector(predicted_tx, predicted_ty, predicted_tz);
@@ -675,12 +678,13 @@ CAnimBlendSequence::DeltaInitData CAnimBlendSequence::GetDeltaInitData() const
         }
         else
         {
-            rv.startTranslation.x = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * (1.0f / 128.0f);
-            rv.startTranslation.y = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * (1.0f / 128.0f);
-            rv.startTranslation.z = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * (1.0f / 128.0f);
-            rv.endTranslation.x = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * (1.0f / 128.0f);
-            rv.endTranslation.y = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * (1.0f / 128.0f);
-            rv.endTranslation.z = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * (1.0f / 128.0f);
+            const float scale = (m_bitsFlag & ABS_DELTA_FINE_TRANS) ? 1.0f / ABS_DELTA_FINE_SCALE : 1.0f / 128.0f;
+            rv.startTranslation.x = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * scale;
+            rv.startTranslation.y = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * scale;
+            rv.startTranslation.z = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * scale;
+            rv.endTranslation.x = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * scale;
+            rv.endTranslation.y = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * scale;
+            rv.endTranslation.z = ReadHeaderVal<int16>(m_pKeyFrames, readOffset) * scale;
         }
     }
     return rv;
@@ -689,7 +693,8 @@ CAnimBlendSequence::DeltaInitData CAnimBlendSequence::GetDeltaInitData() const
 void CAnimBlendSequence::SetDeltaFrames(int32 iNumKeyFrames, uint16 deltaFlags, uint8 *pKeyMem, bool bInBlock)
 {
     uint16 keepBone = m_bitsFlag & ABS_FLAG_USE_BONE_TAG;
-    uint16 keptDelta = deltaFlags & (ABS_FLAG_HASROTATION | ABS_FLAG_HASTRANSLATION | ABS_DELTA_FLAGS_MASK);
+    uint16 keptDelta =
+        deltaFlags & (ABS_FLAG_HASROTATION | ABS_FLAG_HASTRANSLATION | ABS_DELTA_FINE_TRANS | ABS_DELTA_FLAGS_MASK);
     m_bitsFlag = keepBone | keptDelta | ABS_FLAG_ISCOMPRESSED | (bInBlock ? ABS_FLAG_DOESNT_OWN_KEYMEM : 0);
     m_iNumKeyFrames = (int16)iNumKeyFrames;
     m_pKeyFrames = pKeyMem;
@@ -758,9 +763,10 @@ uint32 CAnimBlendSequence::EncodeDeltaKeyframes(const CQuaternion *rots, const C
         CVector tFirst(SanitizeFloat(trans[0].x), SanitizeFloat(trans[0].y), SanitizeFloat(trans[0].z));
         CVector tLast(SanitizeFloat(trans[nFrames - 1].x), SanitizeFloat(trans[nFrames - 1].y),
                       SanitizeFloat(trans[nFrames - 1].z));
-        if (fabsf(tFirst.x) > 127.0f || fabsf(tFirst.y) > 127.0f || fabsf(tFirst.z) > 127.0f ||
-            fabsf(tLast.x) > 127.0f || fabsf(tLast.y) > 127.0f || fabsf(tLast.z) > 127.0f)
+        if (fabsf(tFirst.x) > 15.9f || fabsf(tFirst.y) > 15.9f || fabsf(tFirst.z) > 15.9f ||
+            fabsf(tLast.x) > 15.9f || fabsf(tLast.y) > 15.9f || fabsf(tLast.z) > 15.9f)
             flags |= ABS_DELTA_HAS_TRANS_LARGE;
+        flags |= ABS_DELTA_FINE_TRANS;
     }
 
     DeltaBuf w((uint32)nFrames * 4 + 48);
@@ -792,18 +798,18 @@ uint32 CAnimBlendSequence::EncodeDeltaKeyframes(const CQuaternion *rots, const C
         }
         else
         {
-            int16 fx = (int16)(tFirst.x * 128.0f);
-            int16 fy = (int16)(tFirst.y * 128.0f);
-            int16 fz = (int16)(tFirst.z * 128.0f);
+            int16 fx = (int16)floorf(tFirst.x * ABS_DELTA_FINE_SCALE + 0.5f);
+            int16 fy = (int16)floorf(tFirst.y * ABS_DELTA_FINE_SCALE + 0.5f);
+            int16 fz = (int16)floorf(tFirst.z * ABS_DELTA_FINE_SCALE + 0.5f);
             w.put<int16>(fx);
             w.put<int16>(fy);
             w.put<int16>(fz);
-            pred_tx = (float)fx * (1.0f / 128.0f);
-            pred_ty = (float)fy * (1.0f / 128.0f);
-            pred_tz = (float)fz * (1.0f / 128.0f);
-            w.put<int16>((int16)(tLast.x * 128.0f));
-            w.put<int16>((int16)(tLast.y * 128.0f));
-            w.put<int16>((int16)(tLast.z * 128.0f));
+            pred_tx = (float)fx * (1.0f / ABS_DELTA_FINE_SCALE);
+            pred_ty = (float)fy * (1.0f / ABS_DELTA_FINE_SCALE);
+            pred_tz = (float)fz * (1.0f / ABS_DELTA_FINE_SCALE);
+            w.put<int16>((int16)floorf(tLast.x * ABS_DELTA_FINE_SCALE + 0.5f));
+            w.put<int16>((int16)floorf(tLast.y * ABS_DELTA_FINE_SCALE + 0.5f));
+            w.put<int16>((int16)floorf(tLast.z * ABS_DELTA_FINE_SCALE + 0.5f));
         }
     }
 
