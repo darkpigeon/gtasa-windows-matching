@@ -1053,8 +1053,10 @@ static void PspSamplePoolPeaks()
 
 // the pools' memory, the slots they keep whether used or not: at the start of play, after the memory breakdown's
 // steps, with what they hold then
+void PspLogModelStores();  // ModelInfo.cpp
 static void PspLogPoolMemory()
 {
+    PspLogModelStores();
     PspPools pools;
     pools.Read();
     char line[1200];

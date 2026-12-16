@@ -361,6 +361,14 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   and their LODs) are noted as the IDEs load, and their objects placed hidden, so they're neither streamed in nor
   drawn. Barbed wire fences, cable rolls and cable boxes don't count; the poles, pylons, bins, bags and the rest of
   the street stay. `hide_wires 0` draws them as PC.
+- **Sound effects decoded as they're mixed** (`sfx_mixer_decode`, 1 by default; with the converter's 4-bit packs): a
+  playing sound's buffer (dsound_psp.cpp's PspCreateAdpcmBuffer) keeps its ADPCM, a quarter of the 16-bit copy each
+  playing sound had from the heap, and the mixer decodes the 128-sample blocks it reaches (two kept). A looped sound
+  goes back to its loop start inside the mixer, where the static channel made several copies of its loop (24 KB at
+  least) and refilled them. `sfx_mixer_decode 0` brings the 16-bit copies back.
+- **Fixed memory:** the JPEG writer and reader's buffer is 16 KB (PC's 200 KB; it's filled and emptied a piece at a
+  time), 184 KB back to the heap. The log's "model infos" lines at the start of play give each model info store's
+  use, to size them to what the game's IDEs fill.
 - **Sound effect cache** (`sfx_cache_kb`, the PSP-1000's default -1 = 384 KB; the full build's whole banks; from the
   Nintendo DS port of SA, jans-gtasands): the bank slots get only their banks' headers, and each sound is read from
   its pack into a 384 KB ring (port/psp/platform/sfxcache.cpp) the first time it's played, in place of the whole

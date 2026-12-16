@@ -13,6 +13,7 @@
 #include <dsound.h>
 
 #include "../platform/psptune.h"
+#include "../common/sfxadpcm.h"
 
 #include <pspaudio.h>
 #include <pspkernel.h>
@@ -159,11 +160,19 @@ public:
     int gain;                // the volume's
     int panLeft, panRight;   // 1/4096ths
     Buffer3D buffer3D;
+    // a sound effect kept as the converter's ADPCM (PspCreateAdpcmBuffer): data is its bytes, frames its samples, and
+    // the mixer decodes the blocks it plays (two kept: the one it's in and the next); a loop goes back to loopStart
+    bool adpcm;
+    uint32_t loopStart;
+    int32_t blockIndex[2];
+    int victim;
+    int16_t blockCache[2][SFXA_BLOCK];
 
     Buffer() : refs(1), primary(false), is3D(false), data(NULL), bytes(0), channels(1), blockAlign(2), frames(0),
                frequency(22050), originalFrequency(22050), position(0), playing(false), looping(false), gain(4096),
-               panLeft(4096), panRight(4096)
+               panLeft(4096), panRight(4096), adpcm(false), loopStart(0), victim(0)
     {
+        blockIndex[0] = blockIndex[1] = -1;
         buffer3D.owner = this;
     }
 
@@ -228,7 +237,7 @@ public:
     HRESULT STDMETHODCALLTYPE Lock(DWORD offset, DWORD count, LPVOID *audio1, LPDWORD bytes1, LPVOID *audio2,
                                    LPDWORD bytes2, DWORD flags)
     {
-        if (!data)
+        if (!data || adpcm)
             return DSERR_INVALIDCALL;
         if (flags & DSBLOCK_ENTIREBUFFER) {
             offset = 0;
@@ -288,11 +297,64 @@ public:
         return DS_OK;
     }
 
+    // an ADPCM buffer's sample (the mixer's thread only)
+    inline int AdpcmSample(uint32_t f)
+    {
+        int32_t b = (int32_t)(f / SFXA_BLOCK);
+        if (blockIndex[0] == b)
+            return blockCache[0][f % SFXA_BLOCK];
+        if (blockIndex[1] == b)
+            return blockCache[1][f % SFXA_BLOCK];
+        int c = victim;
+        victim ^= 1;
+        SfxaDecodeBlock(data + SFXA_HEADER + (uint32_t)b * SFXA_BYTES, blockCache[c]);
+        blockIndex[c] = b;
+        return blockCache[c][f % SFXA_BLOCK];
+    }
+
+    // an ADPCM buffer's frames mixed (mono): decoded a block at a time as the cursor reaches it
+    void MixAdpcm(int *mix, int count, unsigned int step, int gl, int gr)
+    {
+        uint32_t frame = (uint32_t)(position >> 16);
+        uint32_t frac16 = (uint32_t)(position & 0xffffu);
+        uint32_t stepInt = step >> 16, stepFrac = step & 0xffffu;
+        uint32_t loopFrom = loopStart < frames ? loopStart : 0;
+        uint32_t loopLen = frames - loopFrom;
+        bool quiet = gl == 0 && gr == 0;
+        for (int i = 0; i < count; i++) {
+            if (frame >= frames) {
+                if (!looping) {
+                    playing = false;
+                    position = (unsigned long long)frames << 16;
+                    return;
+                }
+                frame = loopFrom + (frame - frames) % loopLen;
+            }
+            if (!quiet) {
+                uint32_t next = frame + 1 < frames ? frame + 1 : (looping ? loopFrom : frame);
+                int s0 = AdpcmSample(frame);
+                int s1 = AdpcmSample(next);
+                int v = s0 + (((s1 - s0) * (int)(frac16 >> 4)) >> 12);
+                mix[i * 2] += v * gl;
+                mix[i * 2 + 1] += v * gr;
+            }
+            frac16 += stepFrac;
+            frame += stepInt + (frac16 >> 16);
+            frac16 &= 0xffffu;
+        }
+        position = ((unsigned long long)frame << 16) | frac16;
+    }
+
     // the mixer's: this buffer's next frames added into mix (stereo, 1/4096ths of a sample)
     void Mix(int *mix, int count)
     {
         if (!playing || !data || !frames)
             return;
+        if (adpcm) {
+            unsigned int astep = (unsigned int)(((unsigned long long)frequency << 16) / outputRate);
+            MixAdpcm(mix, count, astep, gain * panLeft >> 12, gain * panRight >> 12);
+            return;
+        }
         unsigned long long pos = position;
         unsigned int step = (unsigned int)(((unsigned long long)frequency << 16) / outputRate);
         int gl = gain * panLeft >> 12, gr = gain * panRight >> 12;
@@ -476,6 +538,52 @@ public:
 };
 Device device;
 bool deviceOpen;
+
+}  // namespace
+
+// A sound effect buffer that keeps the converter's ADPCM (a quarter of its PCM) and is decoded as it's mixed
+// (AEStaticChannel_PC.cpp, sfx_mixer_decode): in place of a buffer of the whole sound's 16-bit samples, and of a
+// looped sound's several copies of its loop. Its bytes and positions are the PCM's (2 a sample, mono); played looping
+// it goes back to loopStartFrame at its end. NULL if there's no memory or no free buffer
+IDirectSoundBuffer *PspCreateAdpcmBuffer(const void *sound, uint32_t soundBytes, uint32_t pcmFrames,
+                                         uint32_t frequency, bool is3D, uint32_t loopStartFrame)
+{
+    if (!sound || soundBytes < SFXA_HEADER || !pcmFrames || !frequency)
+        return NULL;
+    Buffer *buffer = new Buffer;
+    if (!buffer)
+        return NULL;
+    buffer->data = (uint8_t *)malloc(soundBytes);
+    if (!buffer->data) {
+        delete buffer;
+        return NULL;
+    }
+    memcpy(buffer->data, sound, soundBytes);
+    buffer->adpcm = true;
+    buffer->is3D = is3D;
+    buffer->channels = 1;
+    buffer->blockAlign = 2;
+    buffer->frequency = buffer->originalFrequency = frequency;
+    buffer->frames = pcmFrames;
+    buffer->bytes = pcmFrames * 2;
+    buffer->loopStart = loopStartFrame;
+    MixLock();
+    int slot = -1;
+    for (int i = 0; i < MAX_BUFFERS && slot < 0; i++)
+        if (!buffers[i])
+            slot = i;
+    if (slot >= 0)
+        buffers[slot] = buffer;
+    MixUnlock();
+    if (slot < 0) {
+        free(buffer->data);
+        delete buffer;
+        return NULL;
+    }
+    return buffer;
+}
+
+namespace {
 
 // with the sound off (psp_settings.txt's audio 0, or no channel), the buffers still play at their rates, silently, so
 // that the game's sounds end as they would: PC's game can't run without its device (the menu's first sound needs it)

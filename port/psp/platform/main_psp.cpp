@@ -340,6 +340,7 @@ static void TuneDefaults(PspTune *t)
     t->loadingMusic = 0;
     t->streamArenaKB = 0;
     t->driveLookahead = 1;
+    t->sfxMixerDecode = 1;
 #ifdef GTASA_PSP_LITE
     t->extraMemory = 1;
     t->sfxCacheKB = -1;
@@ -400,6 +401,7 @@ static const TuneKey tuneKeys[] = {
     {"stream_arena_kb", NULL, &pspTune.streamArenaKB, "the streamed models' and textures' own area of memory, so dropping them doesn't cut the rest into pieces: 0 the build's choice (the PSP-1000's: what's free when the game loads less 3.5 MB; the other's: none), -1 none, or its size in KB"},
     {"drive_lookahead", NULL, &pspTune.driveLookahead, "1 in a moving vehicle the models 0.6 s ahead (up to 35 m) are asked for too, so less pops in while driving; 0 only around the camera, as PC"},
     {"extra_memory", NULL, &pspTune.extraMemory, "1 the PSP's spare 4 MB (its volatile memory) go to the streamed models and textures, but the PSP can't sleep while the game runs (the power switch does nothing; quit from the HOME menu); 0 off, sleep works (the PSP-1000's default 1, the other's 0)"},
+    {"sfx_mixer_decode", NULL, &pspTune.sfxMixerDecode, "1 a sound effect playing keeps its converted 4-bit form and is decoded as it's mixed (a quarter of the memory of the 16-bit copy each playing sound had, and a looped one isn't copied several times); 0 the 16-bit copies, as before. Only with the converter's 4-bit sound packs"},
     {"hide_wires", NULL, &pspTune.hideWires, "1 the overhead wires and cables (telegraph and power lines between the poles) aren't loaded or drawn, for more memory and fewer draws; the poles, fences, bins and the rest of the street stay (the PSP-1000's default 1, the other's 0); 0 drawn as PC"},
     {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB, "the sound effects: -1 the build's choice (the PSP-1000's: a 384 KB cache the sounds are read into when they're played, in place of the whole sound banks' 1-2 MB; the other's: whole banks), 0 whole banks as PC, or the cache's size in KB (a sound bigger than it isn't played; the log says)"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},

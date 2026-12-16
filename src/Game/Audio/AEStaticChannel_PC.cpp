@@ -6,6 +6,8 @@
 #ifdef PLATFORM_PSP
 #include "../../../port/psp/platform/psptune.h"
 #include "../../../port/psp/common/sfxadpcm.h"
+IDirectSoundBuffer *PspCreateAdpcmBuffer(const void *sound, uint32_t soundBytes, uint32_t pcmFrames,
+                                         uint32_t frequency, bool is3D, uint32_t loopStartFrame);
 // a sound's bytes into a channel's buffer: decoded from the converter's ADPCM packs (port/psp/common/sfxadpcm.h)
 static void PspSfxCopy(void *pDst, const void *pAudio, UInt32 offset, UInt32 numBytes)
 {
@@ -113,6 +115,38 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
     }
     else
         m_dwTotalBufferBytes = desc.dwBufferBytes = numBytes;
+
+#ifdef PLATFORM_PSP
+    // sfx_mixer_decode: the sound's ADPCM copied into a buffer the mixer decodes as it plays (dsound_psp.cpp), in place
+    // of all its 16-bit samples here (and a loop's several copies of its loop): a quarter of the memory, in pieces a
+    // quarter of the size. The loop goes back to its start inside the mixer, so the buffer is the sound as it is
+    if (pspTune.sfxMixerDecode && pspSfxAdpcm())
+    {
+        m_WaveFormat.nAvgBytesPerSec = SampleRate * 2;
+        m_WaveFormat.nSamplesPerSec = SampleRate;
+        m_originalFrequency = SampleRate;
+        m_frequency = SampleRate;
+        m_WaveFormat.cbSize = 0;
+        m_WaveFormat.nChannels = 1;
+        m_WaveFormat.wBitsPerSample = 16;
+        m_WaveFormat.nBlockAlign = 2;
+        m_WaveFormat.wFormatTag = WAVE_FORMAT_PCM;
+        UInt32 frames = numBytes / 2;
+        m_dwTotalBufferBytes = numBytes;
+        m_dwLoopSlots = 0;
+        m_bNeedData = false;
+        m_pDirectSoundBuffer = PspCreateAdpcmBuffer(buffer, SfxaSoundBytes(frames), frames, SampleRate, true,
+                                                    m_bLooping ? m_dwLoopStart / 2 : 0);
+        if (!m_pDirectSoundBuffer)
+            return false;
+        g_numSoundChannelsUsed++;
+        m_pDirectSoundBuffer->SetCurrentPosition(0);
+        m_pDirectSoundBuffer->QueryInterface(IID_IDirectSound3DBuffer, (void **)&m_pDirectSound3DBuffer);
+        m_fVol = -100.0f;
+        m_pDirectSoundBuffer->SetVolume(DSBVOLUME_MIN);
+        return true;
+    }
+#endif
 
     desc.dwFlags = m_bHardwareMixing ? DSBCAPS_LOCHARDWARE | DSBCAPS_CTRL3D | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME | DSBCAPS_GLOBALFOCUS
                                      : DSBCAPS_LOCSOFTWARE | DSBCAPS_CTRL3D | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME | DSBCAPS_GLOBALFOCUS;

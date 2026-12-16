@@ -6,7 +6,13 @@
 #include "jpeglib.h"
 
 // Names Android's, not the original's (unconfirmed): fixed buffers and the copied scanline interval in jpeg.cpp.
+#if defined(PLATFORM_PSP)
+// the buffer each JPEG is written and read through a piece at a time (jpeg.cpp's buffer source and destination append
+// or take one full buffer at a time): 16 KB on the PSP, 184 KB of fixed memory back (PC's 200 KB)
+#define JPEG_BUFFER_SIZE (16 * 1024)
+#else
 #define JPEG_BUFFER_SIZE 204800
+#endif
 #define JPEG_SCANLINE_BUFFER_SIZE 2560
 #define JPEG_CAPTURE_START_X 64
 #define JPEG_CAPTURE_END_X 576

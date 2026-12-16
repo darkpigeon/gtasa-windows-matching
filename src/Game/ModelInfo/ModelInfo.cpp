@@ -524,3 +524,24 @@ CPedModelInfo *CModelInfo::AddPedModel(int32 index)
 
     return pModel;
 }
+
+#ifdef PLATFORM_PSP
+#include "../../../port/psp/platform/psptune.h"
+// the model infos' fixed stores (in the program's fixed arrays, not the heap): how many of each the IDEs filled, of
+// how many, and the KB they take; the room left in the big ones is memory a smaller store would give back
+void PspLogModelStores()
+{
+#define PSP_STORE(name, store, T, N)                                                                                   \
+    pspLog("model infos, %s: %d of %d used, %u KB (%u KB unused)\n", name, (int)store.GetItemsUsed(), (int)(N),      \
+           (unsigned)(sizeof(T) * (N) / 1024), (unsigned)(sizeof(T) * ((N) - store.GetItemsUsed()) / 1024))
+    PSP_STORE("atomic", ms_atomicModelStore, CAtomicModelInfo, NUM_ATOMIC_MODEL_INFOS);
+    PSP_STORE("damage atomic", ms_damageAtomicModelStore, CDamageAtomicModelInfo, NUM_DAMAGE_ATOMIC_MODEL_INFOS);
+    PSP_STORE("time", ms_timeModelStore, CTimeModelInfo, NUM_TIME_MODEL_INFOS);
+    PSP_STORE("weapon", ms_weaponModelStore, CWeaponModelInfo, NUM_WEAPON_MODEL_INFOS);
+    PSP_STORE("clump", ms_clumpModelStore, CClumpModelInfo, NUM_CLUMP_MODEL_INFOS);
+    PSP_STORE("vehicle", ms_vehicleModelStore, CVehicleModelInfo, NUM_VEHICLE_MODEL_INFOS);
+    PSP_STORE("ped", ms_pedModelStore, CPedModelInfo, NUM_PED_MODEL_INFOS);
+    PSP_STORE("2d effects", ms_2dEffectStore, C2dEffect, NUM_2DEFFECTS);
+#undef PSP_STORE
+}
+#endif
