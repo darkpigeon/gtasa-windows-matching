@@ -166,6 +166,9 @@ CStreamingInfo CStreaming::ms_aInfoForModel[NUM_RESOURCE_IDS];
 // stops until what's asked for is in)
 unsigned int gPspStreamLoads, gPspStreamLoadKB, gPspStreamRemoved, gPspStreamRoomRemoved, gPspStreamReloads,
     gPspStreamRwDeleted, gPspStreamWaits, gPspStreamWaitUs, gPspStreamWaitLongestUs;
+// the last wait's (the log's hitch lines, main_psp.cpp): the code that asked, and the first model it waited for
+unsigned int gPspStreamWaitCaller;
+int gPspStreamWaitModel = -1;
 uint8 gPspStreamWindow = 1;  // the heartbeat's 10 seconds, 1-255
 static uint8 sPspRemovedIn[NUM_RESOURCE_IDS];  // the window each was last removed in (0 never)
 static int32 sPspRoomDepth;
@@ -1937,6 +1940,10 @@ void CStreaming::LoadAllRequestedModels(bool bPriorityRequestsOnly)
         return;
 #ifdef PLATFORM_PSP
     PspWaitScope pspWait;
+    gPspStreamWaitCaller = (unsigned int)(uintptr_t)__builtin_return_address(0);
+    gPspStreamWaitModel = ms_pStartRequestedList && ms_pStartRequestedList->GetNext() != ms_pEndRequestedList
+                              ? (int32)(ms_pStartRequestedList->GetNext() - ms_aInfoForModel)
+                              : -1;
 #endif
 
     bInsideLoadAll = true;

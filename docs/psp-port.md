@@ -401,6 +401,12 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   run of neighbouring blocks that adds up to the room asked for is found, free or of models nothing uses (no entity's
   object, no model's textures, not the mission's), the ones drawn lately left for last, and only those go. The log's
   "streaming area" line counts them.
+- **Stutters**: a load that doesn't fit in the streaming's area gets the joining of its pieces, then 4 of the memory
+  guard's tries (up to 32 unused models), then the heap; the guard's last stages (every street's object let go, the
+  emergency reserve), which walked every building and gave the area nothing, are the heap's only. A frame of over
+  100 ms in play gets a "hitch:" line in the log (at most 20 in 10 s): its time's parts, the streaming's loads and
+  removals in it, its waits for loading with the code that asked (crash2line.sh) and the model, the models made for
+  the GE, the memory upkeep's time and the allocations refused.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
   played, and a track the stream couldn't open (music 0, a missing pack) counts as ready and then over. The intro's
   script waits for its beat track to load after the second cutscene (GET_BEAT_TRACK_STATUS while loading), and with the

@@ -853,6 +853,12 @@ static bool EvictOneModel(void)
     return freed;
 }
 
+// set while the guard makes room in the streaming's area: its last stages (all the streets' objects let go, the
+// emergency reserve) are for the heap. For the area they gave nothing (the area's room was there, in pieces) and
+// walked every building, a stutter of their own while driving (29 times in a quarter of an hour): the load goes to the
+// heap instead
+static bool sGuardForArea;
+
 static bool MemFailed(int attempt)
 {
     if (sceKernelGetThreadId() != mainThread || guardDepth > 0)
@@ -889,7 +895,7 @@ static bool MemFailed(int attempt)
 #ifdef GTASA_PSP_LITE
     // Stage 4 (reVC-psp's pspLetStreetsGo): when all loaded models are referenced by buildings/dummies, detach
     // non-rendered building & dummy RwObjects once per frame (never mid-frame) and unload the newly freed models.
-    if (!streetsLetGoThisFrame && !rwPspFrameOpen() && gGameState == GS_PLAYING_GAME) {
+    if (!sGuardForArea && !streetsLetGoThisFrame && !rwPspFrameOpen() && gGameState == GS_PLAYING_GAME) {
         streetsLetGoThisFrame = true;
         int freeBefore = pspFreeHeapKB(), largestBefore = pspLargestFreeKB();
         CStreaming::PspLetStreetsGo();
@@ -906,7 +912,7 @@ static bool MemFailed(int attempt)
         }
     }
     // Stage 5 (reVC-psp's emergencyReserve): release the pre-allocated 512 KB contiguous block as final lifeline.
-    if (emergencyReserve) {
+    if (emergencyReserve && !sGuardForArea) {
         free(emergencyReserve);
         emergencyReserve = NULL;
         pspLog("memory: LOW MEMORY -- released 512 KB emergency reserve (%d KB free, largest %d KB)\n",
@@ -980,8 +986,12 @@ static void *GuardedAlloc(const char *call, size_t a, size_t b, size_t align, si
                 guardDepth--;
             }
             if (p == NULL && gaveUpLoad != pspArenaLoadSerial) {
-                for (int k = 0; p == NULL && k < 32 && MemFailed(k); k++)
+                sGuardForArea = true;
+                // (4 tries, up to 32 models: 32 let go 256 for one allocation, a stutter while driving; past them
+                // the heap takes it)
+                for (int k = 0; p == NULL && k < 4 && MemFailed(k); k++)
                     p = AreaTry(align, size, zero);
+                sGuardForArea = false;
                 if (p == NULL)
                     gaveUpLoad = pspArenaLoadSerial;
             }
@@ -1298,12 +1308,66 @@ static void PspLiteMemoryMaintenance(void)
 }
 #endif
 
+// A frame of over 100 ms in play (a stutter while driving: the 10-second averages hide them) in the log, with what
+// the frame did: its time's parts, the streaming's loads and removals, its waits for loading (and the code that asked,
+// for crash2line.sh), the models made for the GE, the memory upkeep's time, the allocations refused
+extern unsigned int gPspStreamLoads, gPspStreamLoadKB, gPspStreamRoomRemoved, gPspStreamRwDeleted, gPspStreamWaits,
+    gPspStreamWaitUs, gPspStreamWaitCaller;
+extern int gPspStreamWaitModel;
+extern volatile unsigned int pspArenaJoined;
+static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
+{
+    static unsigned int prevProf[PSPPROF_SLOTS], prevCount[PSPCOUNT_SLOTS];
+    static unsigned int lastLoads, lastKB, lastRoom, lastRw, lastWaits, lastWaitUs, lastJoined, lastFailures;
+    static unsigned int windowStart, inWindow;
+    unsigned int prof[PSPPROF_SLOTS], count[PSPCOUNT_SLOTS];
+    for (int i = 0; i < PSPPROF_SLOTS; i++)
+        prof[i] = pspProf[i] >= prevProf[i] ? pspProf[i] - prevProf[i] : pspProf[i];
+    for (int i = 0; i < PSPCOUNT_SLOTS; i++)
+        count[i] = pspCount[i] >= prevCount[i] ? pspCount[i] - prevCount[i] : pspCount[i];
+    unsigned int loads = gPspStreamLoads - lastLoads, kb = gPspStreamLoadKB - lastKB,
+                 room = gPspStreamRoomRemoved - lastRoom, rw = gPspStreamRwDeleted - lastRw,
+                 waits = gPspStreamWaits - lastWaits, waitUs = gPspStreamWaitUs - lastWaitUs,
+                 joined = pspArenaJoined - lastJoined, failures = (unsigned)pspMemFailures - lastFailures;
+    unsigned int now = pspTimeUs();
+    if (now - windowStart > 10000000u) {
+        windowStart = now;
+        inWindow = 0;
+    }
+    if (logModeKnown && logMode > 0 && gGameState == GS_PLAYING_GAME && frameUs + upkeepUs > 100000 &&
+        inWindow < 20) {
+        inWindow++;
+        pspLog("hitch: %u ms frame: process %u (streaming %u, world %u, population %u, scripts %u, audio %u), render %u "
+               "(list %u, pre-render %u, models made for the GE %u: %u), GE wait %u, memory upkeep %u; streaming: %u "
+               "loaded (%u KB), %u removed for room, %u objects' models let go, %u joining pieces; %u waits for "
+               "loading (%u ms) by the code at %08x for model %d; %u allocations refused\n",
+               (frameUs + upkeepUs) / 1000, prof[PSPPROF_PROCESS] / 1000, prof[PSPPROF_STREAMING] / 1000,
+               prof[PSPPROF_WORLD] / 1000, prof[PSPPROF_POPULATION] / 1000, prof[PSPPROF_SCRIPTS] / 1000,
+               prof[PSPPROF_AUDIOSVC] / 1000, prof[PSPPROF_RENDER] / 1000, prof[PSPPROF_RENDERLIST] / 1000,
+               prof[PSPPROF_PRERENDER] / 1000, count[PSPCOUNT_INSTANCED], prof[PSPPROF_INSTANCE] / 1000,
+               prof[PSPPROF_GEWAIT] / 1000, upkeepUs / 1000, loads, kb, room, rw, joined, waits, waitUs / 1000,
+               waits ? gPspStreamWaitCaller : 0u, waits ? (int)gPspStreamWaitModel : -1, failures);
+    }
+    memcpy(prevProf, pspProf, sizeof(prevProf));
+    memcpy(prevCount, pspCount, sizeof(prevCount));
+    lastLoads = gPspStreamLoads;
+    lastKB = gPspStreamLoadKB;
+    lastRoom = gPspStreamRoomRemoved;
+    lastRw = gPspStreamRwDeleted;
+    lastWaits = gPspStreamWaits;
+    lastWaitUs = gPspStreamWaitUs;
+    lastJoined = pspArenaJoined;
+    lastFailures = (unsigned)pspMemFailures;
+}
+
 void pspAutoQualityFrame(unsigned int frameUs)
 {
     pspFramesDone++;
     LogFrame();
 #ifdef GTASA_PSP_LITE
+    unsigned int upkeepStart = pspTimeUs();
     PspLiteMemoryMaintenance();
+    PspLogHitch(frameUs, pspTimeUs() - upkeepStart);
     if (logModeKnown && logMode > 0 && (pspFramesDone & 15) == 0 && pspFreeHeapKB() < 5)
         PspLiteOomFailSafe("free heap below 5 KB", 0);
 #endif
