@@ -10,9 +10,6 @@
 #include "../VU/CustomGrassPipe/PlantSurfPropMgr.h"
 #include <stdio.h>
 #include <stdlib.h>
-#if defined(PLATFORM_PSP)
-#include "../../../port/psp/platform/psptune.h"
-#endif
 #include <string.h>
 // the original's file works out Camera.h's constants at startup (8509a0, #383)
 #include "../Core/Camera.h"
@@ -359,19 +356,9 @@ bool8 CPlantMgr::ReloadConfig()
     for (int32 i = 0; i < NUM_PLANT_SLOTS; i++)
         m_CloseLocTriListHead[i] = NULL;
 
-#ifdef PLATFORM_PSP
-    // particles 0 (FX_QUALITY_LOW): no grass and no procedural objects (Update and PreUpdateOnceForNewCameraPos stop
-    // there), so the triangles' list stays empty and its 256 aren't made
-    if (!m_LocTrisTab && pspTune.particles)
-        m_LocTrisTab = new CPlantLocTri[MAX_NUM_PLANT_LOCTRIS];
-    m_UnusedLocTriListHead = m_LocTrisTab;
-
-    for (int32 i = 0; m_LocTrisTab && i < MAX_NUM_PLANT_LOCTRIS; i++)
-#else
     m_UnusedLocTriListHead = &m_LocTrisTab[0];
 
     for (int32 i = 0; i < MAX_NUM_PLANT_LOCTRIS; i++)
-#endif
     {
         CPlantLocTri *pLocTri = &m_LocTrisTab[i];
 
@@ -426,6 +413,9 @@ bool8 CPlantMgr::ReloadConfig()
     return true;
 }
 
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 bool8 CPlantMgr::Initialise()
 {
     if (!ReloadConfig())

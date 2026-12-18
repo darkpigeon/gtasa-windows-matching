@@ -46,11 +46,7 @@ uint16 CPlantMgr::m_scanCode = 0;
 CRGBA CPlantMgr::m_AmbientColor(255, 255, 255, 255);
 CPlantLocTri *CPlantMgr::m_UnusedLocTriListHead = NULL;
 CPlantLocTri *CPlantMgr::m_CloseLocTriListHead[NUM_PLANT_SLOTS] = {NULL};
-#ifdef PLATFORM_PSP
-CPlantLocTri *CPlantMgr::m_LocTrisTab = NULL;
-#else
 CPlantLocTri CPlantMgr::m_LocTrisTab[MAX_NUM_PLANT_LOCTRIS];
-#endif
 CPlantColEntEntry *CPlantMgr::m_UnusedColEntListHead = NULL;
 CPlantColEntEntry *CPlantMgr::m_CloseColEntListHead = NULL;
 CPlantColEntEntry CPlantMgr::m_ColEntCacheTab[MAX_NUM_PLANT_COLENTRIES];

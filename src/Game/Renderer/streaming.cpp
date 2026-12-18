@@ -198,7 +198,7 @@ struct PspWaitScope
 // the streaming counts a model's memory by its file's size, so what the packing took off (RenderWare's reader adds
 // it up in rwPspPackedSavedBytes as it reads them) is counted with it, in KB, from its load to its removal
 extern "C" RwUInt32 rwPspPackedSavedBytes;
-static uint8 sPspSavedKB[RESOURCE_ID_TXD];  // (at most 255 KB a model: few save more, and they're counted as 255)
+static uint16 sPspSavedKB[RESOURCE_ID_TXD];
 static RwUInt32 sPspSavedMark;
 #ifdef GTASA_PSP_LITE
 // Streamed textures auto-spilled into VRAM (rwpsp_raster.cpp) don't occupy main RAM: credit them back out of
@@ -240,7 +240,7 @@ static int32 PspSavedTake(int32 index)
     if (index >= RESOURCE_ID_TXD)
         return 0;
     uint32 kb = sPspSavedKB[index] + (bytes + 1023) / 1024;
-    sPspSavedKB[index] = (uint8)(kb > 0xff ? 0xff : kb);
+    sPspSavedKB[index] = (uint16)(kb > 0xffff ? 0xffff : kb);
     return sPspSavedKB[index] * 1024;
 }
 static int32 PspSavedRelease(int32 index)

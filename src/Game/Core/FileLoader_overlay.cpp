@@ -1006,13 +1006,7 @@ void CFileLoader::LoadAudioZone(const char *pLine)
 
 void CFileLoader::LoadCollisionFile(const char *pFilename, uint8 level)
 {
-#ifdef PLATFORM_PSP
-    // (on the heap while the file is read: the .col files are read only at the start, and the 32 KB stayed in the
-    // program's fixed arrays all game)
-    uint8 *tempBuffer = new uint8[32768];
-#else
     static uint8 tempBuffer[32768];  // the largest collision model a .col file holds (Android has the literal)
-#endif
     ColTag tag;
     s_native fileId;
     CBaseModelInfo *pModel;
@@ -1073,9 +1067,6 @@ void CFileLoader::LoadCollisionFile(const char *pFilename, uint8 level)
     }
 
     CFileMgr::CloseFile(fileId);
-#ifdef PLATFORM_PSP
-    delete[] tempBuffer;
-#endif
 }
 
 #define MAX_LOADED_BUILDINGS 4096  // real name unknown: an IPL file's instances (and its streamed IPLs') at most
