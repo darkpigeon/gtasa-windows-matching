@@ -235,7 +235,10 @@ void SetDefaultGeState()
     sceGuEnable(GU_CLIP_PLANES);
     sceGuEnable(GU_DITHER);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
+    // mip_bias (psp_settings.txt): the GE picks a texture's mipmap level for a whole triangle, not each pixel, so a
+    // long strip of pavement or wall seen edge-on (one end near, the other far) took its smallest level for all of
+    // it: the 64x64 textures' 8x8, near enough one colour, as if the texture were missing. Below 0 picks a larger one
+    sceGuTexLevelMode(GU_TEXTURE_AUTO, pspTune.mipBias);
     sceGuTexScale(1.0f, 1.0f);
     sceGuTexOffset(0.0f, 0.0f);
     sceGuAmbientColor(0xffffffff);
@@ -805,6 +808,9 @@ void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext)
     if ((uint32_t)(uintptr_t)(p + 48) > listEndAddr)
         return;
     int levels = ext->numLevels ? ext->numLevels : 1;
+    // (not a level under 16 texels: an 8x8 of a 64x64 is one colour, and the whole triangle shows it)
+    while (levels > 1 && (ext->levelWidth[levels - 1] < 16 || ext->levelHeight[levels - 1] < 16))
+        levels--;
     if (top->cType == rwRASTERTYPECAMERA) {
         uint32_t tbp = (uint32_t)((uintptr_t)sceGeEdramGetAddr() + (uintptr_t)rwPspDrawBuffer);
         *p++ = (0xC2u << 24);

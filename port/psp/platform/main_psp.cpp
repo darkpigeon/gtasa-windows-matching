@@ -353,11 +353,13 @@ static void TuneDefaults(PspTune *t)
     t->sfxCacheKB = -1;
     t->hideWires = 1;
     t->musicBufferKB = 48;
+    t->mipBias = -1.0f;
 #else
     t->extraMemory = 0;
     t->sfxCacheKB = -1;
     t->hideWires = 0;
     t->musicBufferKB = 384;
+    t->mipBias = -1.0f;
 #endif
     t->logMode = 1;
 }
@@ -413,6 +415,7 @@ static const TuneKey tuneKeys[] = {
     {"sfx_mixer_decode", NULL, &pspTune.sfxMixerDecode, "1 a sound effect playing keeps its converted 4-bit form and is decoded as it's mixed (a quarter of the memory of the 16-bit copy each playing sound had, and a looped one isn't copied several times); 0 the 16-bit copies, as before. Only with the converter's 4-bit sound packs"},
     {"hide_wires", NULL, &pspTune.hideWires, "1 the overhead wires and cables (telegraph and power lines between the poles) aren't loaded or drawn, for more memory and fewer draws; the poles, fences, bins and the rest of the street stay (the PSP-1000's default 1, the other's 0); 0 drawn as PC"},
     {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB, "the sound effects: -1 the build's choice (the PSP-1000's: a 384 KB cache the sounds are read into when they're played, in place of the whole sound banks' 1-2 MB; the other's: whole banks), 0 whole banks as PC, or the cache's size in KB (a sound bigger than it isn't played; the log says)"},
+    {"mip_bias", &pspTune.mipBias, NULL, "the textures' detail level bias: the PSP picks one mipmap level for a whole triangle, so a strip of pavement or wall seen edge-on went flat, one colour, as if its texture were missing. -1 sharper (default), 0 as the PSP picks it (smoother far away, flat strips at some angles), -2 sharper still (more shimmer far away). -4 to 2"},
     {"music_buffer_kb", NULL, &pspTune.musicBufferKB, "the music's buffer, in KB: three pieces of this size are kept while the sound is on (the PSP-1000's default 48, a quarter of a second each; the other's 384, as PC). Smaller leaves more memory for the streamed models; if the radio stutters or repeats a bit while the game loads, make it bigger (96 was the PSP-1000's before). 16 to 384"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
@@ -499,6 +502,8 @@ void pspLoadTune(void)
     if (pspTune.cpuMhz != 222 && pspTune.cpuMhz != 266) pspTune.cpuMhz = 333;
     if (pspTune.deadBodyLimit < 0) pspTune.deadBodyLimit = 0;
     if (pspTune.musicBufferKB < 16) pspTune.musicBufferKB = 16;
+    if (pspTune.mipBias < -4.0f) pspTune.mipBias = -4.0f;
+    if (pspTune.mipBias > 2.0f) pspTune.mipBias = 2.0f;
     if (pspTune.musicBufferKB > 384) pspTune.musicBufferKB = 384;
 }
 

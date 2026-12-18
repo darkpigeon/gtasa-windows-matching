@@ -415,6 +415,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   farthest again for each model left in its list: with every model in use, 160,000 steps a call, and making room
   for one 260 KB model called it 30-40 times (500-800 ms stutters while driving). The search is done once a call. The
   hitch lines give the time making room, in RemoveModel, in entities' DeleteRwObject and in making what was read.
+- **Mipmaps** (`mip_bias`, default -1): the GE picks a texture's mipmap level for a whole triangle, so a strip of
+  pavement or wall seen edge-on from near to far took its smallest level for all of it (the converted 64x64
+  textures' 8x8, near enough one colour), as if its texture were missing at some camera angles. Levels under 16
+  texels are no longer used, and the level is biased one sharper.
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
   565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
