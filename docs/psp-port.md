@@ -473,6 +473,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   to sleep (0x08400000) is locked at stream.ini time and added to the streaming's area as a second region; the PSP's
   sleep is held off while the game runs (scePowerLock, as DaedalusX64 does: the system waits for the unlock to
   sleep), so the power switch does nothing and the game is left from the HOME menu. `extra_memory 0` gives it back.
+  The rest of the heap keeps its share either way; only the streaming's area shrinks, from 10.7 MB to about 7. The
+  PSP-1000 then draws less far and with less detail for that run (the draw distance and `lod_scale` times the square
+  root of the area's share of 10.7 MB, about 0.81: 260 m and 0.9 become 210 m and 0.73; logged on the "streaming
+  area" line), since the logs had the 10.7 MB area 99% full at the full settings.
   The nearest PSP thing to the GameCube port of VC's ARAM (gamecube-reVC).
 - **Recently drawn or asked-for models kept** (`CStreaming::PspMarkSeen`, `PspMarkRequested` in RequestModel and
   ConvertBufferToObject): a model drawn, asked for or loaded in the last 5 seconds, and a drawn model's texture

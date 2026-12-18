@@ -14,6 +14,7 @@
 #include <psputility.h>
 
 #include <malloc.h>
+#include <math.h>
 #include <stdarg.h>
 #include <errno.h>
 #include <stdio.h>
@@ -429,7 +430,7 @@ static const TuneKey tuneKeys[] = {
     {"loading_pictures", NULL, &pspTune.loadingPictures, "0 the loading screen is black with its bar, and its pictures' memory (about 1 MB, kept all game on PC) goes to the streaming; 1 PC's pictures"},
     {"stream_arena_kb", NULL, &pspTune.streamArenaKB, "the streamed models' and textures' own area of memory, so dropping them doesn't cut the rest into pieces: 0 the build's choice (the PSP-1000's: what's free when the game loads less 3.5 MB; the other's: none), -1 none, or its size in KB"},
     {"drive_lookahead", NULL, &pspTune.driveLookahead, "1 in a moving vehicle the models 0.6 s ahead (up to 35 m) are asked for too, so less pops in while driving; 0 only around the camera, as PC"},
-    {"extra_memory", NULL, &pspTune.extraMemory, "1 the PSP's spare 4 MB (its volatile memory) go to the streamed models and textures, but the PSP can't sleep while the game runs (the power switch does nothing; quit from the HOME menu); 0 off, sleep works (the PSP-1000's default 1, the other's 0)"},
+    {"extra_memory", NULL, &pspTune.extraMemory, "1 the PSP's spare 4 MB (its volatile memory) go to the streamed models and textures, but the PSP can't sleep while the game runs (the power switch does nothing; quit from the HOME menu); 0 off, sleep works, and the PSP-1000 draws less far and less detail to fit the smaller streaming area (the PSP-1000's default 1, the other's 0)"},
     {"sfx_mixer_decode", NULL, &pspTune.sfxMixerDecode, "1 a sound effect playing keeps its converted 4-bit form and is decoded as it's mixed (a quarter of the memory of the 16-bit copy each playing sound had, and a looped one isn't copied several times); 0 the 16-bit copies, as before. Only with the converter's 4-bit sound packs"},
     {"hide_wires", NULL, &pspTune.hideWires, "1 the overhead wires and cables (telegraph and power lines between the poles) aren't loaded or drawn, for more memory and fewer draws; the poles, fences, bins and the rest of the street stay (the PSP-1000's default 1, the other's 0); 0 drawn as PC"},
     {"sfx_cache_kb", NULL, &pspTune.sfxCacheKB, "the sound effects: -1 the build's choice (the PSP-1000's: a 384 KB cache the sounds are read into when they're played, in place of the whole sound banks' 1-2 MB; the other's: whole banks), 0 whole banks as PC, or the cache's size in KB (a sound bigger than it isn't played; the log says)"},
@@ -642,7 +643,7 @@ int pspStreamingBudget(void)
     // The PSP's volatile 4 MB (partition 5, 0x08400000), which a game may borrow: the GameCube port of VC keeps its
     // textures and sound in the GameCube's second memory, this is the PSP's nearest. The system wants it back to
     // sleep (it waits for the unlock), so sleep is held off while the game runs, as DaedalusX64 does (scePowerLock)
-    static bool volatileTried;
+    static bool volatileTried, volatileUsed;
     if (pspTune.extraMemory && !volatileTried && arenaKB > 0) {
         volatileTried = true;
         void *vp = NULL;
@@ -650,7 +651,7 @@ int pspStreamingBudget(void)
         int r = sceKernelVolatileMemTryLock(0, &vp, &vsize);
         if (r == 0 && vp && vsize > 0) {
             scePowerLock(0);
-            if (pspArenaAddRegion(vp, (size_t)vsize))
+            if ((volatileUsed = pspArenaAddRegion(vp, (size_t)vsize)))
                 pspLog("extra memory: the PSP's volatile %d KB at %08x, for the streaming's area; the PSP won't sleep "
                        "while the game runs (extra_memory 0 in psp_settings.txt lets it)\n",
                        vsize / 1024, (unsigned)(uintptr_t)vp);
@@ -660,10 +661,36 @@ int pspStreamingBudget(void)
     if (arenaKB > 0) {
         if (arenaKB > free - 1024)
             arenaKB = free - 1024;
-        if (arenaKB >= 1024 && pspArenaInit((size_t)arenaKB * 1024))
+        if (arenaKB >= 1024 && pspArenaInit((size_t)arenaKB * 1024)) {
             pspLog("streaming area: %d KB of its own (heap free %d KB, %d KB left for the rest)\n", pspArenaSizeKB(),
                    free, pspFreeHeapKB());
-        else
+#ifdef GTASA_PSP_LITE
+            // Without the volatile 4 MB (extra_memory 0, or the PSP refused it) the PSP-1000's area is about 7 MB in
+            // place of 10.7, and at the settings made for 10.7 (the logs had it 99% full in play) the world churned:
+            // late pop-in, LODs held up close, reloads while driving. What a view needs grows with the square of
+            // its reach, so the draw distance and the model detail distance are cut by the square root of the
+            // area's share, for this run only (psp_settings.txt isn't changed; auto_quality goes no higher)
+            static bool scaled;
+            const int fullAreaKB = 10700;
+            int areaKB = pspArenaSizeKB();
+            if (!volatileUsed && !scaled && areaKB < fullAreaKB) {
+                scaled = true;
+                float k = sqrtf((float)areaKB / fullAreaKB);
+                float dd = pspTune.drawDistance, lod = pspTune.lodScale;
+                pspTune.drawDistance = dd * k < pspTune.minDrawDistance ? pspTune.minDrawDistance : dd * k;
+                if (pspTune.drawDistance < 80.0f)
+                    pspTune.drawDistance = 80.0f;
+                pspTune.lodScale = lod * k < 0.4f ? 0.4f : lod * k;
+                if (pspDynDrawDistance > pspTune.drawDistance)
+                    pspDynDrawDistance = pspTune.drawDistance;
+                if (pspDynLodScale > pspTune.lodScale)
+                    pspDynLodScale = pspTune.lodScale;
+                pspLog("streaming area: without the extra 4 MB (%d KB of the 10.7 MB it's set for): draw distance "
+                       "%.0f -> %.0f m and lod_scale %.2f -> %.2f for this run\n",
+                       areaKB, dd, pspTune.drawDistance, lod, pspTune.lodScale);
+            }
+#endif
+        } else
             pspLog("streaming area: none (%d KB asked, heap free %d KB)\n", arenaKB, free);
     }
     if (pspArenaActive()) {
