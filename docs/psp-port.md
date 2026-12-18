@@ -406,7 +406,11 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **Music buffer** (`music_buffer_kb`, the PSP-1000's default 48, the other's 384 as PC): the music stream's two
   halves and its read buffer, each this size (the PSP-1000's were 96 KB: 144 KB back). A quarter of a second a half at
   48 kHz; the stream thread refills a half every 5 ms of need, so a bigger one only helps if the radio stutters while
-  the Memory Stick is busy.
+  the Memory Stick is busy. That assumed the stream thread ran when it needed to: it was a pthread at the default
+  priority (0x3c), below the game's main thread (0x20), and ran only when the main thread waited; at 15-20 fps a half
+  played out before the other was refilled, the buffer went round, and the radio repeated short pieces. The stream
+  thread now runs at 0x1e (it sleeps 5 ms a turn; the Media Engine decodes the MP3s), and a refill that came after
+  the buffer went round is logged ("music: the stream's buffer refilled ... late").
 - **Fewer animation keyframes** (the converter): ped.ifp and the images' animations leave out the keyframes the
   game's own slerp and lerp between the kept ones bring back within a quarter of a degree and half a millimetre (the first and
   last stay, so the lengths and end poses are the same; ANPV keeps each key's time, so the game needs nothing new).

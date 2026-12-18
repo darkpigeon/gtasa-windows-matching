@@ -3,6 +3,9 @@ class CAEStreamingDecoder;
 class CAEDataStream;
 CAEStreamingDecoder *PspCreateStreamDecoder(CAEDataStream *dataStream, bool bStream);
 #endif
+#ifdef PLATFORM_PSP
+#include <pspthreadman.h>
+#endif
 #include "AEStreamThread.h"
 #include "AEAudioUtility.h"
 #include "AEStreamingChannel.h"
@@ -97,6 +100,14 @@ DWORD WINAPI CAEStreamThread::MainLoop(void *pData)
     UInt32 lastTime, now;
 
     bool wasForeground = true, Foreground, wasPlaying = false;
+
+#ifdef PLATFORM_PSP
+    // Above the game's main thread (0x20): a pthread's default (0x3c) ran only when the main thread waited, and at
+    // 15-20 fps that was too seldom: a half of the music's buffer (music_buffer_kb, a quarter of a second at the
+    // PSP-1000's 48 KB) played out before the other was refilled, and the buffer went round again, repeating its
+    // short piece. The loop sleeps 5 ms a turn, and the MP3s are decoded by the Media Engine
+    sceKernelChangeThreadPriority(sceKernelGetThreadId(), 0x1e);
+#endif
 
     while (_this->m_bActive)
     {

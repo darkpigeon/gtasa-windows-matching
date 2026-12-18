@@ -744,6 +744,23 @@ void CAEStreamingChannel::Service()
         }
         else if (!m_bNeedToFinish)
         {
+#ifdef PLATFORM_PSP
+            // a refill that came after the other half had played out too: the buffer went round, and a piece played
+            // again (the log says how late, a few times)
+            {
+                static UInt32 lastFill, lateLogged;
+                UInt32 now = (UInt32)CAEAudioUtility::GetCurrentTimeInMilliseconds();
+                UInt32 slotMs = (UInt32)((float)STREAM_SLOT_SIZE / ((float)m_frequency * 0.004f));
+                if (lastFill && now - lastFill > 2 * slotMs && now - lastFill < 10000 && lateLogged < 10)
+                {
+                    lateLogged++;
+                    pspLog("music: the stream's buffer refilled %u ms after the last (a half is %u ms): a piece "
+                           "played again\n",
+                           now - lastFill, slotMs);
+                }
+                lastFill = now;
+            }
+#endif
             read = FillBuffer(m_pReadBuffer, STREAM_SLOT_SIZE);
             EnterCriticalSection(&PlayTimeLock);
             if (m_pCurrentStream)
