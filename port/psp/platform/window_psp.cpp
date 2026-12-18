@@ -27,6 +27,8 @@
 #include <stdio.h>
 #include <string.h>
 
+extern volatile int rwPspScreenshotRequest;  // L + R + SELECT's screenshot (rwpsp_device.cpp)
+
 // osw_psp.cpp's: 0 the menus (the pad is plain), 1 on foot, 2 in a vehicle
 int PspPadContext();
 bool PspPlayerMoving();
@@ -118,6 +120,15 @@ struct PadMapper
         if (sx > 32767) sx = 32767;
         if (sy > 32767) sy = 32767;
         bool l = (b & PSP_CTRL_LTRIGGER) != 0;
+        // L + R + SELECT: a screenshot of the next frame shown (rwpsp_device.cpp), once per press
+        {
+            static bool shotHeld;
+            const unsigned combo = PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT;
+            bool held = (b & combo) == combo;
+            if (held && !shotHeld)
+                rwPspScreenshotRequest = 1;
+            shotHeld = held;
+        }
 
         unsigned char *bt = state->buttons;
         // on foot with a gun, R held: R is R1 (the aim) and the face buttons are the right stick (triangle up, cross

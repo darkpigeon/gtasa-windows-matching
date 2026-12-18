@@ -407,6 +407,8 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   100 ms in play gets a "hitch:" line in the log (at most 20 in 10 s): its time's parts, the streaming's loads and
   removals in it, its waits for loading with the code that asked (crash2line.sh) and the model, the models made for
   the GE, the memory upkeep's time and the allocations refused.
+- **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
+  565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
   played, and a track the stream couldn't open (music 0, a missing pack) counts as ready and then over. The intro's
   script waits for its beat track to load after the second cutscene (GET_BEAT_TRACK_STATUS while loading), and with the

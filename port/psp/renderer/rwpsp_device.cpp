@@ -82,6 +82,58 @@ unsigned int rwPspDrawCalls, rwPspTriangles;
 
 void *rwPspDrawBuffer, *rwPspDisplayBuffer, *rwPspDepthBuffer;
 
+// L + R + SELECT (window_psp.cpp): the frame just finished, as the PSP's screen shows it, to User Files/shotNNN.bmp
+// (a real PSP's picture, to compare with PPSSPP's: a camera's adds the LCD's blur and the glass's reflections)
+volatile int rwPspScreenshotRequest;
+static void SaveScreenshot(const void *vram)
+{
+    static int next;
+    char path[300];
+    SceUID fd = -1;
+    for (int tries = 0; tries < 1000 && fd < 0; tries++, next++) {
+        snprintf(path, sizeof(path), "%s/shot%03d.bmp", PortUserDirectory(), next % 1000);
+        SceIoStat st;
+        if (sceIoGetstat(path, &st) >= 0)
+            continue;
+        fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    }
+    if (fd < 0)
+        return;
+    next++;
+    const int w = RWPSP_SCREEN_WIDTH, h = RWPSP_SCREEN_HEIGHT, row = w * 3;
+    uint8_t header[54];
+    memset(header, 0, sizeof(header));
+    uint32_t fileSize = 54 + row * h;
+    header[0] = 'B';
+    header[1] = 'M';
+    memcpy(header + 2, &fileSize, 4);
+    uint32_t v = 54;
+    memcpy(header + 10, &v, 4);
+    v = 40;
+    memcpy(header + 14, &v, 4);
+    int32_t iw = w, ih = h;  // (positive height: the rows bottom first)
+    memcpy(header + 18, &iw, 4);
+    memcpy(header + 22, &ih, 4);
+    header[26] = 1;
+    header[28] = 24;
+    sceIoWrite(fd, header, sizeof(header));
+    static uint8_t line[RWPSP_SCREEN_WIDTH * 3];
+    const uint16_t *pixels = (const uint16_t *)((uintptr_t)vram | 0x40000000u);  // (uncached: what the GE wrote)
+    for (int y = h - 1; y >= 0; y--) {
+        const uint16_t *src = pixels + y * RWPSP_BUFFER_WIDTH;
+        for (int x = 0; x < w; x++) {
+            uint16_t c = src[x];  // 565: red low
+            int r = c & 31, g = (c >> 5) & 63, b = c >> 11;
+            line[x * 3 + 0] = (uint8_t)((b << 3) | (b >> 2));
+            line[x * 3 + 1] = (uint8_t)((g << 2) | (g >> 4));
+            line[x * 3 + 2] = (uint8_t)((r << 3) | (r >> 2));
+        }
+        sceIoWrite(fd, line, row);
+    }
+    sceIoClose(fd);
+    pspLog("screenshot: %s\n", path);
+}
+
 // the list's overruns, for the log (osw_psp.cpp): frames that ran out of it, draws dropped by kind (models, clipped
 // meshes, 3D immediate, 2D), and the latest such frame's use by kind (clipping, 3D immediate, 2D, and the whole list)
 unsigned int rwPspListFullFrames, rwPspListDropped[4], rwPspListFullUse[4];
@@ -226,6 +278,10 @@ void EnsureFrame()
                 sceDisplayWaitVblankStartCB();
         }
         void *shown = rwPspDrawBuffer;
+        if (rwPspScreenshotRequest) {
+            rwPspScreenshotRequest = 0;
+            SaveScreenshot(AbsVram(shown));
+        }
         sceDisplaySetFrameBuf(AbsVram(shown), RWPSP_BUFFER_WIDTH, PSP_DISPLAY_PIXEL_FORMAT_565,
                               PSP_DISPLAY_SETBUF_NEXTFRAME);
         rwPspDrawBuffer = rwPspDisplayBuffer;
