@@ -305,6 +305,14 @@ static RwStream gStreamingStream;
 static int32 gGta3ImageIndex;
 static int32 gGtaIntImageIndex;  // not in Android's
 static CLink<CEntity *> *pCurrentRenderLink;
+#ifdef PLATFORM_PSP
+// DeleteLeastUsedEntityRwObject's place in ms_rwObjectInstances for each of its passes, kept for the rest of the
+// frame: making room for one model called it 20-40 times, each walking the ~2000 entities with objects from the end
+// again (a distance and an on-screen test each), 100-370 ms stutters while driving with the budget full. The next
+// call goes on from where the last stopped (RemoveEntity moves it off a link that goes)
+static CLink<CEntity *> *sPspEntityResume[2];
+static UInt32 sPspEntityResumeFrame = ~0u;
+#endif
 uint32 CStreaming::ms_memoryAvailable = 25600000;
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
 int32 CStreaming::desiredNumVehiclesLoaded = 5;
@@ -2479,6 +2487,11 @@ void CStreaming::RemoveEntity(CLink<CEntity *> *pLink)
     {
         if (pLink == pCurrentRenderLink)
             pCurrentRenderLink = pCurrentRenderLink->GetPrevious();
+#ifdef PLATFORM_PSP
+        for (int32 p = 0; p < 2; p++)
+            if (pLink == sPspEntityResume[p])
+                sPspEntityResume[p] = pLink->GetPrevious();
+#endif
         ms_rwObjectInstances.Remove(pLink);
     }
 }
@@ -2490,10 +2503,15 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly, uint32 ignoreF
     float farPlane = RwCameraGetFarClipPlane(TheCamera.m_pRwCamera);
 
 #ifdef PLATFORM_PSP
+    if (sPspEntityResumeFrame != CTimer::m_FrameCounter)
+    {
+        sPspEntityResumeFrame = CTimer::m_FrameCounter;
+        sPspEntityResume[0] = sPspEntityResume[1] = NULL;
+    }
     // the first pass leaves the entities whose model was drawn in the last few seconds (PspSeenRecently)
     for (int32 pspPass = 0; pspPass < 2; pspPass++)
     {
-    pLastLink = ms_rwObjectInstances.GetLast()->GetPrevious();
+    pLastLink = sPspEntityResume[pspPass] ? sPspEntityResume[pspPass] : ms_rwObjectInstances.GetLast()->GetPrevious();
 #endif
     while (pLastLink != ms_rwObjectInstances.GetFirst())
     {
@@ -2534,6 +2552,9 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly, uint32 ignoreF
                     if (pPlayerPed == NULL || pPlayerPed->m_nPedFlags.bInVehicle ||
                         pPlayerPed->m_pEntityStandingOn != pEntity)
                     {
+#ifdef PLATFORM_PSP
+                        sPspEntityResume[pspPass] = pLastLink;  // (pEntity's link goes with its object)
+#endif
                         pEntity->DeleteRwObject();
 #ifdef PLATFORM_PSP
                         gPspStreamRwDeleted++;
@@ -2552,6 +2573,7 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly, uint32 ignoreF
         }
     }
 #ifdef PLATFORM_PSP
+    sPspEntityResume[pspPass] = ms_rwObjectInstances.GetFirst();  // (this pass found nothing more this frame)
     }
 #endif
 

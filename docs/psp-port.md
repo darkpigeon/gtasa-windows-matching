@@ -407,6 +407,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   100 ms in play gets a "hitch:" line in the log (at most 20 in 10 s): its time's parts, the streaming's loads and
   removals in it, its waits for loading with the code that asked (crash2line.sh) and the model, the models made for
   the GE, the memory upkeep's time and the allocations refused.
+- **Making room without rescanning**: with the budget full, making room for one model called
+  DeleteLeastUsedEntityRwObject 20-40 times, each walking the ~2000 entities with objects from the end again: the
+  log's hitch lines showed 100-370 ms frames all in the streaming. Each of its passes now goes on from where the last
+  call stopped for the rest of the frame (RemoveEntity moves the place off a link that goes).
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
   565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's

@@ -1334,7 +1334,11 @@ static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
         windowStart = now;
         inWindow = 0;
     }
-    if (logModeKnown && logMode > 0 && gGameState == GS_PLAYING_GAME && frameUs + upkeepUs > 100000 &&
+    // (not on the first frame of play: the counters hadn't been taken yet, and the loading's frame isn't a stutter)
+    static bool primed;
+    bool log = primed;
+    primed = gGameState == GS_PLAYING_GAME;
+    if (log && logModeKnown && logMode > 0 && gGameState == GS_PLAYING_GAME && frameUs + upkeepUs > 100000 &&
         inWindow < 20) {
         inWindow++;
         pspLog("hitch: %u ms frame: process %u (streaming %u, world %u, population %u, scripts %u, audio %u), render %u "
