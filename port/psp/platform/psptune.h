@@ -82,6 +82,7 @@ void pspLogFlush(void);
 void pspLogText(const char *text, int n);
 // for the watchdog: a line straight to the file; the buffer written if nobody holds it
 void pspLogWriteNow(const char *text);
+void pspLogBatch(bool begin);  // (true: lines held from log 2's writes; false: they're written as one)
 void pspLogTryFlush(void);
 // The files the program has open (sceIoOpen and sceIoDopen against their closes, paths_psp.cpp), and what the last
 // open gave (a file, or the PSP's error code): a real PSP allows only a few at once

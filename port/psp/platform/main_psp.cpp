@@ -92,6 +92,18 @@ static unsigned long long logStartUs;
 // the log's clock: seconds since its start, as its lines' stamps
 float pspLogSeconds(void) { return (float)((sceKernelGetSystemTimeWide() - logStartUs) / 1000000.0); }
 
+// the time the game has spent writing the log (the Memory Stick takes some 30 ms a write: the hitch lines say it)
+static volatile unsigned int logWriteUs;
+struct PspLogWriteTimer
+{
+    unsigned int start;
+    PspLogWriteTimer() : start(pspTimeUs()) {}
+    ~PspLogWriteTimer() { logWriteUs += pspTimeUs() - start; }
+};
+
+// lines held back from log 2's write at once, for a block written as one (pspLogBatch)
+static int logBatch;
+
 // (with the lock held)
 static void LogWriteOut(void)
 {
@@ -103,6 +115,7 @@ static void LogWriteOut(void)
     // next write, unless the buffer is nearly full: they were lost, and with them what went on)
     // (errno isn't set when the PSP refuses: its answer, from sceIoOpen's wrap, and the files open then, paths_psp.cpp)
     static int failedWrites, failedResult, failedOpen;
+    PspLogWriteTimer timer;
     FILE *f = fopen(path, logStarted ? "a" : "w");
     if (!f) {
         failedWrites++;
@@ -193,9 +206,23 @@ void pspLogText(const char *text, int n)
     }
     // log 2: every line at once; log 1 too while the game starts and loads, where a crash came with nothing written
     // (PPSSPP has no crash catcher, and the first 2 seconds were lost)
-    if (wholeLine && (logMode == 2 || (gGameState != GS_PLAYING_GAME && gGameState != GS_FRONTEND)))
+    if (wholeLine && !logBatch && (logMode == 2 || (gGameState != GS_PLAYING_GAME && gGameState != GS_FRONTEND)))
         LogWriteOut();
     LogLeave();
+}
+
+// A block of lines (the 10-second report's) written as one: log 2 wrote it a line at a time, some 30 ms a line on the
+// Memory Stick, and the report's 18 lines were a 550 ms stutter every 10 seconds
+void pspLogBatch(bool begin)
+{
+    if (begin) {
+        logBatch++;
+        return;
+    }
+    if (logBatch > 0 && --logBatch == 0 && logModeKnown && logMode == 2 && LogEnter()) {
+        LogWriteOut();
+        LogLeave();
+    }
 }
 
 void pspLog(const char *format, ...)
@@ -1369,17 +1396,22 @@ extern volatile unsigned int pspArenaJoined;
 static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
 {
     static unsigned int prevProf[PSPPROF_SLOTS], prevCount[PSPCOUNT_SLOTS];
-    static unsigned int lastLoads, lastKB, lastRoom, lastRw, lastWaits, lastWaitUs, lastJoined, lastFailures;
+    static unsigned int lastLoads, lastKB, lastRoom, lastRw, lastWaits, lastWaitUs, lastJoined, lastFailures, lastLogUs;
     static unsigned int windowStart, inWindow;
     unsigned int prof[PSPPROF_SLOTS], count[PSPCOUNT_SLOTS];
     for (int i = 0; i < PSPPROF_SLOTS; i++)
         prof[i] = pspProf[i] >= prevProf[i] ? pspProf[i] - prevProf[i] : pspProf[i];
     for (int i = 0; i < PSPCOUNT_SLOTS; i++)
         count[i] = pspCount[i] >= prevCount[i] ? pspCount[i] - prevCount[i] : pspCount[i];
-    unsigned int loads = gPspStreamLoads - lastLoads, kb = gPspStreamLoadKB - lastKB,
-                 room = gPspStreamRoomRemoved - lastRoom, rw = gPspStreamRwDeleted - lastRw,
-                 waits = gPspStreamWaits - lastWaits, waitUs = gPspStreamWaitUs - lastWaitUs,
-                 joined = pspArenaJoined - lastJoined, failures = (unsigned)pspMemFailures - lastFailures;
+    // (the 10-second report starts the streaming's counters again: a count under the last is one since then)
+#define HITCH_DELTA(now, last) ((now) >= (last) ? (now) - (last) : (now))
+    unsigned int loads = HITCH_DELTA(gPspStreamLoads, lastLoads), kb = HITCH_DELTA(gPspStreamLoadKB, lastKB),
+                 room = HITCH_DELTA(gPspStreamRoomRemoved, lastRoom), rw = HITCH_DELTA(gPspStreamRwDeleted, lastRw),
+                 waits = HITCH_DELTA(gPspStreamWaits, lastWaits), waitUs = HITCH_DELTA(gPspStreamWaitUs, lastWaitUs),
+                 joined = HITCH_DELTA((unsigned)pspArenaJoined, lastJoined),
+                 failures = HITCH_DELTA((unsigned)pspMemFailures, lastFailures);
+    unsigned int logUs = HITCH_DELTA(logWriteUs, lastLogUs);
+#undef HITCH_DELTA
     unsigned int now = pspTimeUs();
     if (now - windowStart > 10000000u) {
         windowStart = now;
@@ -1396,7 +1428,7 @@ static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
                "(list %u, pre-render %u, models made for the GE %u: %u), GE wait %u, memory upkeep %u; streaming: %u "
                "loaded (%u KB), %u removed for room, %u objects' models let go, %u joining pieces; %u waits for "
                "loading (%u ms) by the code at %08x for model %d; %u allocations refused; making room %u ms (models "
-               "removed %u, objects let go %u), made from what was read %u ms\n",
+               "removed %u, objects let go %u), made from what was read %u ms; writing the log %u ms\n",
                (frameUs + upkeepUs) / 1000, prof[PSPPROF_PROCESS] / 1000, prof[PSPPROF_STREAMING] / 1000,
                prof[PSPPROF_WORLD] / 1000, prof[PSPPROF_POPULATION] / 1000, prof[PSPPROF_SCRIPTS] / 1000,
                prof[PSPPROF_AUDIOSVC] / 1000, prof[PSPPROF_RENDER] / 1000, prof[PSPPROF_RENDERLIST] / 1000,
@@ -1404,7 +1436,7 @@ static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
                prof[PSPPROF_GEWAIT] / 1000, upkeepUs / 1000, loads, kb, room, rw, joined, waits, waitUs / 1000,
                waits ? gPspStreamWaitCaller : 0u, waits ? (int)gPspStreamWaitModel : -1, failures,
                prof[PSPPROF_MAKESPACE] / 1000, prof[PSPPROF_REMOVEMODEL] / 1000, prof[PSPPROF_DELETERW] / 1000,
-               prof[PSPPROF_CONVERT] / 1000);
+               prof[PSPPROF_CONVERT] / 1000, logUs / 1000);
     }
     memcpy(prevProf, pspProf, sizeof(prevProf));
     memcpy(prevCount, pspCount, sizeof(prevCount));
@@ -1416,6 +1448,7 @@ static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
     lastWaitUs = gPspStreamWaitUs;
     lastJoined = pspArenaJoined;
     lastFailures = (unsigned)pspMemFailures;
+    lastLogUs = logWriteUs;
 }
 
 float pspShownFps;  // the last 30 frames' (fps_counter's, Main.cpp)

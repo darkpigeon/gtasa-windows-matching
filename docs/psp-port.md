@@ -225,7 +225,9 @@ As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platf
   files the game looked for and didn't find, saves read and written, the textures moved into VRAM and shared, the
   sound and the GE's set-up, suspend and resume, HOME, the errors shown, and anything written to stdout or stderr.
   `log` in `psp_settings.txt`: 0 none, 1 (default) written every 2 seconds and at important moments, 2 every line at
-  once (slower; for finding what led to a crash).
+  once (slower; for finding what led to a crash). A write takes the Memory Stick some 30 ms, so log 2's 10-second
+  report, 18 lines written one by one, was a 550 ms stutter every 10 seconds: the report is now written as one block.
+  The hitch lines give the time spent writing the log in that frame.
 - **The crash catcher**: a small kernel module inside the EBOOT, loaded at the start. When the game crashes it writes
   the registers and the stack to `gta_sa_crash.txt` and shows them on the screen instead of freezing. The log's
   `code base` line says where the code was and which build it is; `port/psp/tools/crash2line.sh gta_sa_log.txt

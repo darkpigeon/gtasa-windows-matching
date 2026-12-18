@@ -1528,8 +1528,10 @@ int PortMain(int argc, char **argv)
             if (gGameState == GS_PLAYING_GAME) {
                 PspSamplePoolPeaks();
                 PspSampleHeap();
+                pspLogBatch(true);
                 PspLogHeartbeat();
                 PspLogWatch();
+                pspLogBatch(false);
             }
             switch (gGameState) {
             case GS_START_UP:
