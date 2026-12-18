@@ -380,7 +380,7 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   (linkfile_gc.prx in the build directory; without it the PSP can't start the module). The PSP-1000's code and constants went
   from 5.4 MB to 4.4 MB: 1.1 MB more heap with the data dropped, the streaming's area takes it.
 - **What the program carried and didn't use** (from the link map and the symbol sizes; the PSP-1000's program went
-  from 7.9 MB to 7.5 MB, 478 KB more heap, the full build's 222 KB):
+  from 7.9 MB to 7.5 MB, 479 KB more heap, the full build's 202 KB):
   - libvorbis and libogg, 222 KB of the PSP-1000's code and tables (their encoder's with them), for the tracks the
     converter couldn't make MP3s of: the PSP-1000 build leaves them out, an Ogg track there is silent (logged), as a
     damaged track on PC. The full build keeps them.
