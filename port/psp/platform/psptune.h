@@ -134,6 +134,11 @@ enum
     PSPPROF_PRERENDER, // CRenderer::PreRender and the peds' after it (their skeletons posed, their weapons)
     PSPPROF_CLIP,      // the meshes clipped on the CPU (a corner behind the camera or out of the guard band)
     PSPPROF_INSTANCE,  // models made the GE's format the first time they're drawn (vertices, skin batches)
+    // inside STREAMING (the log's hitch lines; outermost calls only):
+    PSPPROF_MAKESPACE, // CStreaming::MakeSpaceFor: models and entities' objects let go for a load's room
+    PSPPROF_CONVERT,   // CStreaming::ConvertBufferToObject: a model, texture dictionary... made from what was read
+    PSPPROF_REMOVEMODEL, // CStreaming::RemoveModel
+    PSPPROF_DELETERW,  // CEntity::DeleteRwObject
     PSPPROF_SLOTS = 32
 };
 extern unsigned int pspProf[PSPPROF_SLOTS];
@@ -148,6 +153,21 @@ extern unsigned int pspCount[PSPCOUNT_SLOTS];
 // the last 10 seconds' sums (the log's "time:" line, osw_psp.cpp's heartbeat), whatever show_fps is
 extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;
 #define PSPPROF_DECL unsigned int pspT_ = pspTimeUs()
+#ifdef __cplusplus
+// the time of the outermost of nested calls into slot n
+struct PspProfScope
+{
+    int n;
+    unsigned int start;
+    static int depth[PSPPROF_SLOTS];
+    explicit PspProfScope(int slot) : n(slot), start(depth[slot]++ == 0 ? pspTimeUs() : 0) {}
+    ~PspProfScope()
+    {
+        if (--depth[n] == 0)
+            pspProf[n] += pspTimeUs() - start;
+    }
+};
+#endif
 #define PSPPROF_LAP(n)                         \
     do {                                       \
         unsigned int t_ = pspTimeUs();         \

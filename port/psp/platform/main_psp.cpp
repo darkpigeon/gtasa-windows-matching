@@ -50,6 +50,7 @@ float pspDynLodScale = 1.0f;
 unsigned int pspProf[PSPPROF_SLOTS];
 unsigned int pspCount[PSPCOUNT_SLOTS];
 unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;
+int PspProfScope::depth[PSPPROF_SLOTS];
 
 static SceUID mainThread;
 static int heapTotalKB;
@@ -1344,13 +1345,16 @@ static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
         pspLog("hitch: %u ms frame: process %u (streaming %u, world %u, population %u, scripts %u, audio %u), render %u "
                "(list %u, pre-render %u, models made for the GE %u: %u), GE wait %u, memory upkeep %u; streaming: %u "
                "loaded (%u KB), %u removed for room, %u objects' models let go, %u joining pieces; %u waits for "
-               "loading (%u ms) by the code at %08x for model %d; %u allocations refused\n",
+               "loading (%u ms) by the code at %08x for model %d; %u allocations refused; making room %u ms (models "
+               "removed %u, objects let go %u), made from what was read %u ms\n",
                (frameUs + upkeepUs) / 1000, prof[PSPPROF_PROCESS] / 1000, prof[PSPPROF_STREAMING] / 1000,
                prof[PSPPROF_WORLD] / 1000, prof[PSPPROF_POPULATION] / 1000, prof[PSPPROF_SCRIPTS] / 1000,
                prof[PSPPROF_AUDIOSVC] / 1000, prof[PSPPROF_RENDER] / 1000, prof[PSPPROF_RENDERLIST] / 1000,
                prof[PSPPROF_PRERENDER] / 1000, count[PSPCOUNT_INSTANCED], prof[PSPPROF_INSTANCE] / 1000,
                prof[PSPPROF_GEWAIT] / 1000, upkeepUs / 1000, loads, kb, room, rw, joined, waits, waitUs / 1000,
-               waits ? gPspStreamWaitCaller : 0u, waits ? (int)gPspStreamWaitModel : -1, failures);
+               waits ? gPspStreamWaitCaller : 0u, waits ? (int)gPspStreamWaitModel : -1, failures,
+               prof[PSPPROF_MAKESPACE] / 1000, prof[PSPPROF_REMOVEMODEL] / 1000, prof[PSPPROF_DELETERW] / 1000,
+               prof[PSPPROF_CONVERT] / 1000);
     }
     memcpy(prevProf, pspProf, sizeof(prevProf));
     memcpy(prevCount, pspCount, sizeof(prevCount));

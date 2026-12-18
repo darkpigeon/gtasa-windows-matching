@@ -411,6 +411,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   DeleteLeastUsedEntityRwObject 20-40 times, each walking the ~2000 entities with objects from the end again: the
   log's hitch lines showed 100-370 ms frames all in the streaming. Each of its passes now goes on from where the last
   call stopped for the rest of the frame (RemoveEntity moves the place off a link that goes).
+- **The farthest model searched once**: RemoveLeastUsedModel's second pass searched all the loaded models for the
+  farthest again for each model left in its list: with every model in use, 160,000 steps a call, and making room
+  for one 260 KB model called it 30-40 times (500-800 ms stutters while driving). The search is done once a call. The
+  hitch lines give the time making room, in RemoveModel, in entities' DeleteRwObject and in making what was read.
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
   565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's

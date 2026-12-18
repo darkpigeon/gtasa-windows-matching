@@ -484,6 +484,9 @@ void CEntity::DeleteRwObject()
 {
     if (m_pRwObject)
     {
+#ifdef PLATFORM_PSP
+        PspProfScope pspProf(PSPPROF_DELETERW);
+#endif
         // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): effects made on the entity's own
         // matrix (GetRwMatrix: a car's or helicopter's explosion, a gunshot's flash and smoke) would go on reading it
         // after its frame is freed here, as when a blown-up car is deleted while its explosion still plays

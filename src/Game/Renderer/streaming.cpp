@@ -1098,6 +1098,9 @@ void CStreaming::RemoveModel(int32 index)
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_NOTLOADED)
         return;
 #ifdef PLATFORM_PSP
+    PspProfScope pspProf(PSPPROF_REMOVEMODEL);
+#endif
+#ifdef PLATFORM_PSP
     // which code lets an animation block go (the PSP-1000's logs: the coach and truck blocks went and came back every
     // second or two, though asked for): the first 40, with the caller's address (crash2line.sh finds it)
     if (index >= RESOURCE_ID_IFP && index < RESOURCE_ID_RRR)
@@ -1243,6 +1246,9 @@ bool CStreaming::HasVehicleUpgradeLoaded(int32 modelId)
 // takes Android's pHasLoaded. pHasLoaded at the RequestModel and GetCdSize() sites still spills it to a stack slot
 bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
 {
+#ifdef PLATFORM_PSP
+    PspProfScope pspProfConvert(PSPPROF_CONVERT);
+#endif
     CBaseModelInfo *pModelInfo;
     CStreamingInfo *pHasLoaded = &ms_aInfoForModel[index];
     RwMemory memInfo;
@@ -2410,6 +2416,9 @@ void CStreaming::RemoveUnusedModelsInLoadedList()
 
 void CStreaming::MakeSpaceFor(int32 bytes)
 {
+#ifdef PLATFORM_PSP
+    PspProfScope pspProf(PSPPROF_MAKESPACE);
+#endif
     // never assigned: the DWARF has it constant 0 over the whole function, and the test calls RemoveLeastUsedModel
     bool deleted = false;
 
@@ -2996,6 +3005,11 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
     int32 index;
 
 #ifdef PLATFORM_PSP
+    // pass 1's search for the farthest model, done once: it covers every model, so when it finds none (all in use)
+    // the rest of the pass skips them. Searched again for each model left in the list, it walked the ~400 loaded
+    // 400 times (160,000 steps) in each call, and making room for one model called this 30-40 times when every model
+    // was in use: the 500-800 ms stutters while driving with the budget full
+    bool pspFarSearched = false;
     // the first pass leaves what was drawn in the last few seconds (PspSeenRecently)
     for (int32 pspPass = 0; pspPass < 2; pspPass++)
     {
@@ -3015,8 +3029,14 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
             pToDelete = pToDelete->GetPrev();
             continue;
         }
+        if (pspPass == 1 && index < RESOURCE_ID_TXD && pspFarSearched)
+        {
+            pToDelete = pToDelete->GetPrev();
+            continue;
+        }
         if (pspPass == 1 && index < RESOURCE_ID_TXD)
         {
+            pspFarSearched = true;
             // everything left was drawn or asked for lately: the farthest it was drawn goes first, a detail model
             // before a far-away (LOD) one (the GameCube port of VC's eviction), so the buildings near the camera keep
             // their detail
