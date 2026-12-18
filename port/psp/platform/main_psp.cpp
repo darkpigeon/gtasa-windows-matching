@@ -1373,6 +1373,8 @@ static void PspLogHitch(unsigned int frameUs, unsigned int upkeepUs)
     lastFailures = (unsigned)pspMemFailures;
 }
 
+float pspShownFps;  // the last 30 frames' (fps_counter's, Main.cpp)
+
 void pspAutoQualityFrame(unsigned int frameUs)
 {
     pspFramesDone++;
@@ -1395,6 +1397,7 @@ void pspAutoQualityFrame(unsigned int frameUs)
         fastFrames++;
     if (frames < 30)
         return;
+    pspShownFps = frames * 1e6f / (sumUs ? sumUs : 1);
     if (pspTune.showFps) {
         pspLog("fps %.1f: process %u render %u effects %u 2d %u ge wait %u us/frame, heap free %d KB\n",
                frames * 1e6f / (sumUs ? sumUs : 1), pspProf[PSPPROF_PROCESS] / frames, pspProf[PSPPROF_RENDER] / frames,

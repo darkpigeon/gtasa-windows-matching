@@ -1023,6 +1023,28 @@ extern void rwPspOverlayEnd();
 extern bool rwPspOverlayReplay();
 extern void rwPspOverlayInvalidate();
 
+// fps_counter 1 (psp_settings.txt): the frame rate in the top left corner, over the HUD (the setting was read and never
+// drawn). pspShownFps is main_psp.cpp's, the last 30 frames'
+static void PspDrawFpsCounter()
+{
+    extern float pspShownFps;
+    char ascii[16], gxt[32];
+    snprintf(ascii, sizeof(ascii), "%d FPS", (int)(pspShownFps + 0.5f));
+    AsciiToGxtChar(ascii, gxt);
+    CFont::SetBackground(false, false);
+    CFont::SetProportional(true);
+    CFont::SetJustify(false);
+    CFont::SetOrientation(FO_LEFT);
+    CFont::SetWrapx((float)RsGlobal.screenWidth);
+    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+    CFont::SetScale(SCALE_HUD_X(0.5f), SCALE_HUD_Y(1.0f));
+    CFont::SetDropShadowPosition(1);
+    CFont::SetEdge(0);
+    CFont::SetColor(CRGBA(pspShownFps >= 27.0f ? 120 : 255, pspShownFps >= 20.0f ? 255 : 120, 120, 255));
+    CFont::PrintString(SCALE_HUD_X(6.0f), SCALE_HUD_Y(6.0f), gxt);
+    CFont::RenderFontBuffer();
+}
+
 // Half-rate 2D HUD replay (pspTune.halfRateHud / fast_hud): builds the radar, HUD and text every other frame and
 // replays the relocated GE display list in between, falling back to live every-frame rendering when aiming, using
 // scopes/1st-person cameras, navigating in-game shop/garage menus, or paused.
@@ -1212,6 +1234,8 @@ void Idle(void *param)
 
 #if defined(PLATFORM_PSP)
         PspRender2dStuff();
+        if (pspTune.fpsCounter)
+            PspDrawFpsCounter();
         PSPPROF_LAP(PSPPROF_2D);
 #else
         Render2dStuff();
