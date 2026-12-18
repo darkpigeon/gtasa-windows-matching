@@ -201,7 +201,9 @@ extern "C" int __real_sceIoClose(SceUID fd);
 extern "C" int __real_sceIoWrite(SceUID fd, const void *data, SceSize size);
 void pspLogWriteNow(const char *text)
 {
-    if (logModeKnown && logMode == 0)
+    // (not before psp_settings.txt's log is known: the watchdog's unaligned-access lines, written at once, made the log
+    // with log 0 while the game started)
+    if (!logModeKnown || logMode == 0)
         return;
     // straight to the kernel: newlib's fopen allocates and takes its locks, and a thread that crashed or froze inside
     // malloc or stdio holds them (the watchdog then waited for good and the log said nothing). The wrapped sceIoOpen
@@ -239,9 +241,13 @@ static void LogSetMode(int mode)
         return;
     logMode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
     logModeKnown = true;
-    if (logMode == 0)
+    if (logMode == 0) {
         logLength = 0;
-    else
+        // an earlier run's log would stay and look like this one's
+        char path[300];
+        snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
+        sceIoRemove(path);
+    } else
         LogWriteOut();
     LogLeave();
 }
@@ -747,7 +753,7 @@ static volatile bool pspOomExiting;
 // using raw kernel syscalls (zero heap allocation), then exit cleanly back to XMB instead of hard-freezing.
 static void PspLiteOomFailSafe(const char *reason, size_t size)
 {
-    if ((logModeKnown && logMode == 0) || pspOomExiting)
+    if (!logModeKnown || logMode == 0 || pspOomExiting)
         return;
     pspOomExiting = true;
     char path[300];
@@ -1298,7 +1304,7 @@ void pspAutoQualityFrame(unsigned int frameUs)
     LogFrame();
 #ifdef GTASA_PSP_LITE
     PspLiteMemoryMaintenance();
-    if ((!logModeKnown || logMode > 0) && (pspFramesDone & 15) == 0 && pspFreeHeapKB() < 5)
+    if (logModeKnown && logMode > 0 && (pspFramesDone & 15) == 0 && pspFreeHeapKB() < 5)
         PspLiteOomFailSafe("free heap below 5 KB", 0);
 #endif
     static unsigned int frames, slowFrames, fastFrames, sumUs;
