@@ -766,8 +766,16 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
     // Buildings that have a low-poly LOD keep showing their LOD beyond 85 m instead of streaming ~100 extra
     // hi-detail DFF/TXD pairs that thrash the PSP-1000 streaming budget and evict nearby buildings.
+    // The distance here is the LOD's (its centre, SetupEntityVisibility's), not the entity's own: a long road or a big
+    // building whose LOD's centre was over 85 m away kept its LOD with the camera on top of it (a PSP-1000 report:
+    // the road being driven on). Within 60 m of its own bounds, the entity has PC's distance
     if (pLod != NULL && lodDist > 85.0f)
-        lodDist = 85.0f;
+    {
+        CVector own = pEntity->GetPosition() - ms_vecCameraPosition;
+        float reach = 60.0f + pModelInfo->GetColModel().GetBoundRadius();
+        if (own.MagnitudeSqr() > reach * reach)
+            lodDist = 85.0f;
+    }
 #endif
 
     if (!pEntity->m_nFlags.bTunnelTransition)

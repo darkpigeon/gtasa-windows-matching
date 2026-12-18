@@ -423,6 +423,9 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   until then they're hidden behind the LOD, so they weren't marked seen, and with the budget full the children
   already loaded were the first models let go for the others: some groups kept their LODs however near. A child in
   the LOD render list now counts as seen. The log's "lods:" line counts the LODs kept by a child with no model.
+- **The 85 m LOD cap by the entity's own distance**: the PSP-1000's cap on a LOD'd entity's distance (85 m) was
+  checked against the LOD's centre, as the game measures it, so a long road or a big building whose LOD's centre
+  was over 85 m away kept its LOD with the camera on it. Within 60 m of its own bounds an entity has PC's distance.
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
   565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
