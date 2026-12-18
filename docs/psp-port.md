@@ -139,7 +139,13 @@ What it does:
 
 From the Memory Stick: `User Files/` next to the EBOOT gets `psp_settings.txt`, `gta_sa_log.txt`, the saves and the
 menu settings at the first start. From an ISO or CSO: those go in `PSP/SAVEDATA/GTSA00001SYS` (the savedata utility
-makes it the first time; "Settings and saves" in Saved Data).
+makes it the first time; "Settings and saves" in Saved Data), with the screenshots and the gallery's photos. The
+first start from the ISO or CSO moves what an EBOOT install made in its `User Files` (any `PSP/GAME/<folder>/User
+Files` with a `psp_settings.txt`, on the Memory Stick or a PSP Go's internal storage) into that folder: the saves,
+settings, `psp_settings.txt`, screenshots and the `Gallery` folder, each copied, checked by its size, then deleted
+from the old folder. A file the save folder already has stays in the old one, and the old log, crash report and
+crash catcher module aren't moved. `moved_user_files.txt` in the save folder lists what came from where; it's done
+once, so an EBOOT install still used beside the disc image keeps what it makes after.
 
 ## Controls
 

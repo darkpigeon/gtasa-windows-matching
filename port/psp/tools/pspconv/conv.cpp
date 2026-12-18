@@ -463,7 +463,8 @@ void MakeImage(Job &job, const iso::Pbp &pbp)
             "Memory Stick, with a custom firmware that starts ISOs (ARK-4, PRO, ME).",
             opt.dst.c_str(), size / 1048576.0);
     job.say("The game keeps its saves, settings and log in PSP/SAVEDATA/GTSA00001SYS (\"Settings and saves\" in "
-            "Saved Data).");
+            "Saved Data). The first time it starts, it moves an EBOOT version's \"User Files\" (its saves, "
+            "settings, psp_settings.txt, screenshots and gallery, from PSP/GAME/<folder>/User Files) there.");
     if (pbp.memsize)
         job.say("This version uses the PSP-2000/3000/Go's extra memory, which a custom firmware only gives a game "
                 "started from an ISO when told to: turn on \"Use Extra Memory\" (ARK-4) or \"Force High Memory "
