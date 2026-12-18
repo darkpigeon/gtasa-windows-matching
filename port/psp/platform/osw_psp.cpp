@@ -1185,6 +1185,18 @@ static void PspLogHeartbeat()
         gPspArenaEvictions = 0;
     }
     CStreaming::PspLogRequests();
+    {
+        // (Renderer.cpp's) the LOD groups kept by a child with no model, and that child's model and its state
+        extern unsigned int gPspLodHeld;
+        extern int gPspLodHeldModel;
+        if (gPspLodHeld) {
+            int m = gPspLodHeldModel;
+            pspLog("lods: %u times a LOD stayed because a child near enough had no model (the last: model %d, status "
+                   "%d: 0 not loaded, 1 loaded, 2 asked for, 3 reading)\n",
+                   gPspLodHeld, m, m >= 0 ? (int)CStreaming::ms_aInfoForModel[m].GetStatus() : -1);
+            gPspLodHeld = 0;
+        }
+    }
     CTheScripts::PspLogMission();
     // the streaming's churn in these 10 seconds (streaming.cpp's counters): loads, removals (to make room: the budget
     // full), what came back within 20 s of going, the entities' models let go for room, and the waits for loading

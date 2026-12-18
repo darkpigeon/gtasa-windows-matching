@@ -419,6 +419,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   pavement or wall seen edge-on from near to far took its smallest level for all of it (the converted 64x64
   textures' 8x8, near enough one colour), as if its texture were missing at some camera angles. Levels under 16
   texels are no longer used, and the level is biased one sharper.
+- **LOD groups' children kept**: a LOD group shows its children only when every one near enough has its model;
+  until then they're hidden behind the LOD, so they weren't marked seen, and with the budget full the children
+  already loaded were the first models let go for the others: some groups kept their LODs however near. A child in
+  the LOD render list now counts as seen. The log's "lods:" line counts the LODs kept by a child with no model.
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
   565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's

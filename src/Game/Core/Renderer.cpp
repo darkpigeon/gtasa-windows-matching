@@ -1545,8 +1545,22 @@ void CRenderer::ResetLodRenderLists()
     ms_pLodDontRenderList = GetLodDontRenderListBase();
 }
 
+#if defined(PLATFORM_PSP)
+// the log's (osw_psp.cpp): LOD groups that kept their LOD because a child near enough had no model, in these 10 s,
+// and the last such child's model
+unsigned int gPspLodHeld;
+int gPspLodHeldModel = -1;
+#endif
+
 void CRenderer::AddToLodRenderList(CEntity *pEntity, float dist)
 {
+#if defined(PLATFORM_PSP)
+    // a LOD group's child near enough to be drawn counts as seen, drawn or not: a group shows its children only when
+    // every one of them near enough has its model, and until then they're hidden behind the LOD. Unseen, the children
+    // already loaded were the first models let go to make room for the others (PspSeenRecently), so a group with the
+    // budget full lost one child for each it gained and kept its LOD however near the camera came
+    CStreaming::PspMarkSeen(pEntity->GetModelIndex(), dist);
+#endif
     ms_pLodRenderList->pEntity = pEntity;
     ms_pLodRenderList->dist = dist;
     ms_pLodRenderList++;
@@ -1609,6 +1623,13 @@ void CRenderer::ProcessLodRenderLists()
                         pLod->ResetLodRenderedCounter();
                     if (pEntity->GetRwObject() == NULL)
                     {
+#if defined(PLATFORM_PSP)
+                        if (pLod->m_nFlags.bDisplayedSuperLowLOD)
+                        {
+                            gPspLodHeld++;
+                            gPspLodHeldModel = pEntity->GetModelIndex();
+                        }
+#endif
                         if (pLod->m_nFlags.bDisplayedSuperLowLOD)
                             pLod->SetLodChildCannotRender();
                         pDoRenderList->pEntity = NULL;
