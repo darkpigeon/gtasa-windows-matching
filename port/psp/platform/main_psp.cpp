@@ -57,6 +57,14 @@ static int heapTotalKB;
 
 unsigned int pspTimeUs(void) { return sceKernelGetSystemTimeLow(); }
 
+// libstdc++'s default terminate handler names the exception's type, demangled, and so brought its whole demangler
+// (cp-demangle.o, 55 KB of program) into the EBOOT. The game throws nothing (-fno-exceptions): a terminate is a crash
+// either way, and this one is the crash catcher's
+namespace __gnu_cxx
+{
+void __verbose_terminate_handler() { abort(); }
+}
+
 // ---- the log: "User Files/gta_sa_log.txt" (reVC-psp's reVC_log.txt) ----
 //
 // Every line has the seconds since the start in front. What the port's code logs (pspLog), and what anything writes
@@ -68,7 +76,11 @@ unsigned int pspTimeUs(void) { return sceKernelGetSystemTimeLow(); }
 // or a freeze is all there (slower). Until psp_settings.txt is read, lines wait in the buffer.
 
 extern unsigned int gGameState;  // (osw_psp.cpp's, win/osw.h's uint32)
-static char logBuffer[16 * 1024];
+// (on the heap: taken at the first line, and given back when psp_settings.txt's log is 0, 16 KB more for the game)
+#define LOG_BUFFER_BYTES (16 * 1024)
+extern "C" void *__real_malloc(size_t size);
+extern "C" void __real_free(void *ptr);
+static char *logBuffer;
 static int logLength;
 static SceUID logLock = -1;
 static volatile SceUID logOwner = -1;  // the thread writing the log (a wrap called from inside it logs nothing)
@@ -95,7 +107,7 @@ static void LogWriteOut(void)
         failedWrites++;
         failedResult = pspLastOpenResult;
         failedOpen = pspFilesOpen;
-        if (logLength < (int)sizeof(logBuffer) - 2048)
+        if (logLength < LOG_BUFFER_BYTES - 2048)
             return;
         logLength = 0;
         return;
@@ -145,15 +157,19 @@ void pspLogText(const char *text, int n)
         return;
     if (!LogEnter())
         return;
+    if (!logBuffer && !(logBuffer = (char *)__real_malloc(LOG_BUFFER_BYTES))) {
+        LogLeave();
+        return;
+    }
     bool wholeLine = false;
     while (n > 0) {
         if (logAtLineStart) {
             char stamp[24];
             unsigned long long us = sceKernelGetSystemTimeWide() - logStartUs;
             int m = snprintf(stamp, sizeof(stamp), "[%5u.%02u] ", (unsigned)(us / 1000000), (unsigned)(us / 10000 % 100));
-            if (logLength + m > (int)sizeof(logBuffer))
+            if (logLength + m > LOG_BUFFER_BYTES)
                 LogWriteOut();
-            if (logLength + m <= (int)sizeof(logBuffer)) {
+            if (logLength + m <= LOG_BUFFER_BYTES) {
                 memcpy(logBuffer + logLength, stamp, m);
                 logLength += m;
             }
@@ -161,10 +177,10 @@ void pspLogText(const char *text, int n)
         }
         const char *end = (const char *)memchr(text, '\n', n);
         int take = end ? (int)(end - text) + 1 : n;
-        if (logLength + take > (int)sizeof(logBuffer))
+        if (logLength + take > LOG_BUFFER_BYTES)
             LogWriteOut();
-        if (take > (int)sizeof(logBuffer))
-            take = sizeof(logBuffer);
+        if (take > LOG_BUFFER_BYTES)
+            take = LOG_BUFFER_BYTES;
         memcpy(logBuffer + logLength, text, take);
         logLength += take;
         text += take;
@@ -244,6 +260,8 @@ static void LogSetMode(int mode)
     logModeKnown = true;
     if (logMode == 0) {
         logLength = 0;
+        __real_free(logBuffer);
+        logBuffer = NULL;
         // an earlier run's log would stay and look like this one's
         char path[300];
         snprintf(path, sizeof(path), "%s/gta_sa_log.txt", PortUserDirectory());
@@ -767,7 +785,7 @@ static void PspLiteOomFailSafe(const char *reason, size_t size)
     SceUID fd = __real_sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | (logStarted ? PSP_O_APPEND : PSP_O_TRUNC), 0777);
     if (fd >= 0) {
         logStarted = true;
-        if (logLength > 0) {
+        if (logLength > 0 && logBuffer) {
             __real_sceIoWrite(fd, logBuffer, logLength);
             logLength = 0;
         }

@@ -113,7 +113,11 @@ class CPlantMgr
     static CPlantColEntEntry m_ColEntCacheTab[MAX_NUM_PLANT_COLENTRIES];
     static CPlantLocTri *m_UnusedLocTriListHead;
     static CPlantLocTri *m_CloseLocTriListHead[NUM_PLANT_SLOTS];
+#ifdef PLATFORM_PSP
+    static CPlantLocTri *m_LocTrisTab;  // (on the heap, at particles 1 or more: particles 0 never uses it, 21 KB)
+#else
     static CPlantLocTri m_LocTrisTab[MAX_NUM_PLANT_LOCTRIS];
+#endif
     static uint16 m_scanCode;
     static CRGBA m_AmbientColor;
 public:

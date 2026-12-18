@@ -170,7 +170,8 @@ unsigned int gPspStreamLoads, gPspStreamLoadKB, gPspStreamRemoved, gPspStreamRoo
 unsigned int gPspStreamWaitCaller;
 int gPspStreamWaitModel = -1;
 uint8 gPspStreamWindow = 1;  // the heartbeat's 10 seconds, 1-255
-static uint8 sPspRemovedIn[NUM_RESOURCE_IDS];  // the window each was last removed in (0 never)
+// the window each was last removed in (0 never): only the log's (its reloads), so on the heap when there's a log (26 KB)
+static uint8 *sPspRemovedIn;
 static int32 sPspRoomDepth;
 extern unsigned int pspTimeUs(void);
 struct PspRoomScope
@@ -197,7 +198,7 @@ struct PspWaitScope
 // the streaming counts a model's memory by its file's size, so what the packing took off (RenderWare's reader adds
 // it up in rwPspPackedSavedBytes as it reads them) is counted with it, in KB, from its load to its removal
 extern "C" RwUInt32 rwPspPackedSavedBytes;
-static uint16 sPspSavedKB[RESOURCE_ID_TXD];
+static uint8 sPspSavedKB[RESOURCE_ID_TXD];  // (at most 255 KB a model: few save more, and they're counted as 255)
 static RwUInt32 sPspSavedMark;
 #ifdef GTASA_PSP_LITE
 // Streamed textures auto-spilled into VRAM (rwpsp_raster.cpp) don't occupy main RAM: credit them back out of
@@ -239,7 +240,7 @@ static int32 PspSavedTake(int32 index)
     if (index >= RESOURCE_ID_TXD)
         return 0;
     uint32 kb = sPspSavedKB[index] + (bytes + 1023) / 1024;
-    sPspSavedKB[index] = (uint16)(kb > 0xffff ? 0xffff : kb);
+    sPspSavedKB[index] = (uint8)(kb > 0xff ? 0xff : kb);
     return sPspSavedKB[index] * 1024;
 }
 static int32 PspSavedRelease(int32 index)
@@ -263,6 +264,14 @@ static void PspStreamLoaded(int32 index)
 {
     gPspStreamLoads++;
     gPspStreamLoadKB += CStreaming::ms_aInfoForModel[index].GetCdSize() * 2;
+    if (!sPspRemovedIn)
+    {
+        if (!pspTune.logMode)
+            return;
+        sPspRemovedIn = (uint8 *)calloc(NUM_RESOURCE_IDS, 1);
+        if (!sPspRemovedIn)
+            return;
+    }
     uint8 w = sPspRemovedIn[index];
     if (w && (uint8)(gPspStreamWindow - w) <= 1)
         gPspStreamReloads++;
@@ -1122,7 +1131,8 @@ void CStreaming::RemoveModel(int32 index)
         gPspStreamRemoved++;
         if (sPspRoomDepth > 0)
             gPspStreamRoomRemoved++;
-        sPspRemovedIn[index] = gPspStreamWindow;
+        if (sPspRemovedIn)
+            sPspRemovedIn[index] = gPspStreamWindow;
     }
 #endif
 

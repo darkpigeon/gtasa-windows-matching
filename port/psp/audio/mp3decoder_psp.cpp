@@ -6,12 +6,17 @@
 // CAEDataStream, as reVC-psp's sampman_psp.cpp does for Vice City's MP3s.
 //
 // PspCreateStreamDecoder (AEStreamThread.cpp, under PLATFORM_PSP) looks at a track's first bytes: an MP3 frame gets
-// this decoder, Ogg ("OggS", a pack not converted) PC's Vorbis one, which works but costs the CPU.
+// this decoder, Ogg ("OggS", a pack not converted) PC's Vorbis one, which works but costs the CPU. The PSP-1000 build
+// has no Vorbis decoder: libvorbis and libogg were 222 KB of its program (their encoder's tables and code with them),
+// for the tracks the converter couldn't make MP3s of, which that PSP's CPU and heap hardly had room to play. An Ogg
+// track there is a track that doesn't load, as a damaged one on PC (the stream thread's invalid track): silent.
 #include <windows.h>
 
 #include "Audio/AEDataStream.h"
 #include "Audio/AEStreamingDecoder.h"
+#ifndef GTASA_PSP_LITE
 #include "Audio/AEVorbisDecoder.h"
+#endif
 
 #include "../platform/psptune.h"
 
@@ -241,8 +246,19 @@ CAEStreamingDecoder *PspCreateStreamDecoder(CAEDataStream *dataStream, bool bStr
         dataStream->FillBuffer(head, 4);
         dataStream->Seek(0, FILE_BEGIN);
     }
-    if (head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S')
+    if (head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S') {
+#ifdef GTASA_PSP_LITE
+        static int logged;
+        (void)bStream;
+        if (logged++ < 4)
+            pspLog("audio: stream %d is still Ogg Vorbis, which the PSP-1000 build doesn't play (the converter's "
+                   "report lists the tracks it kept as Ogg); it stays silent\n", dataStream->m_ID);
+        delete dataStream;
+        return NULL;
+#else
         return new CAEVorbisDecoder(dataStream, bStream);
+#endif
+    }
     if (!pspTune.music) {
         delete dataStream;
         return NULL;

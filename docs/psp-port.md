@@ -379,6 +379,25 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   linkfile.prx doesn't KEEP the module's export and stub tables, so the build links with a copy that does
   (linkfile_gc.prx in the build directory; without it the PSP can't start the module). The PSP-1000's code and constants went
   from 5.4 MB to 4.4 MB: 1.1 MB more heap with the data dropped, the streaming's area takes it.
+- **What the program carried and didn't use** (from the link map and the symbol sizes; the PSP-1000's program went
+  from 7.9 MB to 7.4 MB, 564 KB more heap, the full build's 275 KB):
+  - libvorbis and libogg, 222 KB of the PSP-1000's code and tables (their encoder's with them), for the tracks the
+    converter couldn't make MP3s of: the PSP-1000 build leaves them out, an Ogg track there is silent (logged), as a
+    damaged track on PC. The full build keeps them.
+  - libstdc++'s demangler, 55 KB: its default terminate handler names the exception, demangled. The game throws
+    nothing (-fno-exceptions); main_psp.cpp's handler aborts, which the crash catcher reports. Both builds.
+  - The gallery's JPEG encoder (libjpeg, 30 KB, and its 16 KB buffer): the PSP-1000 build saves no photos to
+    `User Files\Gallery` (the camera works as before). The full build saves them.
+  - CStreamingInfo in 16 bytes in place of 20 (a position is 24 bits of sectors, the image 5 bits, the status 3,
+    the size the image directory's 16): 104 KB over its 26316 entries. Both builds.
+  - The .col files' 32 KB read buffer comes from the heap while LoadCollisionFile reads one (only at the start).
+  - The packed models' saved KB per model is a byte (at most 255 KB counted a model): 20 KB.
+  - The log's buffer (16 KB) and the streaming's reload record (26 KB, only the log uses it) are on the heap when
+    there is a log: with `log` 0, 42 KB back.
+  - The plants' 256 location triangles (21 KB) are made only with `particles` 1 or more: at 0 no grass is drawn and
+    no procedural objects are placed (Update stops at FX_QUALITY_LOW), so they were never used.
+  - The PSP-1000's kept big messages (PC's fix for side missions' end messages) hold 160 characters each, not 400:
+    13 KB.
 - **Music buffer** (`music_buffer_kb`, the PSP-1000's default 48, the other's 384 as PC): the music stream's two
   halves and its read buffer, each this size (the PSP-1000's were 96 KB: 144 KB back). A quarter of a second a half at
   48 kHz; the stream thread refills a half every 5 ms of need, so a bigger one only helps if the radio stutters while

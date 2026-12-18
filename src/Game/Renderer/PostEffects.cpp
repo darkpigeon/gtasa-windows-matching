@@ -928,7 +928,14 @@ void CPostEffects::Render()
             CVisibilityPlugins::ResetWeaponPedsForPC();
             // (fix) no photo written when the user's folder isn't there: PC wrote it into the current folder's Gallery,
             // the game's (CFileMgr::SetDirMyDocuments)
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+            // The PSP-1000 build saves no photos to the gallery: libjpeg's encoder (30 KB of program), its 16 KB buffer,
+            // and a copy of the screen on the heap when the photo's taken. The camera works as before (the snapshots,
+            // the missions' photos), only no JPEG goes to User Files\Gallery
+            if (false)
+#else
             if (CFileMgr::SetDirMyDocuments())
+#endif
             {
                 uint32 file_count = 1;
                 sprintf(gString, "Gallery\\gallery%d.jpg", file_count);

@@ -79,15 +79,23 @@ class CStreamingInfo
     int16 m_prevIndex;
     int16 m_nextModelOnCd;
     uint8 m_flags;
+#ifdef PLATFORM_PSP
+    // 16 bytes in place of 20 (104 KB over the 26316 entries): a position is 24 bits of sectors (CDSTREAM_SECTOR_MASK,
+    // the image in the top byte), there are 8 images at most (NUM_STREAMING_FILES), the status is 0-4, and a size is
+    // the image directory's 16 bits (CDirectory::DirectoryInfo). Then how near it was last drawn, 255 less its distance
+    // in 4 m steps (0: never drawn, or 1 km or farther), and when it was last drawn, asked for or loaded, PspMarkSeen's
+    // clock (0 never)
+    uint8 m_pspNear;
+    uint32 m_cdPosn : 24;
+    uint32 m_image : 5;
+    uint32 m_status : 3;
+    uint16 m_cdSize;
+    uint16 m_pspSeen;
+#else
     uint8 m_image;
     uint32 m_cdPosn;
     uint32 m_cdSize;
     uint8 m_status;
-#ifdef PLATFORM_PSP
-    // (in the struct's padding: still 20 bytes) how near it was last drawn, 255 less its distance in 4 m steps (0: never
-    // drawn, or 1 km or farther), and when it was last drawn, asked for or loaded, PspMarkSeen's clock (0 never)
-    uint8 m_pspNear;
-    uint16 m_pspSeen;
 #endif
     static CStreamingInfo *ms_pArrayBase;
     friend class CStreaming;
@@ -116,6 +124,9 @@ public:
     void SetCdImage(int32 image) { m_image = image; }
     static void SetArrayBase(CStreamingInfo *pBase) { ms_pArrayBase = pBase; }
 };
+#ifdef PLATFORM_PSP
+typedef char CStreamingInfoIs16Bytes[sizeof(CStreamingInfo) == 16 ? 1 : -1];
+#endif
 
 struct CStreamingFile
 {

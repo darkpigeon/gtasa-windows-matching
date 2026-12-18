@@ -456,7 +456,14 @@ void CText::Load(bool8 bKeepMissionText)
 // stack buffers. PC's heap mostly leaves the old text in place, so PC shows the old message to its end; a heap that
 // reuses or scribbles on freed blocks (glibc with MALLOC_PERTURB_, ASan) overruns the stack. The kept messages are
 // copied out of the block before it goes, so they show what PC shows, for as long
-static char KeptBigMessageText[NUM_BIG_MESSAGE_ROWS][CMessages::MAX_NUM_BIG_MESSAGES][2][MAX_MESSAGE_LENGTH];
+#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+// (the PSP-1000's: 160 characters a message, not 400. A big message is a title or a few words, "Mission passed" and
+// its reward; a longer one is cut, not overrun. 9 KB in place of 22)
+#define KEPT_BIG_MESSAGE_LENGTH 160
+#else
+#define KEPT_BIG_MESSAGE_LENGTH MAX_MESSAGE_LENGTH
+#endif
+static char KeptBigMessageText[NUM_BIG_MESSAGE_ROWS][CMessages::MAX_NUM_BIG_MESSAGES][2][KEPT_BIG_MESSAGE_LENGTH];
 
 static void CopyBigMessagesOutOfMissionText(char *pMissionText, Int32 MissionTextSize)
 {
@@ -473,7 +480,7 @@ static void CopyBigMessagesOutOfMissionText(char *pMissionText, Int32 MissionTex
                 if (pText != NULL && pMissionText != NULL && pText >= pMissionText &&
                     pText < pMissionText + MissionTextSize)
                 {
-                    CMessages::GxtStringCopy(KeptBigMessageText[Row][Slot][Which], pText, MAX_MESSAGE_LENGTH);
+                    CMessages::GxtStringCopy(KeptBigMessageText[Row][Slot][Which], pText, KEPT_BIG_MESSAGE_LENGTH);
                     *ppText[Which] = KeptBigMessageText[Row][Slot][Which];
                 }
             }
