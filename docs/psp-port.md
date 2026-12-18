@@ -523,6 +523,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   Measured over Ryder and Tagging up Turf (cutscenes included), the least free in play was 11.8 MB with the
   streaming churning at its budget, so the full build's budget is the free heap less 10 MB (was 12 MB) and the rest
   as before: about 2 MB more for streaming. The collision pool has 10650 slots (PC's 10150 were 9983 full).
+- **A full pool skips, not crashes**: a pool's operator new returns NULL when it's full (CPool::New, logged), and the
+  map loader skips that building or dummy, but GCC ran the constructor on the NULL before the check (a crash writing
+  to address 0 in LoadObjectInstance, with the PSP-1000's 12200 buildings full). The game is built with
+  `-fcheck-new`, so a NULL from operator new skips the constructor everywhere.
 
 The area split this measures for: SA keeps every map file's buildings (the low detail ones of the whole state, and
 the few only the text map files have) loaded all the time; the detailed buildings, collision and paths are already

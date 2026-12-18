@@ -67,8 +67,11 @@ target_compile_options(gtasa_psp_flags INTERFACE
   -ffast-math -fno-finite-math-only -fsingle-precision-constant -ffp-contract=off
   -fno-strict-aliasing -fsigned-char
   "SHELL:-isystem ${PORT_INCLUDE}" "SHELL:-include ${PORT_INCLUDE}/gtasa_psp_compat.h"
-  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti -fno-threadsafe-statics -Wno-narrowing
-                            -Wno-template-body>
+  # -fcheck-new: a pool's operator new returns NULL when the pool is full (CPool::New), and without it GCC ran the
+  # constructor on that NULL first (a full building pool: CBuilding's constructor wrote its vtable to address 0
+  # before LoadObjectInstance's check of the NULL could skip the building)
+  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fcheck-new
+                            -Wno-narrowing -Wno-template-body>
   $<$<COMPILE_LANGUAGE:C>:-std=gnu99>
   -Wno-format-security)
 target_include_directories(gtasa_psp_flags INTERFACE ${ROOT}/src)
