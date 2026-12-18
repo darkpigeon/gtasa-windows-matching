@@ -38,7 +38,9 @@ class CVehicle;
 #define NUM_ENTRYINFONODES 400
 #define NUM_PEDS 48
 #define NUM_VEHICLES 36
-#define NUM_BUILDINGS 12200
+// PC's 13000 (44 KB more than the 12200 it was): the interiors' map pieces come in on top of the city's, which stay
+// loaded (Los Santos 10036, then the burger shop in Intro 2 filled 12200: the log's "pools: FULL")
+#define NUM_BUILDINGS 13000
 #define NUM_OBJECTS 240
 #define NUM_DUMMIES 2100
 #define NUM_COLMODELS 10650

@@ -526,7 +526,9 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **A full pool skips, not crashes**: a pool's operator new returns NULL when it's full (CPool::New, logged), and the
   map loader skips that building or dummy, but GCC ran the constructor on the NULL before the check (a crash writing
   to address 0 in LoadObjectInstance, with the PSP-1000's 12200 buildings full). The game is built with
-  `-fcheck-new`, so a NULL from operator new skips the constructor everywhere.
+  `-fcheck-new`, so a NULL from operator new skips the constructor everywhere. The PSP-1000's building pool is back
+  to PC's 13000: an interior's pieces come in on top of the city's (10036 in Los Santos, and Intro 2's burger shop
+  filled the 12200).
 
 The area split this measures for: SA keeps every map file's buildings (the low detail ones of the whole state, and
 the few only the text map files have) loaded all the time; the detailed buildings, collision and paths are already
