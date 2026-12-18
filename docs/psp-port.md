@@ -274,7 +274,10 @@ From its librw PSP backend and `skel/psp/`, where they fit SA's code:
 - the display list written through the CPU's cache, written back only up to the GE's stall address (several times
   faster than `sceGu`'s uncached writes);
 - the frame's flip at the next frame's start, so the game's logic runs while the GE draws; the frame rate's target
-  kept by the vertical blank count;
+  kept by the vertical blank count. In a vertical blank (or with `vsync` 0) the switch is made at once; a late frame
+  (vsync on, between blanks) switches at the next blank, and until then the GE is held off the old buffer, which is
+  still being shown (the stall address isn't moved; the CPU goes on building the list). It drew straight into it,
+  and a real PSP showed the new frame's beginnings in bands across the screen; PPSSPP shows whole frames;
 - rasters in the GE's formats: 4- and 8-bit palettes, swizzled, made offline by the converter, the world's textures
   shrunk to 128 pixels;
 - models in the GE's vertex layout (bytes for normals), made once at the first draw;

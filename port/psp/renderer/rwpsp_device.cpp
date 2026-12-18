@@ -59,8 +59,33 @@ static bool listCached;
 
 static inline uint32_t CachedAddr(const void *p) { return (uint32_t)(uintptr_t)p & ~0x40000000u; }
 
+// The buffer the new frame is drawn into may still be on the screen: a flip asked for between vertical blanks (a frame
+// that ran late, under the 30 fps target) takes effect at the next one, and until then the display still scans out
+// the buffer just given back for drawing. The GE went straight on to draw into it, and the real PSP showed that frame's
+// beginnings in bands across the screen (PPSSPP shows whole frames, so not there). Now the GE is held (the list's
+// stall address isn't moved: the CPU goes on building the list) until that vertical blank has passed
+static bool drawHold;              // the draw buffer may still be the one shown
+static unsigned int drawHoldVcount;  // the vertical blank count after the flip was asked for
+
+static bool DrawBufferFree()
+{
+    if (drawHold && sceDisplayGetVcount() != drawHoldVcount)
+        drawHold = false;
+    return !drawHold;
+}
+
+static void WaitDrawBufferFree()
+{
+    unsigned int start = pspTimeUs();
+    while (!DrawBufferFree())
+        sceDisplayWaitVblankStartCB();
+    pspProf[PSPPROF_GEWAIT] += pspTimeUs() - start;
+}
+
 extern "C" int __wrap_sceGeListUpdateStallAddr(int qid, void *stall)
 {
+    if (drawHold)
+        WaitDrawBufferFree();  // (sceGuFinish's, or the list's end: the GE must have it all now)
     uint32_t to = CachedAddr(stall);
     if (listCached && to > listBegin && to <= listEndAddr) {
         uint32_t from = wbFrom;
@@ -285,11 +310,23 @@ void EnsureFrame()
             rwPspScreenshotRequest = 0;
             SaveScreenshot(AbsVram(shown));
         }
-        sceDisplaySetFrameBuf(AbsVram(shown), RWPSP_BUFFER_WIDTH, PSP_DISPLAY_PIXEL_FORMAT_565,
-                              PSP_DISPLAY_SETBUF_NEXTFRAME);
+        // In a vertical blank (vsync's wait just ended) the switch is made now, the scan out of the next frame
+        // reading the new buffer; with vsync off too (it may tear between two finished frames, as PC's does). A late
+        // frame with vsync on switches at the next blank, and the GE waits for it before drawing into the old buffer
+        if (!pspTune.vsync || sceDisplayIsVblank()) {
+            sceDisplaySetFrameBuf(AbsVram(shown), RWPSP_BUFFER_WIDTH, PSP_DISPLAY_PIXEL_FORMAT_565,
+                                  PSP_DISPLAY_SETBUF_IMMEDIATE);
+            drawHold = false;
+        } else {
+            sceDisplaySetFrameBuf(AbsVram(shown), RWPSP_BUFFER_WIDTH, PSP_DISPLAY_PIXEL_FORMAT_565,
+                                  PSP_DISPLAY_SETBUF_NEXTFRAME);
+            drawHoldVcount = sceDisplayGetVcount();  // (read after: a blank between the two only waits one more)
+            drawHold = true;
+        }
         rwPspDrawBuffer = rwPspDisplayBuffer;
         rwPspDisplayBuffer = shown;
-        lastFlipVblank = sceDisplayGetVcount();
+        // (a late frame's shows from the next blank: the frame rate's count goes from there)
+        lastFlipVblank = drawHold ? drawHoldVcount + 1 : sceDisplayGetVcount();
         flipPending = false;
     }
     pspProf[PSPPROF_GEWAIT] += pspTimeUs() - start;
@@ -765,6 +802,8 @@ void rwPspKickGe()
     unsigned int *cur = gu_list->current;
     if (cur == stallSent)
         return;
+    if (!DrawBufferFree())
+        return;  // (the GE gets it when the old frame is off the screen)
     __wrap_sceGeListUpdateStallAddr(ge_list_executed[0], cur);
     wbHold = 0;
     stallSent = cur;
