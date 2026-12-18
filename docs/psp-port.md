@@ -442,7 +442,11 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **Mipmaps** (`mip_bias`, default -1): the GE picks a texture's mipmap level for a whole triangle, so a strip of
   pavement or wall seen edge-on from near to far took its smallest level for all of it (the converted 64x64
   textures' 8x8, near enough one colour), as if its texture were missing at some camera angles. Levels under 16
-  texels are no longer used, and the level is biased one sharper.
+  texels are no longer used, and the level is biased one sharper. That still left big ground triangles flat (Grove
+  Street's lawn and pavement, one brown from under the camera to the houses): `mip_mode` 1 (the default) has the GE
+  pick the level for each pixel from its distance (its slope mode: log2(w x `mip_slope`) + `mip_bias`; `mip_slope`
+  0.05 keeps the full texture to 20 m, half size to 40 m), as PSP games draw their ground. `mip_mode` 0 is the
+  triangle's level as before.
 - **LOD groups' children kept**: a LOD group shows its children only when every one near enough has its model;
   until then they're hidden behind the LOD, so they weren't marked seen, and with the budget full the children
   already loaded were the first models let go for the others: some groups kept their LODs however near. A child in

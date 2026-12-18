@@ -263,7 +263,14 @@ void SetDefaultGeState()
     // mip_bias (psp_settings.txt): the GE picks a texture's mipmap level for a whole triangle, not each pixel, so a
     // long strip of pavement or wall seen edge-on (one end near, the other far) took its smallest level for all of
     // it: the 64x64 textures' 8x8, near enough one colour, as if the texture were missing. Below 0 picks a larger one
-    sceGuTexLevelMode(GU_TEXTURE_AUTO, pspTune.mipBias);
+    // mip_mode 1 (default): the level from each pixel's distance (the GE's slope mode: log2(w x slope) + bias), as
+    // PSP games draw their ground: the screenshot's Grove Street lawn and pavement, two big triangles from under the
+    // camera to the houses, were one flat brown at the level the GE picked for all of each, with mip_bias -1 too
+    if (pspTune.mipMode == 1) {
+        sceGuTexLevelMode(GU_TEXTURE_SLOPE, pspTune.mipBias);
+        sceGuTexSlope(pspTune.mipSlope);
+    } else
+        sceGuTexLevelMode(GU_TEXTURE_AUTO, pspTune.mipBias);
     sceGuTexScale(1.0f, 1.0f);
     sceGuTexOffset(0.0f, 0.0f);
     sceGuAmbientColor(0xffffffff);

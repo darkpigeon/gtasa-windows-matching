@@ -48,6 +48,8 @@ struct PspTune
     int extraMemory;
     int driveLookahead;     // in a moving vehicle, the models ahead asked for too (0.6 s ahead, up to 35 m)        // the PSP's volatile 4 MB for the streaming's area (the PSP can't sleep while it runs)      // the streaming's own area: -1 none, 0 the build's choice, or KB
     int musicBufferKB;
+    int mipMode;            // 1 the mipmap level by each pixel's distance (GU_TEXTURE_SLOPE), 0 the GE's by triangle
+    float mipSlope;         // mip_mode 1's: the level is log2(distance x this) + mip_bias
     float mipBias;          // the GE's mipmap level bias (rwpsp_device.cpp): below 0 sharper      // the music's (radio, mission audio's stream) buffer halves, KB each (3 of them in memory)
     int sfxMixerDecode;     // the sound effects decoded as they're mixed (no 16-bit copy of each playing sound)
     int hideWires;          // the overhead wires and cables (telegraph, power lines) not loaded or drawn
