@@ -30,6 +30,9 @@ struct Settings {
     // for every texture (player.img's), trueColour for those named, each with its largest side (0: PC's size kept)
     bool trueColourAll = false;
     std::vector<std::pair<std::string, int>> trueColour;
+    // a texture with only 0 or 255 alpha keeps its shrunk alpha's in-between values (not cut at 128 into a cutout):
+    // the fonts' and menus' letters and symbols, whose thin strokes the cut broke up at half size
+    bool softShrunkAlpha = false;
 };
 
 // the textures the game's code edits as 32-bit pixels wherever they are, and their largest side (0: PC's own; the

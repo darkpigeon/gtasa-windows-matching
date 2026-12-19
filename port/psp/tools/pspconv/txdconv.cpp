@@ -567,9 +567,13 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
         th = std::max(1, th / 2);
     }
     std::vector<Image> levels(1);
-    if (tw != src.w || th != src.h)
+    if (tw != src.w || th != src.h) {
         Shrink(src, tw, th, levels[0]);
-    else
+        // A font's letters at half size: their thin strokes' alpha is in between, and cut at 128 they broke up (the
+        // menus' small letters lost pieces, the gothic titles went jagged). Kept, blended, they stay whole
+        if (set.softShrunkAlpha && !trueColour)
+            binaryAlpha = false;
+    } else
         levels[0] = src;
     if (trueColour) {
         std::vector<uint8_t> out;
