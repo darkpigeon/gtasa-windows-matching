@@ -219,6 +219,8 @@ modelChanged(void)
 	SendDlgItemMessageW(gWnd, ID_LOWCOLOURS, BM_SETCHECK, d.lowColours ? BST_CHECKED : BST_UNCHECKED, 0);
 	SendDlgItemMessageW(gWnd, ID_BITRATE, CB_SETCURSEL, d.bitrate <= 64 ? 0 : d.bitrate <= 80 ? 1 : d.bitrate >= 128 ? 3 : 2, 0);
 	SendDlgItemMessageW(gWnd, ID_SFXHALF, BM_SETCHECK, d.sfxHalfRate ? BST_CHECKED : BST_UNCHECKED, 0);
+	// (the mipmaps too: the box stayed ticked for the PSP-1000, whose default is none, as the command line's)
+	SendDlgItemMessageW(gWnd, ID_MIPS, BM_SETCHECK, d.mips ? BST_CHECKED : BST_UNCHECKED, 0);
 	ebootForModel();
 }
 
