@@ -1118,15 +1118,24 @@ RwBool rwPspTextureSetRaster(void *textureIn, void *rasterIn, RwInt32)
 
 // ---- the GE's texture state ----
 
-void rwPspBindRaster(RwRaster *raster)
+// (A raster without pixels used to turn the GE's texturing off here, behind the device's record of it: the next
+// texture drawn, the HUD's font or the colour filter's, kept it off and drew white blocks and dark frames. The
+// caller turns it off now, through its record)
+bool rwPspBindRaster(RwRaster *raster)
 {
     RwRaster *top = raster->parent ? raster->parent : raster;
     RwPspRaster *ext = RWPSPRASTER(top);
     if (!ext->data && top->cType != rwRASTERTYPECAMERA) {
-        sceGuDisable(GU_TEXTURE_2D);
-        return;
+        static int logged;
+        if (logged < 8) {
+            logged++;
+            pspLog("GE: a %dx%d texture (type %d) drawn without its pixels: drawn untextured\n", top->width,
+                   top->height, top->cType);
+        }
+        return false;
     }
-    rwPspEmitBindRaster(top, ext);
+    if (!rwPspEmitBindRaster(top, ext))
+        return false;
     if (top->cType == rwRASTERTYPECAMERA) {
         rasterScale[0] = (float)top->width / 512.0f;
         rasterScale[1] = (float)top->height / 512.0f;
@@ -1135,6 +1144,7 @@ void rwPspBindRaster(RwRaster *raster)
         rasterScale[1] = (float)top->height / ext->levelHeight[0];
     }
     EmitTexScale();
+    return true;
 }
 
 void rwPspSetUVTransform(float scaleU, float scaleV, float offsetU, float offsetV)

@@ -648,16 +648,20 @@ void rwPspFlushState()
 
     // the texture
     RwRaster *raster = s.textureRaster;
+    if (raster && ge.raster != raster) {
+        if (rwPspBindRaster(raster))
+            ge.raster = raster;
+        else {
+            ge.raster = (RwRaster *)~0u;  // (tried again next time)
+            raster = NULL;                // drawn untextured
+        }
+    }
     Toggle(GU_TEXTURE_2D, ge.texture, raster != NULL);
     bool textureAlpha = false, cutout = false;
     if (raster) {
         RwPspRaster *ext = RWPSPRASTER(raster->parent ? raster->parent : raster);
         textureAlpha = ext->hasAlpha != 0;
         cutout = ext->cutout != 0;
-        if (ge.raster != raster) {
-            rwPspBindRaster(raster);
-            ge.raster = raster;
-        }
         int filter = s.filter == rwFILTERNEAREST || s.filter == rwFILTERMIPNEAREST ? GU_NEAREST : GU_LINEAR;
         int minFilter = filter;
         if (ext->numLevels > 1)
@@ -847,12 +851,12 @@ void rwPspDrawArray(int prim, int vtype, int count, const void *indices, const v
         rwPspKickGe();
 }
 
-void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext)
+bool rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext)
 {
     EnsureFrame();
     unsigned int *p = gu_list->current;
     if ((uint32_t)(uintptr_t)(p + 48) > listEndAddr)
-        return;
+        return false;
     int levels = ext->numLevels ? ext->numLevels : 1;
     // (not a level under 16 texels: an 8x8 of a 64x64 is one colour, and the whole triangle shows it)
     while (levels > 1 && (ext->levelWidth[levels - 1] < 16 || ext->levelHeight[levels - 1] < 16))
@@ -866,7 +870,7 @@ void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext)
         *p++ = (0xB8u << 24) | (9u << 8) | 9u;  // 512x512
         *p++ = 0xCBu << 24;                     // single TEX_FLUSH
         gu_list->current = p;
-        return;
+        return true;
     }
     *p++ = (0xC2u << 24) | ((unsigned int)(levels - 1) << 16) | (ext->swizzled ? 1u : 0u);
     *p++ = (0xC3u << 24) | ext->psm;
@@ -886,6 +890,7 @@ void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext)
     }
     *p++ = 0xCBu << 24;  // single TEX_FLUSH instead of sceGuTexMode + N * sceGuTexImage flushes
     gu_list->current = p;
+    return true;
 }
 
 void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in)

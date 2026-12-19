@@ -121,7 +121,7 @@ void rwPspMatrix(ScePspFMatrix4 *out, const RwMatrix *in);
 // Direct GE primitive submission with stall updates batched every 16 draws (after reVC-psp's drawArray/kickGE)
 void rwPspDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices);
 void rwPspKickGe();
-void rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext);
+bool rwPspEmitBindRaster(RwRaster *top, RwPspRaster *ext);  // (false: no room left in the list)
 void rwPspResetTexScaleCache();
 void rwPspInvalidateTexScaleCache();
 // Baked static model GE CALL subroutines (after reVC-psp's bakePool)
@@ -173,7 +173,7 @@ RwBool rwPspNativeTextureWrite(void *stream, void *texture, RwInt32);
 RwBool rwPspNativeTextureGetSize(void *size, void *texture, RwInt32);
 RwBool rwPspTextureSetRaster(void *texture, void *raster, RwInt32);
 // the GE's texture state for a raster (level 0 up to its levels; the CLUT)
-void rwPspBindRaster(RwRaster *raster);
+bool rwPspBindRaster(RwRaster *raster);  // (false: nothing bound, the raster has no pixels or no room)
 // a texture's width in the GE's texels, for Im2D's through mode (its first level's)
 void rwPspRasterSize(RwRaster *raster, int *width, int *height);
 // the largest texture side a PC texture is shrunk to when read at run time (psp_settings.txt can't change it: the
