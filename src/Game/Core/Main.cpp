@@ -1069,6 +1069,17 @@ static void PspRender2dStuff()
 
     if (!live && drewLast && rwPspOverlayReplay())
     {
+        // Render2dStuff's render states, which it sets before it draws and leaves for what follows (the frame rate
+        // counter, Render2dStuffAfterFade's area name and fades): a replayed frame skipped them, and those drew with
+        // whatever the 3D left. With particles on that was the effects' additive blending, and the text drew as
+        // white blocks (the font's colour is white all over, its letters only in its alpha) with the screen flashing
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
         // 3D mission cylinders & target arrows are placed from inside CHud::Draw: keep registering them on odd frames
         if (CHud::m_Wants_To_Draw_3dMarkers == true && !TheCamera.m_WideScreenOn)
             CRadar::Draw3dMarkers();

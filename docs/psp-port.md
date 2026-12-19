@@ -275,10 +275,13 @@ From its librw PSP backend and `skel/psp/`, where they fit SA's code:
 
 - the display list written through the CPU's cache, written back only up to the GE's stall address (several times
   faster than `sceGu`'s uncached writes);
-- the GE's state kept in step with the device's record of it: a texture without pixels (drawn with `particles` on)
-  used to turn texturing off behind that record, and the next textures drawn (the HUD's font, the colour filter)
-  stayed untextured: white blocks for text and the screen flashing dark. It's drawn untextured through the record
-  now (and logged);
+- the GE's state kept in step with the device's record of it: a texture without pixels turned texturing off behind
+  that record, and the next textures drawn stayed untextured. It's drawn untextured through the record now (and
+  logged);
+- `fast_hud`'s replayed frames set Render2dStuff's render states (no depth, vertex alpha, ordinary alpha blending, no
+  fog, no culling) as its live frames do: what followed the replay (the frame rate counter, the area name, the
+  fades) drew with the 3D's last states, with `particles` on the effects' additive blending, and the text was white
+  blocks (the font is white all over, its letters only in its alpha) with the screen flashing;
 - the frame's flip at the next frame's start, so the game's logic runs while the GE draws; the frame rate's target
   kept by the vertical blank count. In a vertical blank (or with `vsync` 0) the switch is made at once; a late frame
   (vsync on, between blanks) switches at the next blank, and until then the GE is held off the old buffer, which is
