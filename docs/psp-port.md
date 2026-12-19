@@ -280,6 +280,9 @@ From its librw PSP backend and `skel/psp/`, where they fit SA's code:
 - the GE's state kept in step with the device's record of it: a texture without pixels turned texturing off behind
   that record, and the next textures drawn stayed untextured. It's drawn untextured through the record now (and
   logged);
+- a texture the game draws itself (the road signs' lines of letters, 8888) is blended by its alpha, read when it's
+  unlocked, as D3D9's driver blends a texture of an alpha format: up close (alpha 255, not fading) the signs drew
+  their letters' white without its alpha, white boards;
 - `fast_hud`'s replayed frames set Render2dStuff's render states (no depth, vertex alpha, ordinary alpha blending, no
   fog, no culling) as its live frames do: what followed the replay (the frame rate counter, the area name, the
   fades) drew with the 3D's last states, with `particles` on the effects' additive blending, and the text was white

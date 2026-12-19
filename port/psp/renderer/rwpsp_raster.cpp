@@ -917,6 +917,28 @@ RwBool rwPspRasterUnlock(void *, void *rasterIn, RwInt32)
             if (width < 1) width = 1;
             if (height < 1) height = 1;
             unsigned int stride = raster->stride;
+            // A texture the game drew itself (the road signs' lines of letters, CCustomRoadsignMgr's 8888): its alpha
+            // tells whether it's blended, as D3D9's driver blends a texture of an alpha format. It wasn't looked at,
+            // and up close (alpha 255, no fading) a sign drew its letters' white without their alpha: white boards
+            if (level == 0 && (ext->psm == RWPSP_PSM_8888 || ext->psm == RWPSP_PSM_4444 || ext->psm == RWPSP_PSM_5551)) {
+                bool alpha = false;
+                for (int y = 0; y < height && !alpha; y++) {
+                    const uint8_t *row = ext->lockBuffer + y * stride;
+                    for (int x = 0; x < width && !alpha; x++) {
+                        if (ext->psm == RWPSP_PSM_8888)
+                            alpha = row[x * 4 + 3] != 0xff;
+                        else {
+                            unsigned int v = row[x * 2] | row[x * 2 + 1] << 8;
+                            alpha = ext->psm == RWPSP_PSM_4444 ? (v >> 12) != 0xf : !(v & 0x8000);
+                        }
+                    }
+                }
+                if (alpha != (ext->hasAlpha != 0)) {
+                    ext->hasAlpha = alpha;
+                    ext->cutout = 0;
+                    rwPspForgetRaster(top);
+                }
+            }
             for (int y = 0; y < height; y++) {
                 memcpy(linear + y * rowBytes, ext->lockBuffer + y * stride, stride);
                 SwapRow(ext->psm, linear + y * rowBytes, width);
