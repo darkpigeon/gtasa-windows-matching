@@ -16,6 +16,9 @@
 #include "World.h"
 #include "Entity.h"
 #include "Camera.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "General.h"
 #include "Game.h"
 #include "ModelIndices.h"
@@ -6625,12 +6628,49 @@ void CCamera::SetNearClipBasedOnPedCollision(float nearestDist)
 // after this function, and CSphere's implicit one after that: ??0CSphere comes out in the first pass, ??0CColSphere in
 // the second, and this function in the third, between RestoreCameraAfterMirror and ProcessShake() as at 51a5d0, which
 // holds Process_Fixed and CameraColDetAndReact to the fourth (#3750, cm2)
+#if defined(PLATFORM_PSP)
+// camera_reuse (after RESA-3DS and PS2RC's: on a PSP the cast was most of the camera's time): the cone cast against
+// the world, a sweep of a sphere through the buildings and objects round the line, is reused on the next frame while
+// neither end moved more than camera_reuse cm and the sphere's size is about the same: the same share of the way, on
+// the new points. Then it runs again, so at most every 2nd frame
+static struct
+{
+    CVector pos, lookAt;
+    float rad, minDist, dist;
+    uint32 frame;
+    bool collided, computed;
+} sPspCamCast;
+unsigned int gPspCamCasts, gPspCamCastsReused;  // (the heartbeat's)
+#endif
+
 bool CCamera::ConeCastCollisionResolve(CVector *pPos, CVector *pLookAt, CVector *pDest, float rad, float minDist,
                                        float *pDist)
 {
     if (*pPos == *pLookAt)
         return false;
 
+#if defined(PLATFORM_PSP)
+    gPspCamCasts++;
+    if (pspTune.cameraReuse > 0)
+    {
+        float r = pspTune.cameraReuse * 0.01f;
+        if (sPspCamCast.computed && sPspCamCast.frame + 1 == CTimer::m_FrameCounter &&
+            (*pPos - sPspCamCast.pos).MagnitudeSqr() < r * r &&
+            (*pLookAt - sPspCamCast.lookAt).MagnitudeSqr() < r * r &&
+            CMaths::Abs(rad - sPspCamCast.rad) < 0.1f * sPspCamCast.rad && minDist == sPspCamCast.minDist)
+        {
+            gPspCamCastsReused++;
+            sPspCamCast.computed = false;
+            sPspCamCast.frame = CTimer::m_FrameCounter;
+            *pDist = sPspCamCast.dist;
+            if (sPspCamCast.collided)
+                *pDest = *pLookAt + *pDist * (*pPos - *pLookAt);
+            else
+                *pDest = *pPos;
+            return sPspCamCast.collided;
+        }
+    }
+#endif
     CColSphere lookAt;
     lookAt.Set(rad, *pLookAt, 0, 0, COL_LIGHTING_FULL);
 
@@ -6650,6 +6690,16 @@ bool CCamera::ConeCastCollisionResolve(CVector *pPos, CVector *pLookAt, CVector 
         *pDist = 1.0f;
     }
 
+#if defined(PLATFORM_PSP)
+    sPspCamCast.pos = *pPos;
+    sPspCamCast.lookAt = *pLookAt;
+    sPspCamCast.rad = rad;
+    sPspCamCast.minDist = minDist;
+    sPspCamCast.dist = *pDist;
+    sPspCamCast.collided = bCollided;
+    sPspCamCast.computed = true;
+    sPspCamCast.frame = CTimer::m_FrameCounter;
+#endif
     return bCollided;
 }
 

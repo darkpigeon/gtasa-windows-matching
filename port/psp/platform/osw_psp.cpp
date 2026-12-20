@@ -1197,6 +1197,17 @@ static void PspLogHeartbeat()
                n.grids - last.grids, (n.madeUs - last.madeUs) / 1000);
         last = n;
     }
+    {
+        // the busy-scene cuts (after RESA-3DS): the far world's (World.cpp), the camera's wall check reused
+        // (Camera.cpp), the effects' loops held back (fxManager.cpp), the car occupants not drawn (Vehicle.cpp)
+        extern void PspFarWorldLog();
+        extern unsigned int gPspCamCasts, gPspCamCastsReused, gPspFxHeld, gPspOccupantsHidden;
+        PspFarWorldLog();
+        pspLog("busy scenes: last 10 s, camera wall checks %u (%u reused), effect loops held back %u, car occupant "
+               "draws skipped %u\n",
+               gPspCamCasts, gPspCamCastsReused, gPspFxHeld, gPspOccupantsHidden);
+        gPspCamCasts = gPspCamCastsReused = gPspFxHeld = gPspOccupantsHidden = 0;
+    }
     CStreaming::PspLogRequests();
     {
         // (Renderer.cpp's) the LOD groups kept by a child with no model, and that child's model and its state

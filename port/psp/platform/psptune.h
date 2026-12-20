@@ -57,7 +57,11 @@ struct PspTune
     int loadingMusic;       // 1 the loading tune, 0 none (its two halves not read into the sound slots either)    // 1 the loading screens' pictures (loadscs.txd), 0 black with the bar
     int gore;
     int deathAnims;
-    int bloodPools;         // 1: dead peds' pools of blood even with shadows 0 (Shadows.cpp)         // 1: a gun death's animation from where the shot hit (Events.cpp)               // 0 nothing comes off, 1 PC's (heads), 2 arms and legs too, flying off as pieces
+    int bloodPools;
+    int farAi, farCollision, farFreeze;  // m: the far world's policy (World.cpp), 0 = off
+    int cameraReuse;        // cm: the camera's wall check reused while it moved less (Camera.cpp), 0 = off
+    int fxBudget;           // 1: far looping effects stop emitting under slow frames (fxManager.cpp)
+    int carOccupants;       // m: people in closed cars not drawn past this (Vehicle.cpp), 0 = always drawn         // 1: dead peds' pools of blood even with shadows 0 (Shadows.cpp)         // 1: a gun death's animation from where the shot hit (Events.cpp)               // 0 nothing comes off, 1 PC's (heads), 2 arms and legs too, flying off as pieces
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
                             // looks behind
 };

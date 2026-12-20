@@ -204,7 +204,8 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
 `dead_body_limit` (12, the
 PSP-1000's 6; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `death_anims` (1 a gun death's
-animation from where the shot hit, below; 0 PC's); `blood_pools` (1 a dead ped's pool of blood, and the bloody
+animation from where the shot hit, below; 0 PC's); `far_ai`, `far_collision`, `far_freeze`, `camera_reuse`, `fx_budget`,
+`car_occupants` (the busy-scene cuts, below); `blood_pools` (1 a dead ped's pool of blood, and the bloody
 footprints from it, even with `shadows 0`, which skips every other ground decal; the PSP-1000's poly bunches are 96
 then, not 48); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
@@ -668,6 +669,32 @@ running from an ISO or CSO.
 - **SilentPatch** (MIT, by Silent and aap): fixes in the car pipeline (no specular on blown-up cars, the specular
   pass's lighting), the heat haze set up again for the screen, the static shadows drawn without the alpha test.
 - **GTA SA for Android** (libGTASA): the effects' blueprint pool at its 512 KB on the PSP-1000 (512 KB back).
+
+### RESA-3DS and PS2RC (SA's PS2 code recompiled for the 3DS and the PSP)
+
+[Epic0522/RESA-3DS](https://github.com/Epic0522/RESA-3DS), on SandstoneDev's PS2RC, whose PSP settings it shares.
+Its busy-scene cuts, written again for this source (PS2RC's licence is source-available; no code is taken):
+
+- **The far world** (`far_ai`, `far_collision`, `far_freeze`; `World.cpp`'s CWorld::Process): past `far_ai` m
+  (20) peds, parked or wrecked vehicles and objects run ProcessControl every 2nd frame, half of them each frame by
+  their address; past `far_collision` m (20) moving peds and vehicles skip the collision passes every 2nd frame (in a
+  safe position for them); on an off frame they move on at their own speed (ApplyMoveSpeed and ApplyTurnSpeed, as
+  the collision pass would have). Past `far_freeze` m (300) they stand still (not planes and helicopters). Never the
+  player or what the player drives, a mission's, a train, a trailer, something attached or a ped in a vehicle; a car
+  its control placed on its path, or anything stuck, is left to the passes. The choice is kept in CPhysical's padding
+  byte at 0xbb (m_pspFarState) from the control pass to the collision pass.
+- **The camera's wall check reused** (`camera_reuse`, 25 cm; CCamera::ConeCastCollisionResolve): the cone cast
+  against the world is reused on the next frame, on the new points, while neither end moved more than that and the
+  sphere's size is within 10%; then it runs again (at most every 2nd frame). RESA measured it at 2.2-2.5 ms of the
+  camera's 3.1 ms a frame on a PSP.
+- **The effects budget** (`fx_budget`; `fxManager.cpp`, FxSystem_c::Update): after a third of a second of frames a
+  quarter over the target, the farthest third of the looping effect systems make no new particles from their next
+  loop on (two thirds after more); never within 12 m, never one-off systems; a second of quick frames brings a third
+  back. The particles already made live on.
+- **Car occupants** (`car_occupants`, 20 m times the camera's LOD multiplier; CVehicle::RenderDriverAndPassengers):
+  the people in a closed car past it aren't drawn, fading over the last 6 m (the clump's alpha); not in an open car
+  or a convertible (the port's list), not the player's vehicle, not in a cutscene.
+- The heartbeat's `far world:` and `busy scenes:` lines count what each did in the last 10 s.
 
 ### The port's own
 

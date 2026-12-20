@@ -99,6 +99,9 @@ public:
     uint8 m_nNoOfStaticFrames;  // 0xb8
     uint8 m_nNoOfCollisionRecords;  // 0xb9
     UInt8 m_LastMaterialToHaveBeenStandingOn;  // 0xba
+#if defined(PLATFORM_PSP)
+    uint8 m_pspFarState;  // 0xbb, the padding: this frame's far-world policy (World.cpp, PSP_FAR_*)
+#endif
     CEntity *m_aCollisionRecordPtrs[PHYSICAL_MAX_COLLISION_RECORDS];  // 0xbc
     float m_fTrueDistanceTravelled;  // 0xd4
     float m_fDamageImpulseMagnitude;  // 0xd8

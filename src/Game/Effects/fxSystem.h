@@ -163,6 +163,9 @@ class FxSystem_c : public ListItem_c
     bool8 m_stopParticleCreation : 1;
     bool8 m_prevCulled : 1;
     bool8 m_mustCreatePrts : 1;
+#if defined(PLATFORM_PSP)
+    bool8 m_pspThrottled : 1;  // fx_budget: this loop makes no particles (fxManager.cpp's gPspFxCutoff)
+#endif
     float m_loopInterval;
     RwV3d m_velAdd;
     FxSphere_c *m_boundingSphere;
@@ -171,6 +174,14 @@ class FxSystem_c : public ListItem_c
 public:
     FxSystem_c();
     ~FxSystem_c();
+#if defined(PLATFORM_PSP)
+    // (fx_budget, fxManager.cpp) a playing loop of its own time: what may be held back
+    bool PspIsLooping() const
+    {
+        return m_bpPtr && m_bpPtr->m_playMode == FX_PLAY_LOOP && m_playStatus == FX_PLAYING && !m_useConstTime;
+    }
+    float PspDistToCam() const { return m_distToCam; }
+#endif
     void Play();
     void Pause();
     void Stop();

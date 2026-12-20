@@ -4,6 +4,10 @@
 #include "fxEmitter.h"
 #include "fxManager.h"
 #include "fxPrim.h"
+#if defined(PLATFORM_PSP)
+extern float gPspFxCutoff;
+extern unsigned int gPspFxHeld;
+#endif
 #include "../Audio/PC/GameAudioEvents.h"
 #include "../Core/Entity.h"
 #include "../Core/General.h"
@@ -170,6 +174,9 @@ void FxSystem_c::Play()
                      ((rand() % 10000) * 0.0001f + 0.0f) * (m_bpPtr->m_loopIntervalMax - m_bpPtr->m_loopIntervalMin);
     m_stopParticleCreation = false;
     m_prevCulled = false;
+#if defined(PLATFORM_PSP)
+    m_pspThrottled = false;
+#endif
 }
 
 void FxSystem_c::Pause()
@@ -468,6 +475,10 @@ bool8 FxSystem_c::Update(RwCamera *camPtr, float deltaTime)
                 if (m_currTime > m_bpPtr->m_length + m_loopInterval)
                 {
                     m_currTime -= m_bpPtr->m_length + m_loopInterval;
+#if defined(PLATFORM_PSP)
+                    m_pspThrottled = m_distToCam > gPspFxCutoff;  // (fx_budget: decided for a whole loop)
+                    gPspFxHeld += m_pspThrottled;
+#endif
                     m_loopInterval =
                         m_bpPtr->m_loopIntervalMin +
                         ((rand() % 10000) * 0.0001f + 0.0f) * (m_bpPtr->m_loopIntervalMax - m_bpPtr->m_loopIntervalMin);
@@ -495,6 +506,10 @@ bool8 FxSystem_c::Update(RwCamera *camPtr, float deltaTime)
                 else if (m_bpPtr->m_playMode == FX_PLAY_LOOP)
                 {
                     m_currTime -= m_bpPtr->m_length;
+#if defined(PLATFORM_PSP)
+                    m_pspThrottled = m_distToCam > gPspFxCutoff;  // (fx_budget: decided for a whole loop)
+                    gPspFxHeld += m_pspThrottled;
+#endif
                 }
                 else if (m_bpPtr->m_playMode == FX_PLAY_IN_RANGE)
                 {

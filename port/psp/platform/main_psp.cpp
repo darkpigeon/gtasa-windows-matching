@@ -412,6 +412,12 @@ static void TuneDefaults(PspTune *t)
     t->gore = 2;
     t->deathAnims = 1;
     t->bloodPools = 1;
+    t->farAi = 20;
+    t->farCollision = 20;
+    t->farFreeze = 300;
+    t->cameraReuse = 25;
+    t->fxBudget = 1;
+    t->carOccupants = 20;
     t->logMode = 1;
 }
 
@@ -472,6 +478,12 @@ static const TuneKey tuneKeys[] = {
     {"music_buffer_kb", NULL, &pspTune.musicBufferKB, "the music's buffer, in KB: three pieces of this size are kept while the sound is on (the PSP-1000's default 48, a quarter of a second each; the other's 384, as PC). Smaller leaves more memory for the streamed models; if the radio stutters or repeats a bit while the game loads, make it bigger (96 was the PSP-1000's before). 16 to 384"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"gore", NULL, &pspTune.gore, "2 a killing shot from a Desert Eagle, shotgun, rifle or minigun, or an explosion, can take off an arm or a leg as well as the head (PC's choice of part, which PC never showed), and the arm or leg flies off and lies there for up to 15 s (at most 8 at once, outdoors; not the player's); 1 PC's: only heads come off; 0 nothing comes off"},
+    {"far_ai", NULL, &pspTune.farAi, "20 (m): people, parked cars and objects further than this think and move every 2nd frame, half of them each frame (not the player's, a mission's, a train, people in vehicles); 0 every frame, as PC"},
+    {"far_collision", NULL, &pspTune.farCollision, "20 (m): people and vehicles further than this check their collisions every 2nd frame, moving on at their speed between; 0 every frame, as PC"},
+    {"far_freeze", NULL, &pspTune.farFreeze, "300 (m): people, vehicles and objects further than this stand still until you come closer; 0 never"},
+    {"camera_reuse", NULL, &pspTune.cameraReuse, "25 (cm): the camera's check for walls between it and you is reused on the next frame while neither end moved more than this, so it runs at most every 2nd frame (the camera may be a frame late when a wall comes between); 0 every frame, as PC"},
+    {"fx_budget", NULL, &pspTune.fxBudget, "1: while frames are slow, the farthest looping effects (smoke, fires, fountains, sparks) stop making new particles from their next loop on: a third of them, then two thirds; never within 12 m, never one-off effects like explosions; 0 all always"},
+    {"car_occupants", NULL, &pspTune.carOccupants, "20 (m): people inside closed cars further than this aren't drawn, fading out over the last 6 m (scaled by the detail); 0 always drawn"},
     {"blood_pools", NULL, &pspTune.bloodPools, "1 a dead ped's pool of blood (and the bloody footprints from it) even with shadows 0, which turns off every other ground decal; 0 none with shadows 0. With shadows 1 or 2 they're always there"},
     {"death_anims", NULL, &pspTune.deathAnims, "1 a gun death's animation follows where the shot hit, from SA's own animations: the head falls back clutching the face, the stomach doubles over, an arm spins the ped round, a leg drops it to that side (as GTA III's and Vice City's limb deaths; SA has no animations of its own for those and always used one); 0 PC's"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
@@ -558,6 +570,11 @@ void pspLoadTune(void)
     if (pspTune.cpuMhz != 222 && pspTune.cpuMhz != 266) pspTune.cpuMhz = 333;
     if (pspTune.deadBodyLimit < 0) pspTune.deadBodyLimit = 0;
     if (pspTune.gore < 0) pspTune.gore = 0;
+    if (pspTune.farAi < 0) pspTune.farAi = 0;
+    if (pspTune.farCollision < 0) pspTune.farCollision = 0;
+    if (pspTune.farFreeze < 0) pspTune.farFreeze = 0;
+    if (pspTune.cameraReuse < 0) pspTune.cameraReuse = 0;
+    if (pspTune.carOccupants < 0) pspTune.carOccupants = 0;
     if (pspTune.gore > 2) pspTune.gore = 2;
     if (pspTune.musicBufferKB < 16) pspTune.musicBufferKB = 16;
     if (pspTune.mipSlope < 0.01f) pspTune.mipSlope = 0.01f;

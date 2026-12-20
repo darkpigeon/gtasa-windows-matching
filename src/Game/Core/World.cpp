@@ -58,6 +58,10 @@
 #include "../Task/TaskTypes.h"
 #include "../Vehicles/Heli.h"
 #include "../Vehicles/Vehicle.h"
+#if defined(PLATFORM_PSP)
+#include "Camera.h"
+#include <string.h>
+#endif
 #include "../Ragdoll/IKChain.h"
 #include "../Renderer/glass.h"
 #include "../Renderer/Shadows.h"
@@ -1686,6 +1690,90 @@ void CWorld::ProcessForAnimViewer()
     }
 }
 
+#if defined(PLATFORM_PSP)
+// The far world's policy (far_ai, far_collision, far_freeze; after RESA-3DS and PS2RC's far-entity policy for SA on
+// the PSP and 3DS): what the world update does for an entity far from the camera this frame. CPhysical's
+// m_pspFarState holds it from the control pass to the collision pass
+enum
+{
+    PSP_FAR_NORMAL,
+    PSP_FAR_NO_CONTROL,    // far_ai's off frame: no ProcessControl, no collision; moved by its speed
+    PSP_FAR_NO_COLLISION,  // far_collision's off frame: ProcessControl, no collision; moved by its speed
+    PSP_FAR_FROZEN,        // far_freeze: nothing at all
+};
+static unsigned int sPspFarCount[4];  // this 10 s window's (the heartbeat's "far world" line)
+
+// never the player, what the player drives, a mission's, a train, a trailer, something attached or a ped in a vehicle
+static bool PspFarExempt(CEntity *pEntity)
+{
+    switch (pEntity->GetType())
+    {
+    case ENTITY_TYPE_PED:
+    {
+        CPed *pPed = (CPed *)pEntity;
+        return pPed->IsPlayer() || pPed->GetCharCreatedBy() == MISSION_CHAR || pPed->m_nPedFlags.bInVehicle ||
+               pPed->m_pAttachToEntity != NULL;
+    }
+    case ENTITY_TYPE_VEHICLE:
+    {
+        CVehicle *pVehicle = (CVehicle *)pEntity;
+        int32 status = pVehicle->GetStatus();
+        return status == STATUS_PLAYER || status == STATUS_PLAYER_PLAYBACKFROMBUFFER || status == STATUS_PLAYER_REMOTE ||
+               status == STATUS_TRAIN_MOVING || status == STATUS_TRAIN_NOT_MOVING || status == STATUS_TRAILER ||
+               status == STATUS_SIMPLE_TRAILER || pVehicle->GetVehicleCreatedBy() == MISSION_VEHICLE ||
+               pVehicle->m_pAttachToEntity != NULL || pVehicle == FindPlayerVehicle();
+    }
+    case ENTITY_TYPE_OBJECT:
+    {
+        CObject *pObject = (CObject *)pEntity;
+        return pObject->ObjectCreatedBy == MISSION_OBJECT || pObject->m_pAttachToEntity != NULL;
+    }
+    default:
+        return true;
+    }
+}
+
+// this frame's choice for a moving entity. Half the entities past a distance are worked on in one frame and half in
+// the next (by their address), so the cost is spread evenly
+static uint8 PspFarChoose(CEntity *pEntity)
+{
+    if ((pspTune.farAi <= 0 && pspTune.farCollision <= 0 && pspTune.farFreeze <= 0) || PspFarExempt(pEntity))
+        return PSP_FAR_NORMAL;
+    float dist2 = (pEntity->GetPosition() - TheCamera.GetPosition()).MagnitudeSqr();
+    // (not what flies: a plane or helicopter hanging in the sky shows from far off)
+    if (pspTune.farFreeze > 0 && dist2 > (float)pspTune.farFreeze * (float)pspTune.farFreeze &&
+        !(pEntity->GetIsTypeVehicle() && (((CVehicle *)pEntity)->GetBaseVehicleType() == VEHICLE_TYPE_PLANE ||
+                                          ((CVehicle *)pEntity)->GetBaseVehicleType() == VEHICLE_TYPE_HELI)))
+        return PSP_FAR_FROZEN;
+    bool offFrame = ((((u_native)pEntity >> 4) ^ CTimer::m_FrameCounter) & 1) != 0;
+    if (!offFrame)
+        return PSP_FAR_NORMAL;
+    // far_ai: peds, parked or wrecked vehicles and objects think every 2nd frame (traffic drives on)
+    if (pspTune.farAi > 0 && dist2 > (float)pspTune.farAi * (float)pspTune.farAi)
+    {
+        bool ai = pEntity->GetIsTypePed() || pEntity->GetIsTypeObject() ||
+                  (pEntity->GetIsTypeVehicle() && (((CVehicle *)pEntity)->GetStatus() == STATUS_ABANDONED ||
+                                                   ((CVehicle *)pEntity)->GetStatus() == STATUS_WRECKED));
+        if (ai)
+            return PSP_FAR_NO_CONTROL;
+    }
+    // far_collision: moving peds and vehicles collide every 2nd frame
+    if (pspTune.farCollision > 0 && dist2 > (float)pspTune.farCollision * (float)pspTune.farCollision &&
+        (pEntity->GetIsTypePed() || pEntity->GetIsTypeVehicle()))
+        return PSP_FAR_NO_COLLISION;
+    return PSP_FAR_NORMAL;
+}
+
+void PspFarWorldLog()
+{
+    if (pspTune.farAi <= 0 && pspTune.farCollision <= 0 && pspTune.farFreeze <= 0)
+        return;
+    pspLog("far world: last 10 s, entity-frames: %u without control, %u without collision, %u frozen\n",
+           sPspFarCount[PSP_FAR_NO_CONTROL], sPspFarCount[PSP_FAR_NO_COLLISION], sPspFarCount[PSP_FAR_FROZEN]);
+    memset(sPspFarCount, 0, sizeof(sPspFarCount));
+}
+#endif
+
 void CWorld::Process()
 {
     CPtrNode *pNode = ms_listMovingEntityPtrs.GetHeadPtr();
@@ -1774,6 +1862,11 @@ void CWorld::Process()
         else
         {
 #if defined(PLATFORM_PSP)
+            uint8 far = PspFarChoose(pEntity);
+            ((CPhysical *)pEntity)->m_pspFarState = far;
+            sPspFarCount[far]++;
+            if (far == PSP_FAR_NO_CONTROL || far == PSP_FAR_FROZEN)
+                continue;  // (its last frame's safe position stands: the collision passes leave it alone)
             unsigned int pspT = pspTimeUs();
             pEntity->ProcessControl();
             unsigned int pspSpent = pspTimeUs() - pspT;
@@ -1801,6 +1894,11 @@ void CWorld::Process()
 
         if (pEntity->GetWasPostponed())
         {
+#if defined(PLATFORM_PSP)
+            uint8 far = ((CPhysical *)pEntity)->m_pspFarState;
+            if (far == PSP_FAR_NO_CONTROL || far == PSP_FAR_FROZEN)
+                continue;
+#endif
             if (pEntity->m_nFlags.bRemoveFromWorld)
             {
                 RemoveEntityInsteadOfProcessingIt(pEntity);
@@ -1835,6 +1933,25 @@ void CWorld::Process()
     {
         // Collision: a pass with torque, up to four more without for what isn't in a safe position yet, and a last
         // one that marks those as stuck
+#if defined(PLATFORM_PSP)
+        // far_collision's off frame: in a safe position, so the passes leave it alone; moved by its speed after them
+        pNode = ms_listMovingEntityPtrs.GetHeadPtr();
+        while (pNode)
+        {
+            pEntity = (CEntity *)pNode->GetPtr();
+            pNode = pNode->GetNextPtr();
+            if (((CPhysical *)pEntity)->m_pspFarState == PSP_FAR_NO_COLLISION)
+            {
+                // (one its control has placed already, a car on its path, is left as it is: no second move)
+                if (pEntity->GetIsInSafePosition())
+                    ((CPhysical *)pEntity)->m_pspFarState = PSP_FAR_NORMAL;
+                else
+                    pEntity->SetIsInSafePosition(true);
+            }
+            else if (((CPhysical *)pEntity)->m_pspFarState == PSP_FAR_NO_CONTROL && !pEntity->GetIsInSafePosition())
+                ((CPhysical *)pEntity)->m_pspFarState = PSP_FAR_NORMAL;  // (stuck: the passes move it, once)
+        }
+#endif
         bNoMoreCollisionTorque = false;
 
         pNode = ms_listMovingEntityPtrs.GetHeadPtr();
@@ -1955,6 +2072,25 @@ void CWorld::Process()
         }
     }
 
+#if defined(PLATFORM_PSP)
+    // the far entities that skipped their control or their collision this frame go on at their own speed, as the
+    // collision pass would have moved them (frozen ones stay)
+    pNode = ms_listMovingEntityPtrs.GetHeadPtr();
+    while (pNode)
+    {
+        pEntity = (CEntity *)pNode->GetPtr();
+        pNode = pNode->GetNextPtr();
+        CPhysical *pPhysical = (CPhysical *)pEntity;
+        if (pPhysical->m_pspFarState == PSP_FAR_NO_CONTROL || pPhysical->m_pspFarState == PSP_FAR_NO_COLLISION)
+        {
+            pPhysical->ApplyMoveSpeed();
+            pPhysical->ApplyTurnSpeed();
+            pPhysical->UpdateRwMatrix();
+            pPhysical->UpdateRwFrame();
+        }
+        pPhysical->m_pspFarState = PSP_FAR_NORMAL;
+    }
+#endif
     g_LoadMonitor.EndTimer(eCollision);
 #if defined(PLATFORM_PSP)
     pspProf[PSPPROF_COLLISION] += pspTimeUs() - pspCollisionStart;

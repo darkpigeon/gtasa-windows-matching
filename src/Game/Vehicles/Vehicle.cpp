@@ -5,6 +5,10 @@
 #include "../Task/TaskCar.h"
 #include <new>
 #include "../Core/Camera.h"
+#if defined(PLATFORM_PSP)
+#include "../Animation/CutsceneMgr.h"
+#include "../../../port/psp/platform/psptune.h"
+#endif
 #include "Vehicle.h"
 #include "Automobile.h"
 #include "Heli.h"
@@ -5993,8 +5997,72 @@ float CVehicle::FindWheelWidth(bool bRear)
     return 0.25f;
 }
 
+#if defined(PLATFORM_PSP)
+// car_occupants (after RESA-3DS's occupant budget): the people inside a closed car past car_occupants m (times the
+// camera's LOD multiplier, which a scope's zoom raises) aren't drawn, fading out over the last 6 m: through the
+// windows they're a few pixels, and each is a skinned model the GE draws in several batches. Not in an open car or a
+// convertible (the PSP's own list of SA's), not what the player is in, not in a cutscene
+static bool PspCarIsOpen(int32 model)
+{
+    switch (model)
+    {
+    case 424: case 429: case 434: case 439: case 457: case 480: case 485: case 486: case 500: case 530: case 531:
+    case 533: case 536: case 539: case 555: case 568: case 571: case 572: case 575: case 583:
+        return true;  // (BF Injection, Banshee, Hotknife, Stallion, Caddy, Comet, Baggage, Dozer, Mesa, Forklift,
+                      // Tractor, Feltzer, Blade, Vortex, Windsor, Bandito, Kart, Mower, Broadway, Tug)
+    default:
+        return false;
+    }
+}
+unsigned int gPspOccupantsHidden;  // (the heartbeat's)
+
+static float PspOccupantOpacity(CVehicle *pVehicle)
+{
+    if (pspTune.carOccupants <= 0 || CCutsceneMgr::IsCutsceneRunning() || pVehicle == FindPlayerVehicle() ||
+        (pVehicle->GetVehicleType() != VEHICLE_TYPE_CAR && pVehicle->GetVehicleType() != VEHICLE_TYPE_MONSTERTRUCK) ||
+        PspCarIsOpen(pVehicle->GetModelIndex()))
+        return 1.0f;
+    float range = pspTune.carOccupants * TheCamera.LODDistMultiplier;
+    float dist = (pVehicle->GetPosition() - TheCamera.GetPosition()).Magnitude();
+    if (dist <= range - 6.0f)
+        return 1.0f;
+    return dist >= range ? 0.0f : (range - dist) / 6.0f;
+}
+
+static void PspRenderOccupant(CPed *pPed, float opacity)
+{
+    if (opacity >= 1.0f || pPed->GetRwObject() == NULL || RwObjectGetType(pPed->GetRwObject()) != rpCLUMP)
+    {
+        pPed->Render();
+        return;
+    }
+    if (opacity <= 0.0f)
+    {
+        gPspOccupantsHidden++;
+        return;
+    }
+    RpClump *pClump = (RpClump *)pPed->GetRwObject();
+    int32 alpha = CVisibilityPlugins::GetClumpAlpha(pClump);
+    CVisibilityPlugins::SetClumpAlpha(pClump, (int32)(alpha * opacity));
+    pPed->Render();
+    CVisibilityPlugins::SetClumpAlpha(pClump, alpha);
+}
+#endif
+
 void CVehicle::RenderDriverAndPassengers()
 {
+#if defined(PLATFORM_PSP)
+    float opacity = PspOccupantOpacity(this);
+    if (pDriver && pDriver->DoesRenderAndPreRenderThroughVehicle())
+        PspRenderOccupant(pDriver, opacity);
+
+    for (int32 i = 0; i < MAX_PASSENGERS; i++)
+    {
+        if (pPassengers[i] && pPassengers[i]->DoesRenderAndPreRenderThroughVehicle())
+            PspRenderOccupant(pPassengers[i], opacity);
+    }
+    return;
+#endif
     if (pDriver && pDriver->DoesRenderAndPreRenderThroughVehicle())
         pDriver->Render();
 

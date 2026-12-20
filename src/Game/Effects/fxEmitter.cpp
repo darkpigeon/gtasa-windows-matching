@@ -997,7 +997,11 @@ void FxEmitter_c::Update(float currTime, float deltaTime)
 {
     if (m_enabled)
     {
+#if defined(PLATFORM_PSP)
+        if (!m_fxSysPtr->m_stopParticleCreation && !m_fxSysPtr->m_pspThrottled)
+#else
         if (!m_fxSysPtr->m_stopParticleCreation)
+#endif
         {
             CreateParticles(currTime, deltaTime);
         }

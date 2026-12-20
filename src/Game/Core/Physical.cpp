@@ -108,6 +108,9 @@ CPhysical::CPhysical()
     // ProcessVehicleRoadNoise picks its road noise by it, so it drove by with the grass or gravel sound of an older
     // car. It starts at 0 (SURFACE_TYPE_DEFAULT), as Android's constructor sets it
     m_LastMaterialToHaveBeenStandingOn = 0;
+#if defined(PLATFORM_PSP)
+    m_pspFarState = 0;
+#endif
 
     for (loop = 0; loop < PHYSICAL_MAX_COLLISION_RECORDS; loop++)
     {
@@ -288,6 +291,9 @@ void CPhysical::AddToMovingList()
     {
         m_pMovingListNode = new CPtrNodeDoubleLink(this);
         m_pMovingListNode->Add(CWorld::ms_listMovingEntityPtrs);
+#if defined(PLATFORM_PSP)
+        m_pspFarState = 0;  // (World.cpp: worked on in full until the next control pass chooses)
+#endif
     }
 }
 

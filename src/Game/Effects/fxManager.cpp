@@ -2,8 +2,9 @@
 #include <stdlib.h>
 
 #include "fxManager.h"
-#if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
+#if defined(PLATFORM_PSP)
 #include "../../../port/psp/platform/psptune.h"
+#include <algorithm>
 #endif
 #include "fx.h"
 #include "fxEmitter.h"
@@ -126,6 +127,66 @@ void FxManager_c::CalcFrustumInfo(RwCamera *camPtr)
     }
 }
 
+#if defined(PLATFORM_PSP)
+// fx_budget (after RESA-3DS's effects budget): while frames are slow, the farthest looping systems make no new
+// particles, from their next loop on (FxSystem_c::Update; the particles they made live on): a third of them after a
+// third of a second of slow frames, two thirds after more; never within 12 m. A second of quick frames brings a
+// third back. One-off systems (explosions, hits) are never held back
+float gPspFxCutoff = 1.0e30f;  // the distance past which a looping system's next loop is held back
+static int sPspFxPressure;     // 0-2
+unsigned int gPspFxHeld;       // (the heartbeat's) loops begun held back
+static void PspFxBudget(FxManager_c *pMan, List_c *pSystems)
+{
+    static unsigned int last;
+    static int slowUs, fastUs;
+    unsigned int now = pspTimeUs();
+    unsigned int dt = last ? now - last : 0;
+    last = now;
+    unsigned int frameUs = 1000000u / (pspTune.fpsTarget > 0 ? pspTune.fpsTarget : 30);
+    if (!pspTune.fxBudget || dt == 0 || dt > 250000)
+        slowUs = fastUs = 0, sPspFxPressure = pspTune.fxBudget ? sPspFxPressure : 0;
+    else if (dt > frameUs * 5 / 4)
+    {
+        slowUs += dt, fastUs = 0;
+        if (slowUs >= 350000)
+        {
+            if (sPspFxPressure < 2)
+                sPspFxPressure++;
+            slowUs = 0;
+        }
+    }
+    else if (dt < frameUs * 11 / 10)
+    {
+        fastUs += dt, slowUs = 0;
+        if (fastUs >= 1000000)
+        {
+            if (sPspFxPressure > 0)
+                sPspFxPressure--;
+            fastUs = 0;
+        }
+    }
+    if (sPspFxPressure == 0)
+    {
+        gPspFxCutoff = 1.0e30f;
+        return;
+    }
+    static float dists[256];
+    int n = 0;
+    for (FxSystem_c *p = (FxSystem_c *)pSystems->GetHead(); p && n < 256; p = (FxSystem_c *)pSystems->GetNext(p))
+        if (p->PspIsLooping())
+            dists[n++] = p->PspDistToCam();
+    int keep = (n * (3 - sPspFxPressure) + 2) / 3;
+    if (keep >= n || n == 0)
+    {
+        gPspFxCutoff = 1.0e30f;
+        return;
+    }
+    std::nth_element(dists, dists + keep, dists + n);
+    gPspFxCutoff = std::max(dists[keep], 12.0f);
+    (void)pMan;
+}
+#endif
+
 void FxManager_c::Update(RwCamera *camPtr, float deltaTime)
 {
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
@@ -133,6 +194,9 @@ void FxManager_c::Update(RwCamera *camPtr, float deltaTime)
         return;
 #endif
     CalcFrustumInfo(camPtr);
+#if defined(PLATFORM_PSP)
+    PspFxBudget(this, &m_fxSystemList);
+#endif
 
     FxSystemBP_c *fxSysBPPtr;
 
