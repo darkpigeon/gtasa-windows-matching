@@ -314,9 +314,10 @@ From its librw PSP backend and `skel/psp/`, where they fit SA's code:
 - the streams as MP3 on the Media Engine, from a converter that makes the PC data the PSP's;
 - the VCS-style controls with L as the modifier.
 
-Not taken (yet): its baked display lists (models' commands recorded and replayed), the big ground polygons' split
-(its clipping alone is used), its half-rate HUD (the setting is there; the HUD isn't replayed yet), the XMB save
-dialog, the cheat menu.
+Taken since (see [Optimisations by where they came from](#optimisations-by-where-they-came-from)): its baked display
+lists, its half-rate HUD (`fast_hud`), its 8x8 grids for big models (clipping and collision), its memory guard, ANPV
+animations, the cheat menu and the gore branch's flying limbs. Not taken: the big ground polygons' split into smaller
+ones (the grid groups a model's triangles by cell; none are cut up ahead of time), the XMB save dialog.
 
 ### From reVC-psp's dca3-optimizations branch (and dca3)
 
@@ -597,9 +598,109 @@ files' links to their low detail buildings, and the game streams each area's fil
 distance, as CIplStore streams the detailed ones; the scripts' building swaps and hidden buildings are put back when
 an area comes in, the saves find them by area and place, and the pools are cut to the measured most.
 
+## Optimisations by where they came from
+
+Everything the port does to fit SA in a PSP's memory and run it at speed, by the project its idea or code came from.
+Most have their own entry above, linked by name; the ones with no entry are described here. Settings are in
+`psp_settings.txt`; "the PSP-1000" means the `GTASA_PSP_LITE` build.
+
+### reVC-psp (the PSP port of VC)
+
+[PSPNATIVEPORTS/reVC-psp](https://github.com/PSPNATIVEPORTS/reVC-psp) and darkpigeon's fork. Its librw PSP backend
+and `skel/psp/` are the model for the renderer and the platform layer:
+
+- **The GE's display list** written through the CPU's cache, the frame's flip at the next frame's start, and
+  **direct GE submission** (`rwpsp_device.cpp`, its pspdevice.cpp's drawArray/kickGE): a draw goes straight into the
+  list with its matrices, the stall address moved every 16 draws; lights and material state cached, sent only when
+  they change. Each atomic's setup (matrices, lights, the pipeline's choices) done once, not per mesh.
+- **Textures and models in the GE's formats**, made offline by the converter (palettes, swizzling, 128-pixel world
+  textures; bytes for normals), and **hardware skinning** in 8-bone batches.
+- **CPU clipping** of what the GE would drop, with **an 8x8 grid per big world model** (its buildChunks; a rigid
+  model of 48 triangles or more and 10 m across, built the first time it crosses the near plane or the guard band):
+  cells out of view are skipped by their boxes, cells wholly in view go to the GE as they are in merged runs, and
+  only the one or two cells round the camera have their vertices tested; each atomic's vertex tests are cached for
+  its next mesh (its clipCache and cellTest). The cut pieces are drawn in blocks as each fills.
+- **Baked display lists** (its bakePool; `rwpsp_device.cpp`, `rwpsp_pipes.cpp`): a static building's GE commands
+  (up to 4 per instance: lighting and fog contexts) are recorded once and played back with a GE CALL each frame. Only
+  the building pipelines' meshes without an environment map pass; the pool is made lazily, at the first bake.
+- **The half-rate HUD** (`fast_hud`, its overlayBegin/End/Replay): the radar, the HUD and the text are built every
+  other frame and their GE list replayed between, moved to where the frame's list is; live every frame when aiming,
+  in a scope or first-person camera, in a shop's or garage's menu, or paused. The 3D markers placed from CHud::Draw
+  are still placed on the replayed frames, and the replayed frames set the 2D render states.
+- **The memory guard** (its PSP_LITE guard, followFreeMemory, memoryMaintenance, pspLetStreetsGo, emergencyReserve;
+  `main_psp.cpp`, `streaming.cpp`): the streaming budget follows the free heap; a refused allocation lets streamed
+  models go and tries again, in stages, the last letting go of the models the street buildings hold
+  (PspLetStreetsGo) and then a 512 KB block kept for that. Mission and cutscene models are kept; a new game or a
+  load starts with the streamed models all gone (an unfragmented heap).
+- **ANPV animations** (from reVC-psp and dca3; the converter's `ifpconv.cpp`, `AnimBlendSequence.cpp`): every
+  animation's rotations kept as spherical-quaternion deltas, in memory as on disk (a 512-entry table turns them back),
+  with fewer keyframes and fine translations ([above](#memory)); CAnimBlendPlayer from a pool of 64-player chunks.
+- `sinf`/`cosf`'s range reduction, the frame profiler, **auto quality**, `psp_settings.txt`, the log, the crash
+  catcher and the freeze watchdog; flat water everywhere (its `detail_water 0`); no two-pass distance fade for models
+  (drawn opaque at once); the streams as MP3 on the Media Engine; the controls.
+- **Collision's 8x8 grid** for big ground and building models (its CColGrid; `ColModel.cpp`, `Collision.cpp`): a
+  test looks only at the triangles of the cells it touches. The PSP-1000 has it in play since the grid's free-heap
+  threshold came down to 640 KB.
+- From its gore branch: **flying limbs** (`gore`, [above](#from-revc-psps-dca3-optimizations-branch-and-dca3)) and
+  **the cheat menu**.
+
+### reVC-psp's dca3-optimizations branch, and dca3 (GTA III and VC on the Dreamcast)
+
+[Above](#from-revc-psps-dca3-optimizations-branch-and-dca3): 16-bit vertices (`compact_vertices`), cutouts,
+texture sharing, the permanent textures in VRAM (`vram_textures`), bone-grouped skinning (`skin_grouping`), LOD
+models let go of first (`lod_first`), crowd mode (`crowd_mode`), the dead body limit, 4-bit ADPCM sound effects,
+running from an ISO or CSO.
+
+### The Nintendo DS port of SA (jhelb1993/jans-gtasands)
+
+- **The sound effect cache** (`sfx_cache_kb`): sounds read into a 384 KB ring as they're played, not whole banks.
+- **Driving lookahead** (`drive_lookahead`): the models round where the car will be in 0.6 s asked for too.
+- **Overhead wires hidden** (`hide_wires`): its street-clutter idea, kept to telegraph and power lines.
+
+### gamecube-reVC (VC on the GameCube)
+
+- **Recently drawn models kept, the farthest let go of first**, a detail model before a LOD (its eviction).
+- **The PSP's volatile 4 MB** (`extra_memory`) for the streaming: the nearest PSP thing to its ARAM.
+
+### Others
+
+- **DaedalusX64** (N64 emulator for the PSP): sleep held off with scePowerLock while the volatile 4 MB is used.
+- **SilentPatch** (MIT, by Silent and aap): fixes in the car pipeline (no specular on blown-up cars, the specular
+  pass's lighting), the heat haze set up again for the screen, the static shadows drawn without the alpha test.
+- **GTA SA for Android** (libGTASA): the effects' blueprint pool at its 512 KB on the PSP-1000 (512 KB back).
+
+### The port's own
+
+Found from the logs of this port's runs on a PSP-1000 and PPSSPP:
+
+- **Drawing**: far bones (`far_bones`), lean skinning, the vector unit (`vfpu`), camera-relative matrices, the
+  GE's slope mipmap level (`mip_mode`, `mip_slope`, `mip_bias`), the GE held off a frame still shown (the bands on a
+  real PSP), the clipper's blocks (no dropped triangles), mesh index buffers shared when the ranges match, the
+  converter's packed model geometry (16-bit positions, UVs and indices, byte normals on disk).
+- **Effects** (the first pass): the colour filter and the scripts' overlays blended straight onto the frame buffer
+  (no 512 KB VRAM copy of the screen, only for heat haze and ripples); the 34 real-time shadow cameras' rasters (656
+  KB of VRAM) only with `shadows 2`; no 3D grass's data with `particles 0`; ground decals but oil and blood pools
+  off with `shadows 0` (`blood_pools`); the day/night building colours updated in 25 steps across an hour, writing
+  only each vertex's colour; coronas' additive quads drawn grouped by texture, their line of sight tested once a
+  flare, not 26 times.
+- **CPU** (the fourth pass): the mixer's volume and pan from tables (no powf, log10f, sinf per channel), silent
+  channels skipped in O(1); the audio environment's volumes from tables; trees swayed only within 45 m and at 15 Hz;
+  the renderer's sector scan stopped at the draw distance plus 80 m; the occlusion's cone tests without atan2f;
+  collision's triangle planes kept by a byte budget, the per-ped task
+  code at -O2 in the smaller program; `auto_quality` that also follows models in view thrown out for room.
+- **Memory**: the streaming's own area, joining its pieces, making room without rescanning, the farthest model
+  searched once, the smaller program and the unused code left out, CStreamingInfo in 16 bytes, the PSP-1000's pools
+  cut to their measured most (with headroom), the GE list, RenderWare's arena (`rw_arena_kb`) and the GE's cached
+  instances capped, streamed textures spilled into the VRAM left over (counted out of the budget), smaller music
+  buffers (`music_buffer_kb`) and fixed buffers, half-rate sound effects, sounds decoded as they're mixed
+  (`sfx_mixer_decode`), no replays (781 KB), no loading pictures, cutscene animations at half the size and 80 kbit/s
+  streams from the converter, the log's buffers only with a log.
+- **Pop-in**: LOD groups' children kept, the 85 m LOD cap and LOD'd entities measured by their own bounds,
+  requested models kept, the stutter fixes ([above](#memory)).
+
 ## What's left
 
-Nothing has run yet; the first runs on a PSP (or PPSSPP) will tell. What's known:
+It runs on a PSP-1000 and in PPSSPP; the logs of those runs drive the work. What's known:
 
 - **Render state details to check on hardware**: the cull winding (RenderWare's front faces are clockwise; the GE is
   set to match), the directional lights' direction, the fog's range, the Im2D depth.
