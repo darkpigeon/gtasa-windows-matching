@@ -1232,6 +1232,13 @@ void CTaskSimplePlayerOnFoot::PlayerControlDucked(CPlayerPed *pPlayerPed)
             else
                 pPlayerPed->m_fDesiredHeading = fStickAngle;
         }
+#if defined(PLATFORM_PSP)
+        // aiming in first person (a scope, the camera, a rocket launcher) the analog stick looks (CPad::
+        // SniperModeLookUpDown: the larger stick), so it doesn't crawl the ducked player about as well; standing, first
+        // person doesn't move either (SniperModeMove*: bSniperAllowMovement)
+        if (TheCamera.Using1stPersonWeaponMode())
+            vec2dStickVector = CVector2D(0.0f, 0.0f);
+#endif
         pDuckTask->ControlDuckMove(vec2dStickVector);
         pPlayerPed->GetPlayerData()->m_moveBlendRatio = 0.0f;
     }

@@ -169,7 +169,7 @@ Stories:
 | L pressed and let go on its own, in a vehicle | L1 |
 | L tapped twice quickly, on foot | L1: the camera behind the player; held after the second tap, the player's stats stay up |
 | R | R1: aim, handbrake |
-| R + triangle / cross / square / circle, on foot with a gun | right stick up / down / left / right: the aim (starts slow for small corrections, full speed after 0.4 s); in first person the analog stick aims too, up as up (CPad::SniperModeLookUpDown and, for a passenger's drive-by, AimWeaponUpDown turn the left stick's up, minus, round: the aim reads up as plus) |
+| R + triangle / cross / square / circle, on foot with a gun | right stick up / down / left / right: the aim (starts slow for small corrections, full speed after 0.4 s); in first person the analog stick aims too, up as up (CPad::SniperModeLookUpDown and, for a passenger's drive-by, AimWeaponUpDown turn the left stick's up, minus, round: the aim reads up as plus), and a crouching player doesn't crawl with it there (PlayerControlDucked) |
 | d-pad left / right, aiming with R (a gun, fists or a melee weapon) | switch the lock-on's target (L2 / R2, as on the PS2) |
 | d-pad down, aiming with R (a gun, fists or a melee weapon) | crouch (L3) |
 | d-pad up, aiming with R (a gun, fists or a melee weapon) | as always: aimed at a gang member, recruit him |
