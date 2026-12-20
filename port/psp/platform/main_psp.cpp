@@ -1497,13 +1497,33 @@ void pspAutoQualityFrame(unsigned int frameUs)
         pspLogFlush();
     }
     if (pspTune.autoQuality) {
-        if (slowFrames > frames / 3) {
+        // What's in view not fitting the streaming's memory: models drawn in the last few seconds thrown out for
+        // room and read again, over and over, standing still (a PSP-1000 log: 60-250 a 10 s window, the LODs and
+        // the models taking turns). The detail and then the distance come down as for slow frames, and they don't
+        // go back up for 30 s after it, nor while it goes on
+        extern unsigned int gPspStreamSeenEvicted;
+        static unsigned int lastSeenEvicted, churnHold;
+        unsigned int churn = gPspStreamSeenEvicted - lastSeenEvicted;
+        lastSeenEvicted = gPspStreamSeenEvicted;
+        bool thrashing = churn > 4;
+        if (thrashing) {
+            churnHold = 30;
+            static unsigned int logged;
+            if (logged < 10) {
+                logged++;
+                pspLog("memory: %u models in view thrown out for room in the last second: detail %.2f, draw distance "
+                       "%.0f, lowered (auto_quality)\n",
+                       churn, pspDynLodScale, pspDynDrawDistance);
+            }
+        } else if (churnHold)
+            churnHold--;
+        if (slowFrames > frames / 3 || thrashing) {
             // detail first, then the distance
             if (pspDynLodScale > pspTune.lodScale * 0.6f)
                 pspDynLodScale *= 0.92f;
             else if (pspDynDrawDistance > pspTune.minDrawDistance)
                 pspDynDrawDistance *= 0.92f;
-        } else if (fastFrames > frames * 9 / 10 || slowFrames == 0) {
+        } else if (!churnHold && (fastFrames > frames * 9 / 10 || slowFrames == 0)) {
             // back up after 30 frames that all made their vertical blank: frameUs counts the wait for it, so with
             // vsync at the 30 fps cap a frame is never under 0.75 of the budget, and the detail lowered once (after a
             // cutscene's loading, say) stayed at 0.6 of lod_scale for good: buildings and objects only close up and

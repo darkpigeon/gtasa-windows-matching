@@ -257,7 +257,9 @@ As reVC-psp's dca3-optimizations branch does it (`platform/main_psp.cpp`, `platf
   finite maths stays off. `malloc`, `sinf`, `cosf` and `sceGeListUpdateStallAddr` are wrapped (below).
 - `platform/`: `main_psp.cpp` (the module, the clock, the log, `psp_settings.txt`, the memory guard: an allocation that
   fails lets go of streamed models and tries again; `sinf`/`cosf`'s large angles reduced first; auto quality: the draw
-  distance and model detail follow the frame time), `osw_psp.cpp` (PC's `osw.cpp`: WinMain's state machine, the
+  distance and model detail follow the frame time, and come down too when models drawn in the last few seconds are
+  thrown out for room, more than 4 a second, the view not fitting the streaming's memory; they don't go back up for
+  30 s after that), `osw_psp.cpp` (PC's `osw.cpp`: WinMain's state machine, the
   DirectInput pad code, the registry on `settings.ini`), `window_psp.cpp` (the screen's one mode, HOME and suspend,
   the pad mapping above), `cdstream_psp.cpp` (the CD stream on `sceIo` in a thread above the game's, reopening an
   image the suspend closed; a real PSP allows a program only a few open files, where PC keeps its 9 sound packs and

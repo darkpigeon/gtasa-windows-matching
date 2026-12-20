@@ -164,6 +164,7 @@ CStreamingInfo CStreaming::ms_aInfoForModel[NUM_RESOURCE_IDS];
 // loaded, what was removed (and how much of that to make room), what came back soon after it went (the churn of a
 // full budget), the entities' models let go for room, and the waits for loading (LoadAllRequestedModels: the game
 // stops until what's asked for is in)
+unsigned int gPspStreamSeenEvicted;  // (never set back: pspAutoQualityFrame takes its differences)
 unsigned int gPspStreamLoads, gPspStreamLoadKB, gPspStreamRemoved, gPspStreamRoomRemoved, gPspStreamReloads,
     gPspStreamRwDeleted, gPspStreamWaits, gPspStreamWaitUs, gPspStreamWaitLongestUs;
 // the last wait's (the log's hitch lines, main_psp.cpp): the code that asked, and the first model it waited for
@@ -1130,7 +1131,13 @@ void CStreaming::RemoveModel(int32 index)
     {
         gPspStreamRemoved++;
         if (sPspRoomDepth > 0)
+        {
             gPspStreamRoomRemoved++;
+            // (a model drawn in the last few seconds thrown out for room: what's in view doesn't fit, and it'll be
+            // read again at once; auto_quality lowers the detail on it, pspAutoQualityFrame)
+            if (index < RESOURCE_ID_TXD && PspSeenRecently(index))
+                gPspStreamSeenEvicted++;
+        }
         if (sPspRemovedIn)
             sPspRemovedIn[index] = gPspStreamWindow;
     }
