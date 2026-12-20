@@ -5,9 +5,19 @@
 // In an area of its own, what a dropped model leaves is filled by the next model, and the heap keeps its large pieces.
 //
 // The allocator: blocks with a 16-byte header (the size of the block before, for merging, and its own size with a
-// used bit), free blocks in 32 lists by the power of two of their size, the first that fits taken (a list's own,
-// then the first of any larger list's), the rest split off, and a freed block merged with free neighbours. A
-// semaphore guards it: the main thread allocates in it, and anything may free into it.
+// used bit), free blocks in 32 lists by the power of two of their size, the best fit taken (the smallest block that
+// fits, from the first list that has one) for anything over 8 KB, and the highest block that fits for anything
+// smaller, the rest split off, and a freed block merged with free neighbours. A semaphore guards it: the main thread
+// allocates in it, and anything may free into it.
+//
+// (It took the first block that fitted, from the front of its list, the last one freed: a model's small pieces
+// (frames, atomics, materials, a small texture) were cut out of whatever large piece was freed last, and left in its
+// middle when the rest of that model went. A PSP-1000's log after 8 minutes of driving: 650-3000 KB free in the area,
+// the largest piece 24-65 KB, and loads spilling into the heap with 345 KB free there. The best fit keeps the large
+// pieces for what needs them, and the small pieces gather at the area's top end, out of the large pieces' way. In a
+// simulation of models (one large piece and a few small ones each, loaded and let go of at random, the area kept 90%
+// full) the allocations that found no room fell by 42% and the largest free piece grew by a quarter; with models of
+// smaller pieces, by 91% and 2.2 times. The best fit alone gave 6% and 5%)
 #include "streamarena.h"
 #include <pspkernel.h>
 #include <stdint.h>
@@ -117,13 +127,28 @@ void *AllocLocked(size_t size, size_t align)
     if (need < kMinBlock)
         need = kMinBlock;
     uint32_t want = need + (align > 16 ? (uint32_t)align + kMinBlock : 0);
+    bool small = need <= 8 * 1024 && align <= 16;
     Block *found = NULL;
-    for (int i = BinOf(want); i < kBins && !found; i++)
-        for (Block *b = bins[i]; b; b = LinksOf(b)->next)
-            if (SizeOf(b) >= want) {
-                found = b;
-                break;
+    if (small) {
+        // the highest free block that fits, in any list from its own up
+        for (int i = BinOf(want); i < kBins; i++)
+            for (Block *b = bins[i]; b; b = LinksOf(b)->next)
+                if (SizeOf(b) >= want && (!found || (uintptr_t)b > (uintptr_t)found))
+                    found = b;
+    } else {
+        // the best fit: a list holds the sizes from one power of two to the next, so the smallest that fits in the
+        // first list with one is the smallest of all; of the same size, the lowest
+        for (int i = BinOf(want); i < kBins && !found; i++)
+            for (Block *b = bins[i]; b; b = LinksOf(b)->next) {
+                uint32_t sz = SizeOf(b);
+                if (sz < want)
+                    continue;
+                if (!found || sz < SizeOf(found) || (sz == SizeOf(found) && (uintptr_t)b < (uintptr_t)found))
+                    found = b;
+                if (sz == want)
+                    break;
             }
+    }
     if (!found)
         return NULL;
     Unlink(found);
@@ -146,9 +171,10 @@ void *AllocLocked(size_t size, size_t align)
         }
     }
     uint32_t have = SizeOf(b);
-    b->owner = (pspArenaDepth > 0 && pspArenaDepth <= kOwnerDepth && sceKernelGetThreadId() == arenaThread)
-                   ? ownerStack[pspArenaDepth - 1]
-                   : -1;
+    int32_t owner = (pspArenaDepth > 0 && pspArenaDepth <= kOwnerDepth && sceKernelGetThreadId() == arenaThread)
+                        ? ownerStack[pspArenaDepth - 1]
+                        : -1;
+    b->owner = owner;
     if (have - need >= kMinBlock) {
         SetBlock(b, need, true);
         Block *rest = NextOf(b);
@@ -353,6 +379,22 @@ int pspArenaFindWindow(unsigned int bytes, int (*cost)(int owner, void *ctx), vo
 
 int pspArenaSizeKB(void) { return (int)(arenaBytes / 1024); }
 int pspArenaFreeKB(void) { return (int)(freeBytes / 1024); }
+
+// the free pieces: how many, and how many of 64 KB or more (the log's streaming area line)
+void pspArenaPieces(int *pieces, int *large)
+{
+    *pieces = *large = 0;
+    if (!base)
+        return;
+    Lock();
+    for (int i = 0; i < kBins; i++)
+        for (Block *b = bins[i]; b; b = LinksOf(b)->next) {
+            (*pieces)++;
+            if (SizeOf(b) >= 64 * 1024)
+                (*large)++;
+        }
+    Unlock();
+}
 
 int pspArenaLargestKB(void)
 {

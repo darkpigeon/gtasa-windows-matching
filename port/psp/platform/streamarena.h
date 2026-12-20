@@ -32,6 +32,7 @@ size_t pspArenaUsable(const void *p);
 int pspArenaSizeKB(void);
 int pspArenaFreeKB(void);
 int pspArenaLargestKB(void);
+void pspArenaPieces(int *pieces, int *large);
 // the cheapest run of neighbouring blocks adding up to bytes, free or of models cost(owner) >= 0 allows: those models,
 // each once, in owners; -1 when there's none (streamarena.cpp)
 int pspArenaFindWindow(unsigned int bytes, int (*cost)(int owner, void *ctx), void *ctx, int *owners, int maxOwners);

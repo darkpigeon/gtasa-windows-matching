@@ -1132,9 +1132,12 @@ static void PspLogHeartbeat()
         // the streaming's own area (streamarena.cpp): its room, and what spilled either way in these 10 s
         static unsigned lastToHeap, lastToArea, lastJoined;
         extern volatile unsigned int pspArenaJoined;
-        pspLog("streaming area: %d KB, %d KB free, largest free %d KB; %u loads' allocations went to the heap, %u of "
-               "the heap's to the area; %u unused models let go to join its pieces\n",
-               pspArenaSizeKB(), pspArenaFreeKB(), pspArenaLargestKB(), pspArenaToHeap - lastToHeap,
+        int pieces, large;
+        pspArenaPieces(&pieces, &large);
+        pspLog("streaming area: %d KB, %d KB free, largest free %d KB, %d free pieces (%d of 64 KB or more); %u loads' "
+               "allocations went to the heap, %u of the heap's to the area; %u unused models let go to join its "
+               "pieces\n",
+               pspArenaSizeKB(), pspArenaFreeKB(), pspArenaLargestKB(), pieces, large, pspArenaToHeap - lastToHeap,
                pspHeapToArena - lastToArea, pspArenaJoined - lastJoined);
         lastToHeap = pspArenaToHeap;
         lastToArea = pspHeapToArena;

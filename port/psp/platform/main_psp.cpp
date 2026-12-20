@@ -334,10 +334,11 @@ int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
 static void TuneDefaults(PspTune *t)
 {
 #ifdef GTASA_PSP_LITE
-    // (the user's settings from runs on a PSP-1000, 2026-12-20; auto_quality brings the distance and the detail down
-    // when the frames or the streaming's memory can't keep up)
-    t->drawDistance = 300.0f;
-    t->lodScale = 1.2f;
+    // (the user's settings from runs on a PSP-1000, 2026-12-20, with the distance and the detail down from 300 and 1.2:
+    // with those the streaming's 10.7 MB were full from the first minute and auto_quality spent the run at 125-150 m
+    // and 0.67, after letting go of what each new place loaded first)
+    t->drawDistance = 220.0f;
+    t->lodScale = 0.9f;
     t->minDrawDistance = 125.0f;
     t->pedDensity = 0.5f;
     t->carDensity = 0.3f;

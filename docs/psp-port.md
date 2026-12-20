@@ -199,7 +199,7 @@ In the menus the pad is plain (L is L1). The prompts show PlayStation buttons wi
 
 In `User Files`, written with its help at the first start (and again, with the values you had, when a new version
 adds keys); restart the game after editing it. The defaults are for a steady 30 fps on a PSP-2000/3000. The PSP-1000's
-are the ones its runs settled on: `draw_distance` 300, `min_draw_distance` 125, `lod_scale` 1.2, `ped_density` 0.5,
+are the ones its runs settled on: `draw_distance` 220, `min_draw_distance` 125, `lod_scale` 0.9, `ped_density` 0.5,
 `car_density` 0.3, `shadows` 1, `particles` 1, `car_reflections` 0, `audio_rate` 22050, `spare_kb` 438, `fps_target`
 30, `fps_counter` 1, `compact_vertices` 0, `rw_arena_kb` 32, `dead_body_limit` 12, `mip_bias` 0, `extra_memory` 1,
 `hide_wires` 1, `music_buffer_kb` 48 (auto quality lowers the distance and the detail when it must):
@@ -476,6 +476,14 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   their places in cutscenes. Now rounded 2048ths (under 0.25 mm off), an int16 change past 6 cm, floats past 15.9 m.
   Files converted before keep the old steps (the flag isn't set) until converted again; the log's "ANPV" line counts
   the bones still in them.
+- **The streaming area's best fit** (streamarena.cpp's AllocLocked): an allocation over 8 KB takes the smallest free
+  block that fits (the first that fitted was the last freed, a large piece as often as not), and a smaller one the
+  highest block that fits, so the small pieces gather at the area's top end. In a simulation (models of one large
+  piece and a few small ones, loaded and let go of at random, the area 90% full) the allocations finding no room fell
+  by 42% and the largest free piece grew by a quarter. A model's small pieces (its frames, atomics and materials, a small texture) were cut out
+  of whatever large piece was freed last and stayed in its middle when the rest of the model went: a PSP-1000's log
+  after 8 minutes of driving had 650-3000 KB free in the area with the largest piece 24-65 KB, and loads spilling
+  into the heap with 345 KB free there. The `streaming area:` line counts the free pieces and those of 64 KB or more.
 - **Joining the streaming area's pieces** (streamarena.cpp's pspArenaFindWindow, CStreaming::PspMakeContiguousRoom):
   each block of the area is tagged with the model it was loaded for. After a quarter of an hour the area was in
   pieces, 2-4 MB free with the largest 40-60 KB, and the memory upkeep let go of the least used models every 10 s
