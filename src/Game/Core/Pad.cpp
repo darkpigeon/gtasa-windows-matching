@@ -1566,15 +1566,25 @@ Int16 CPad::SniperModeLookUpDown(CPed *pPed)
         return 0;
 
     Int16 Stick, OtherStick;
+#if defined(PLATFORM_PSP)
+    // The PSP's controls give the right stick's up as the axis' plus (window_psp.cpp: R + triangle, L + the analog
+    // stick), as PC's free aim with a joypad (Process_AimWeapon, the third-person aim) wants it for up. The first-person
+    // aim (the sniper rifle, the camera, the rocket launchers, the others' first person: Process_M16_1stPerson,
+    // Process_Rocket) reads it the other way round, as a mouse moved down, so R + triangle looked down there. The right
+    // stick is turned round for them here; the analog stick (the left stick, up as minus) stays
+    Int16 RightY = NewState.RightStickY == -32768 ? 32767 : -NewState.RightStickY;
+#else
+    Int16 RightY = NewState.RightStickY;
+#endif
     if (bSniperAimWithRightStick)
     {
-        Stick = NewState.RightStickY;
+        Stick = RightY;
         OtherStick = NewState.LeftStickY;
     }
     else
     {
         Stick = NewState.LeftStickY;
-        OtherStick = NewState.RightStickY;
+        OtherStick = RightY;
     }
 
     if (!CCamera::m_bUseMouse3rdPerson)
