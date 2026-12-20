@@ -498,7 +498,15 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   it: its LOD's flat, blurred ground was drawn under the player. Its distance is the nearer of the LOD's and the
   camera's to its own bounds (both builds).
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
-  565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
+  565 as 24-bit), for comparing a real PSP's picture with PPSSPP's. It's taken when the buttons are let go, and not
+  with DOWN pressed as well (the cheat menu's).
+- **A cheat menu** (`cheatmenu_psp.cpp`, after darkpigeon's reVC-psp `pspcheats.cpp`): L + R + SELECT + DOWN in play
+  opens and closes it; up/down choose, left/right change the weapon set or vehicle (L / R: 10 vehicles), cross
+  applies, circle or triangle closes. Health and armour, clear the wanted level, SA's three weapon sets, a vehicle
+  (119: cars, bikes, helicopters, planes but the two biggest, boats; named from the game's text, delivered by
+  CCheat::VehicleCheat, in front of the vehicle when the player is in one), $250000, a jetpack, a parachute. Each
+  marks the game as cheated, as a typed cheat does. While it's open, and until what was held when it closed is let
+  go, the game gets no buttons; drawn after the HUD each frame (outside fast_hud's replay).
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
   played, and a track the stream couldn't open (music 0, a missing pack) counts as ready and then over. The intro's
   script waits for its beat track to load after the second cutscene (GET_BEAT_TRACK_STATUS while loading), and with the

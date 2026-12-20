@@ -31,6 +31,7 @@ extern volatile int rwPspScreenshotRequest;  // L + R + SELECT's screenshot (rwp
 
 // osw_psp.cpp's: 0 the menus (the pad is plain), 1 on foot, 2 in a vehicle
 int PspPadContext();
+bool pspCheatMenuInput(unsigned buttons);  // (cheatmenu_psp.cpp)
 bool PspPlayerMoving();
 bool PspInHelicopter();
 bool PspTripSkipAvailable();
@@ -120,14 +121,32 @@ struct PadMapper
         if (sx > 32767) sx = 32767;
         if (sy > 32767) sy = 32767;
         bool l = (b & PSP_CTRL_LTRIGGER) != 0;
-        // L + R + SELECT: a screenshot of the next frame shown (rwpsp_device.cpp), once per press
+        // L + R + SELECT: a screenshot of the next frame shown (rwpsp_device.cpp), once per press, taken when it's
+        // let go: with DOWN as well it's the cheat menu's (cheatmenu_psp.cpp), and no screenshot
         {
-            static bool shotHeld;
+            static bool shotHeld, shotSpoiled;
             const unsigned combo = PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT;
-            bool held = (b & combo) == combo;
-            if (held && !shotHeld)
-                rwPspScreenshotRequest = 1;
-            shotHeld = held;
+            if ((b & combo) == combo) {
+                shotHeld = true;
+                if (b & PSP_CTRL_DOWN)
+                    shotSpoiled = true;
+            } else if (shotHeld) {
+                if (!shotSpoiled)
+                    rwPspScreenshotRequest = 1;
+                shotHeld = shotSpoiled = false;
+            }
+        }
+        // the cheat menu (L + R + SELECT + DOWN): while it's open, and until what was held when it closed is let go,
+        // the game gets no buttons
+        if (pspCheatMenuInput(b)) {
+            lDown = (b & PSP_CTRL_LTRIGGER) != 0;
+            lUsed = true;  // (L let go afterwards is no L1 tap)
+            l1Held = false;
+            l1Frames = 0;
+            lastTapAt = 0;
+            aimSince = 0;
+            aimHeld = 0;
+            return;
         }
 
         unsigned char *bt = state->buttons;

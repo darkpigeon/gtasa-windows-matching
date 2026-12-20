@@ -1247,6 +1247,10 @@ void Idle(void *param)
         PspRender2dStuff();
         if (pspTune.fpsCounter)
             PspDrawFpsCounter();
+        {
+            extern void pspCheatMenuDraw();
+            pspCheatMenuDraw();  // (L + R + SELECT + DOWN, cheatmenu_psp.cpp)
+        }
         PSPPROF_LAP(PSPPROF_2D);
 #else
         Render2dStuff();
