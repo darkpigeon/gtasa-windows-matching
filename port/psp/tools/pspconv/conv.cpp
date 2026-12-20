@@ -162,6 +162,7 @@ struct Job {
         s.colours = 256;
         s.mips = false;  // (drawn at their size on the screen)
         s.softShrunkAlpha = true;
+        s.fontSize = opt.uiSize;
         s.iconSize = opt.uiSize;
         s.trueColour = txdconv::RuntimeTrueColour();
         return s;

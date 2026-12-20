@@ -545,8 +545,19 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
             }
     }
 
+    bool font = false;
+    if (set.fontSize > 0 && !trueColour) {
+        std::string lower(name, strnlen(name, 32));
+        for (auto &c : lower)
+            c = (char)tolower((unsigned char)c);
+        font = lower == "font1" || lower == "font2";
+    }
     int tw = Pow2Floor(src.w), th = Pow2Floor(src.h);
-    int maxSize = set.maxSize;
+    int maxSize = font ? std::max(set.maxSize, set.fontSize) : set.maxSize;
+    if (font) {
+        binaryAlpha = false;                        // (blended, so the filtering's in-between alpha shows)
+        filterAddr = (filterAddr & ~0xffu) | 0x02;  // rwFILTERLINEAR
+    }
     if (trueMax == 0) {
         // PC's size and shape exactly (the code finds the letters by where they are)
         tw = src.w;
@@ -615,7 +626,7 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
     Quantiser q;
     q.alpha = hasAlpha;
     // 16 colours when it has no more than that, whatever was asked
-    int colours = set.colours <= 16 ? 16 : 256;
+    int colours = set.colours <= 16 || font ? 16 : 256;
     std::vector<uint8_t> pal;
     if (colours == 256 && FewColours(levels[0], hasAlpha, 16)) {
         colours = 16;
@@ -630,20 +641,24 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
     std::vector<std::vector<uint8_t>> data;
     for (Image &l : levels) {
         std::vector<uint8_t> idx((size_t)l.w * l.h);
-        // (a cache of the colours already looked up: most textures repeat theirs)
-        std::vector<uint32_t> keys(4096, 0xffffffffu);
-        std::vector<uint8_t> vals(4096);
+        // (a cache of the colours already looked up: most textures repeat theirs. A slot is used only once filled:
+        // its empty mark was 0xffffffff, which is opaque white's own key, and white looked up first found the empty
+        // slot's 0, palette entry 0: the fonts' letters (opaque white inside, softer at the edges) lost their insides
+        // and drew as hollow outlines, and any texture's opaque white took its palette's first colour)
+        std::vector<uint32_t> keys(4096, 0);
+        std::vector<uint8_t> vals(4096), filled(4096, 0);
         for (size_t i = 0; i < idx.size(); i++) {
             const uint8_t *p = &l.rgba[i * 4];
             uint32_t key = p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)(hasAlpha ? p[3] : 255) << 24;
             uint32_t slot = (key * 2654435761u) >> 20;
-            if (keys[slot] == key) {
+            if (filled[slot] && keys[slot] == key) {
                 idx[i] = vals[slot];
                 continue;
             }
             uint8_t v = (uint8_t)Quantiser::Nearest(p, pal, colours, hasAlpha);
             keys[slot] = key;
             vals[slot] = v;
+            filled[slot] = 1;
             idx[i] = v;
         }
         data.push_back(PackLevel(idx, l.w, l.h, bits));

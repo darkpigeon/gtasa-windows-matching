@@ -33,6 +33,10 @@ struct Settings {
     // a texture with only 0 or 255 alpha keeps its shrunk alpha's in-between values (not cut at 128 into a cutout):
     // the fonts' and menus' letters and symbols, whose thin strokes the cut broke up at half size
     bool softShrunkAlpha = false;
+    // the game's fonts (fonts.txd's font1 and font2, white with their letters in the alpha): kept up to this size
+    // (0: not treated apart) in 16 colours (16 levels of alpha), blended, and drawn with bilinear filtering, PC's
+    // nearest being made for its 1:1 size: the PSP draws the letters at 1.5 times a 256 font's texels
+    int fontSize = 0;
 };
 
 // the textures the game's code edits as 32-bit pixels wherever they are, and their largest side (0: PC's own; the

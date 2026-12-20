@@ -101,8 +101,11 @@ What it does:
   quantised to 256 or 16 colours (median cut, then k-means; 16 whenever a texture has no more), given smaller levels
   and swizzled the way the GE reads it fastest. Textures whose alpha is only 0 or 255 stay so and are marked cutouts
   (below), but not the fonts', HUD's and menus' when they're shrunk: their letters' and symbols' thin strokes come
-  out of the shrinking with alpha in between, and cut at 128 they broke up (the menus' small letters lost pieces,
-  the gothic titles went jagged); they keep it and are blended. The radar's tiles keep 128 pixels and the weapons' HUD icons (`*icon`) at least 128. Textures the game's code edits pixel by pixel
+  out of the shrinking with alpha in between, and cut at 128 they broke up; they keep it and are blended. The fonts
+  (`font1`, `font2`: white, their letters in the alpha) are 16 colours (16 levels of alpha) at the UI size and
+  drawn with bilinear filtering (PC's nearest is for its 1:1 size). The palette lookup's cache marked an empty slot
+  0xffffffff, which is opaque white's own colour: every opaque white pixel took the palette's first entry, so the
+  fonts' letters lost their insides (hollow, broken outlines in the menus) and any texture's white was wrong. The radar's tiles keep 128 pixels and the weapons' HUD icons (`*icon`) at least 128. Textures the game's code edits pixel by pixel
   as PC's 32-bit ones stay 32-bit (the GE's 8888, no palette): `player.img`'s (CJ's clothes, blended and laid over
   each other; at least 128 pixels, 64 with `lite`), the cars' dirt `vehiclegrunge256` (64 pixels) and the letters of
   the number plates and road signs (`platecharset`, `roadsignfont`, at PC's size);
