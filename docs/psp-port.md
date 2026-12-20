@@ -60,6 +60,11 @@ MinGW-w64) on every push to the `psp` branch, and its `GTASA-PSP` artifact is th
 Put the converter's programs in one folder with `EBOOT.PBP` (`build/psp`'s), `EBOOT-PSP1000.PBP` (`build/psp-lite`'s,
 renamed) and `port/psp/assets` as `assets`: the converter finds them there.
 
+A release: `port/psp/tools/release.sh [OUT]` builds both EBOOTs at the current commit and makes
+`GTASA-PSP-converter.zip` again with them (and BUILD.txt naming the commit), then unpacks it and checks that each
+EBOOT is byte for byte the one just built; if not, it stops and leaves no zip. `CONVERTERS=1` copies the converters
+in too.
+
 ## The converter
 
 Repurposed from reVC-psp's (its dca3-optimizations branch, `utils/pspconv`) for SA's files: you point it at your PC
