@@ -181,6 +181,23 @@ void CCollision::CalculateTrianglePlanes(CCollisionData *pColData)
     }
     else
     {
+#if defined(PLATFORM_PSP)
+        // The planes are kept for up to PSP_COL_PLANE_LINKS models within PSP_COL_PLANE_KB, the least recently tested
+        // let go of first. A fixed 20 models (the PSP-1000's) were let go of and made again (a malloc, every
+        // triangle's plane, the grid) whenever more than 20 were tested in a frame, a few big buildings or many small
+        // ones alike; the budget is in bytes, so small models don't push the big ones out. The 4 most recent are
+        // always kept: ProcessColModels holds one model's planes while it gets the other's
+        const unsigned int budget = PSP_COL_PLANE_KB * 1024u;
+        unsigned int need = PspPlaneBytes(pColData->m_nNoOfTriangles, true);
+        while (gPspColPlanes.count > 4 && gPspColPlanes.bytes + need > budget)
+        {
+            CLink<CCollisionData *> *pOldLink = ms_colModelCache.GetLast()->GetPrevious();
+            if (pOldLink == ms_colModelCache.GetFirst())
+                break;
+            pOldLink->item->RemoveTrianglePlanes();
+            ms_colModelCache.Remove(pOldLink);
+        }
+#endif
         pLink = ms_colModelCache.Insert(pColData);
         if (pLink == NULL)
         {

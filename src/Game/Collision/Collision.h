@@ -42,7 +42,11 @@ class CVehicle;
 #define MAX_MADE_INVISIBLE_ENTITIES 10  // real name unknown
 // CCollision::ms_colModelCache's links
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)
-#define COL_MODEL_CACHE_SIZE 20
+#define COL_MODEL_CACHE_SIZE 64
+#define PSP_COL_PLANE_KB 192  // the planes' and grids' memory (CCollision::CalculateTrianglePlanes)
+#elif defined(PLATFORM_PSP)
+#define COL_MODEL_CACHE_SIZE 96
+#define PSP_COL_PLANE_KB 640
 #else
 #define COL_MODEL_CACHE_SIZE 50  // real name unknown
 #endif

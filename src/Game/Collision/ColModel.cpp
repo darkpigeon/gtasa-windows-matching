@@ -267,6 +267,11 @@ CCollisionData &CCollisionData::Copy(const CCollisionData &cCol)
     return *this;
 }
 
+#if defined(PLATFORM_PSP)
+extern int pspFreeHeapKB(void);
+extern unsigned int pspTimeUs(void);
+#endif
+
 void CCollisionData::CalculateTrianglePlanes()
 {
 #if defined(PLATFORM_PSP)
@@ -282,24 +287,42 @@ void CCollisionData::CalculateTrianglePlanes()
         m_nNoOfTriangles * sizeof(CColTrianglePlane) + sizeof(CColTrianglePlane) + sizeof(void *), 0);
 #endif
 
+#if defined(PLATFORM_PSP)
+    unsigned int start = pspTimeUs();
+#endif
     for (int32 i = 0; i < m_nNoOfTriangles; i++)
         m_pTrianglePlaneArray[i].Set(m_pTriCompressedVectorArray, m_pTriangleArray[i]);
 
 #if defined(PLATFORM_PSP)
-    *(CColGrid **)((uint8 *)m_pTrianglePlaneArray - 16) = PspBuildGrid();
+    CColGrid *g = PspBuildGrid();
+    *(CColGrid **)((uint8 *)m_pTrianglePlaneArray - 16) = g;
+    gPspColPlanes.bytes += PspPlaneBytes(m_nNoOfTriangles, g != NULL);
+    gPspColPlanes.count++;
+    gPspColPlanes.made++;
+    gPspColPlanes.madeTris += m_nNoOfTriangles;
+    if (g)
+        gPspColPlanes.grids++;
+    gPspColPlanes.madeUs += pspTimeUs() - start;
 #endif
 }
 
 #if defined(PLATFORM_PSP)
-#if defined(GTASA_PSP_LITE)
-extern int pspFreeHeapKB(void);
-#endif
+PspColPlaneStats gPspColPlanes;
+
+unsigned int PspPlaneBytes(int32 numTriangles, bool grid)
+{
+    return 16 + (numTriangles + 1) * sizeof(CColTrianglePlane) + sizeof(void *) +
+           (grid ? sizeof(CColGrid) + numTriangles * sizeof(uint16) : 0);
+}
+
 CColGrid *CCollisionData::PspBuildGrid()
 {
     if (m_nNoOfTriangles < 48 || !m_pTriangleArray || !m_pTriCompressedVectorArray)
         return NULL;
 #if defined(GTASA_PSP_LITE)
-    if (pspFreeHeapKB() < 2560)
+    // (was 2560 KB: the PSP-1000's heap has 1.1-1.5 MB free in play, so no model got its grid there and every test
+    // went through all its triangles. A grid is 1.2 KB and 2 bytes a triangle)
+    if (pspFreeHeapKB() < 640)
         return NULL;
 #endif
 
@@ -433,6 +456,8 @@ void CCollisionData::RemoveTrianglePlanes()
     {
         uint8 *base = (uint8 *)m_pTrianglePlaneArray - 16;
         CColGrid *g = *(CColGrid **)base;
+        gPspColPlanes.bytes -= PspPlaneBytes(m_nNoOfTriangles, g != NULL);
+        gPspColPlanes.count--;
         if (g)
             CMemoryMgr::Free(g);
         CMemoryMgr::Free(base);

@@ -408,7 +408,13 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   nothing reaches are left out of the link (-ffunction-sections, -fdata-sections, --gc-sections). pspsdk's
   linkfile.prx doesn't KEEP the module's export and stub tables, so the build links with a copy that does
   (linkfile_gc.prx in the build directory; without it the PSP can't start the module). The PSP-1000's code and constants went
-  from 5.4 MB to 4.4 MB: 1.1 MB more heap with the data dropped, the streaming's area takes it.
+  from 5.4 MB to 4.4 MB: 1.1 MB more heap with the data dropped, the streaming's area takes it. What every ped runs
+  each frame stays at -O2 (Task.cpp, TaskManager, TaskBasic, TaskGoTo, TaskCollisionResponse, EventGroup): 28 KB.
+- **Collision's triangle planes**: kept for up to 64 models in 192 KB on the PSP-1000 (96 in 640 KB on the full
+  build), the least recently tested let go of first, the 4 most recent always kept. It was a fixed 20 models, made
+  again (a malloc, each triangle's plane, the grid) whenever more were tested in a frame. The PSP-1000 built a model's
+  8x8 grid only with 2.5 MB of heap free, never the case in play, so each test went through every triangle; now with
+  640 KB. The heartbeat's `collision planes:` line gives what's kept and how many were made in the last 10 s.
 - **What the program carried and didn't use** (from the link map and the symbol sizes; the PSP-1000's program went
   from 7.9 MB to 7.5 MB, 479 KB more heap, the full build's 202 KB):
   - libvorbis and libogg, 222 KB of the PSP-1000's code and tables (their encoder's with them), for the tracks the

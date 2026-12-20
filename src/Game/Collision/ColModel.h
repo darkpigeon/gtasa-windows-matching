@@ -61,6 +61,16 @@ struct CColModelSection
 // Spatial 8x8 XY triangle grid for large ground/building collision models (after reVC-psp's CColGrid): stored out-of-band
 // 16 bytes before m_pTrianglePlaneArray so sizeof(CCollisionData) and SetLinkPtr remain untouched.
 #define COLGRID_MAX 8
+// the triangle planes (and grids) CCollision keeps for the models last tested: what they hold now, and what making
+// them has cost (the heartbeat's collision line takes the differences)
+struct PspColPlaneStats
+{
+    unsigned int bytes, count;                 // now
+    unsigned int made, madeTris, madeUs, grids;  // ever
+};
+extern PspColPlaneStats gPspColPlanes;
+unsigned int PspPlaneBytes(int32 numTriangles, bool grid);
+
 struct CColGrid
 {
     int32 numCells;

@@ -57,6 +57,8 @@ void PspSfxPendingStats(unsigned *pStarted, unsigned *pGaveUp, unsigned *pWaitMs
 #include "FrontEnd/menusystem.h"
 #include "FrontEnd/loadingscreen.h"
 #include "RwStuff/MemoryMgr.h"
+#include "Collision/ColModel.h"
+#include "Collision/Collision.h"
 #include "RwStuff/setup.h"
 #include "SaveLoad/pcsave.h"
 #include "Text/text.h"
@@ -1183,6 +1185,17 @@ static void PspLogHeartbeat()
         if (used + freeBytes && used > (used + freeBytes) / 10 * 9)
             pspLog("RenderWare arena: over 90%% used (rw_arena_kb in psp_settings.txt)\n");
         gPspArenaEvictions = 0;
+    }
+    {
+        // the collision's triangle planes (Collision.cpp's cache): what's kept, and how often they were made again in
+        // the last 10 s, at what cost
+        static PspColPlaneStats last;
+        const PspColPlaneStats &n = gPspColPlanes;
+        pspLog("collision planes: %u models' kept (%u KB of %u); last 10 s: %u made (%u triangles, %u with grids, "
+               "%u ms)\n",
+               n.count, n.bytes / 1024, (unsigned)PSP_COL_PLANE_KB, n.made - last.made, n.madeTris - last.madeTris,
+               n.grids - last.grids, (n.madeUs - last.madeUs) / 1000);
+        last = n;
     }
     CStreaming::PspLogRequests();
     {

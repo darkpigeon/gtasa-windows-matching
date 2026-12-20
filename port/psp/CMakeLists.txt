@@ -185,8 +185,12 @@ if(GTASA_PSP_SIZE)
   set(SIZE_DIRS Task Control FrontEnd Event EventHandler Interiors SaveLoad Clothes Text Weapons Objects Ragdoll
                 Bugstar win skeleton Network jpeg Audio)
   string(JOIN "|" SIZE_DIRS_RE ${SIZE_DIRS})
+  # (of those, what every ped runs each frame stays at -O2: the task manager and the tasks' base, walking and standing,
+  # collision responses, the event groups each ped's intelligence goes through)
+  set(SPEED_FILES Task/Task Task/TaskManager Task/TaskBasic Task/TaskGoTo Task/TaskCollisionResponse Event/EventGroup)
+  string(JOIN "|" SPEED_FILES_RE ${SPEED_FILES})
   foreach(source ${GAME_SOURCES})
-    if(source MATCHES "/src/Game/(${SIZE_DIRS_RE})/")
+    if(source MATCHES "/src/Game/(${SIZE_DIRS_RE})/" AND NOT source MATCHES "/src/Game/(${SPEED_FILES_RE})\\.cpp$")
       set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS -Os)
     endif()
   endforeach()
