@@ -1936,6 +1936,41 @@ void CEventDamage::ComputeDeathAnim(CPed *pPed, bool bAtGenerateEventStage)
             }
             else
                 m_nAnimId = ANIM_STD_KO_FRONT;
+#ifdef PLATFORM_PSP
+            // death_anims 1: where the shot hit picks the death, from ped.ifp's own: III's and VC's had one for each
+            // arm and leg, and SA's table still points all four of its KO directions at KO_shot_front, so gun
+            // deaths never looked at the hit. KO_shot_face and KO_shot_stom were only a melee kill's and a
+            // fight's; the spins (KO_spin_L/R) and side falls (KD_left/right) only explosions', heavy guns' and
+            // cars'. The chest keeps PC's choice
+            if (pspTune.deathAnims)
+            {
+                switch (m_eHitZone)
+                {
+                case PED_SPHERE_HEAD:
+                    m_nAnimId = ANIM_STD_KO_SHOT_FACE;
+                    fKnockDownForce = 0.0f;
+                    break;
+                case PED_SPHERE_MIDSECTION:
+                    m_nAnimId = ANIM_STD_KO_SHOT_STOMACH;
+                    fKnockDownForce = 0.0f;
+                    break;
+                case PED_SPHERE_UPPERARM_L:
+                    m_nAnimId = ANIM_STD_HIGHIMPACT_RIGHT;  // (KO_spin_L: the left shoulder knocked back)
+                    break;
+                case PED_SPHERE_UPPERARM_R:
+                    m_nAnimId = ANIM_STD_HIGHIMPACT_LEFT;  // (KO_spin_R)
+                    break;
+                case PED_SPHERE_LEG_L:
+                    m_nAnimId = ANIM_STD_SPINFORWARD_LEFT;  // (KD_left: the leg gone from under)
+                    break;
+                case PED_SPHERE_LEG_R:
+                    m_nAnimId = ANIM_STD_SPINFORWARD_RIGHT;  // (KD_right)
+                    break;
+                default:
+                    break;
+                }
+            }
+#endif
             break;
         case WEAPONTYPE_TEARGAS:
         case WEAPONTYPE_MOLOTOV:
