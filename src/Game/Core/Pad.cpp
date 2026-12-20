@@ -1567,24 +1567,23 @@ Int16 CPad::SniperModeLookUpDown(CPed *pPed)
 
     Int16 Stick, OtherStick;
 #if defined(PLATFORM_PSP)
-    // The PSP's controls give the right stick's up as the axis' plus (window_psp.cpp: R + triangle, L + the analog
-    // stick), as PC's free aim with a joypad (Process_AimWeapon, the third-person aim) wants it for up. The first-person
-    // aim (the sniper rifle, the camera, the rocket launchers, the others' first person: Process_M16_1stPerson,
-    // Process_Rocket) reads it the other way round, as a mouse moved down, so R + triangle looked down there. The right
-    // stick is turned round for them here; the analog stick (the left stick, up as minus) stays
-    Int16 RightY = NewState.RightStickY == -32768 ? 32767 : -NewState.RightStickY;
+    // The aim reads the stick's up as plus, in first person as in the third-person free aim, and the PSP's controls
+    // give the right stick that way (window_psp.cpp: R + triangle, L + the analog stick). The analog stick is the left
+    // stick, whose up is minus (walking forward): looking with it in first person (no movement there: the larger of
+    // the two sticks looks) turned the aim down for up. Its up is turned round here for the look
+    Int16 LeftY = NewState.LeftStickY == -32768 ? 32767 : -NewState.LeftStickY;
 #else
-    Int16 RightY = NewState.RightStickY;
+    Int16 LeftY = NewState.LeftStickY;
 #endif
     if (bSniperAimWithRightStick)
     {
-        Stick = RightY;
-        OtherStick = NewState.LeftStickY;
+        Stick = NewState.RightStickY;
+        OtherStick = LeftY;
     }
     else
     {
-        Stick = NewState.LeftStickY;
-        OtherStick = RightY;
+        Stick = LeftY;
+        OtherStick = NewState.RightStickY;
     }
 
     if (!CCamera::m_bUseMouse3rdPerson)
@@ -1723,7 +1722,12 @@ Int16 CPad::AimWeaponUpDown(CPed *pPed)
         return 0;
 
     Int16 RightStick = NewState.RightStickY;
+#if defined(PLATFORM_PSP)
+    // (as SniperModeLookUpDown: the analog stick's up, minus, turned round where it aims, a passenger's drive-by)
+    Int16 LeftStick = NewState.LeftStickY == -32768 ? 32767 : -NewState.LeftStickY;
+#else
     Int16 LeftStick = NewState.LeftStickY;
+#endif
 
     if (!CCamera::m_bUseMouse3rdPerson && pPed &&
         (pPed->m_pAttachToEntity ||
