@@ -119,7 +119,9 @@ void CShadows::Init()
 #if defined(GTASA_PSP_LITE)
     if (aPolyBunches == NULL)
     {
-        NumPolyBunches = pspTune.shadows >= 1 ? MAX_POLYBUNCHES : PSP_POLYBUNCHES_NO_SHADOWS;
+        NumPolyBunches = pspTune.shadows >= 1 ? MAX_POLYBUNCHES
+                         : pspTune.bloodPools ? PSP_POLYBUNCHES_BLOOD_POOLS
+                                              : PSP_POLYBUNCHES_NO_SHADOWS;
         aPolyBunches = new CPolyBunch[NumPolyBunches];
     }
     pEmptyBunchList = &aPolyBunches[0];
@@ -158,8 +160,10 @@ void CShadows::AddPermanentShadow(UInt8 Type, RwTexture *pTexture, CVector *pCoo
                                   float ShadowDepth, UInt32 Duration, float TextureScale)
 {
 #if defined(PLATFORM_PSP)
-    // shadows 0: keep oil slicks so gunfire can still ignite them, skip cosmetic blood/scorch ground decals
-    if (pspTune.shadows < 1 && Type != SHAD_TYPE_OIL && Type != SHAD_TYPE_SCRIPT_OIL)
+    // shadows 0: keep oil slicks so gunfire can still ignite them, skip cosmetic scorch ground decals; a dead ped's
+    // pool of blood and the bloody footprints from it stay with blood_pools 1
+    if (pspTune.shadows < 1 && Type != SHAD_TYPE_OIL && Type != SHAD_TYPE_SCRIPT_OIL &&
+        !(pspTune.bloodPools && pTexture == gpBloodPoolTex))
         return;
 #endif
     int32 C;
@@ -215,8 +219,10 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture, C
 {
 #if defined(PLATFORM_PSP)
     // shadows 0: skip projecting static light pools and pole/car decals onto world collision triangles
+    // (and blood pools with blood_pools 1, as AddPermanentShadow: a pool growing is one of these)
     if (pspTune.shadows < 1 && Type != SHAD_TYPE_OIL && Type != SHAD_TYPE_SCRIPT_OIL &&
-        Type != SHAD_TYPE_OIL_BURNING && Type != SHAD_TYPE_OIL_DONE_BURNING)
+        Type != SHAD_TYPE_OIL_BURNING && Type != SHAD_TYPE_OIL_DONE_BURNING &&
+        !(pspTune.bloodPools && pTexture == gpBloodPoolTex))
         return true;
 #endif
     Int16 ShadowNum;

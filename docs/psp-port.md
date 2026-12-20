@@ -204,7 +204,9 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
 `dead_body_limit` (12, the
 PSP-1000's 6; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `death_anims` (1 a gun death's
-animation from where the shot hit, below; 0 PC's); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
+animation from where the shot hit, below; 0 PC's); `blood_pools` (1 a dead ped's pool of blood, and the bloody
+footprints from it, even with `shadows 0`, which skips every other ground decal; the PSP-1000's poly bunches are 96
+then, not 48); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
 
 ## Camera-relative drawing

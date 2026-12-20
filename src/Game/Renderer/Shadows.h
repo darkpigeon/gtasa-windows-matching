@@ -32,6 +32,7 @@ enum
 #define MAX_PERMANENT_SHADOWS 48  // real name unknown
 #define MAX_POLYBUNCHES 360  // real name unknown
 #define PSP_POLYBUNCHES_NO_SHADOWS 48
+#define PSP_POLYBUNCHES_BLOOD_POOLS 96  // (shadows 0 with blood_pools 1: oil and the blood pools, each a few)
 #define MAX_POLYBUNCH_POINTS 7  // real name unknown
 // the time step of PC's 25 fps frame: a vehicle's or its lights' shadow is cached as a static one only below a frame's
 // worth of that time step of movement (StoreShadowForVehicle, StoreCarLightShadow, #4956)

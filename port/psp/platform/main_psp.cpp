@@ -411,6 +411,7 @@ static void TuneDefaults(PspTune *t)
     t->mipSlope = 0.05f;
     t->gore = 2;
     t->deathAnims = 1;
+    t->bloodPools = 1;
     t->logMode = 1;
 }
 
@@ -471,6 +472,7 @@ static const TuneKey tuneKeys[] = {
     {"music_buffer_kb", NULL, &pspTune.musicBufferKB, "the music's buffer, in KB: three pieces of this size are kept while the sound is on (the PSP-1000's default 48, a quarter of a second each; the other's 384, as PC). Smaller leaves more memory for the streamed models; if the radio stutters or repeats a bit while the game loads, make it bigger (96 was the PSP-1000's before). 16 to 384"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
     {"gore", NULL, &pspTune.gore, "2 a killing shot from a Desert Eagle, shotgun, rifle or minigun, or an explosion, can take off an arm or a leg as well as the head (PC's choice of part, which PC never showed), and the arm or leg flies off and lies there for up to 15 s (at most 8 at once, outdoors; not the player's); 1 PC's: only heads come off; 0 nothing comes off"},
+    {"blood_pools", NULL, &pspTune.bloodPools, "1 a dead ped's pool of blood (and the bloody footprints from it) even with shadows 0, which turns off every other ground decal; 0 none with shadows 0. With shadows 1 or 2 they're always there"},
     {"death_anims", NULL, &pspTune.deathAnims, "1 a gun death's animation follows where the shot hit, from SA's own animations: the head falls back clutching the face, the stomach doubles over, an arm spins the ped round, a leg drops it to that side (as GTA III's and Vice City's limb deaths; SA has no animations of its own for those and always used one); 0 PC's"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/cross/square/circle aim (the right stick up/down/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; L tapped twice is L1 (the camera behind, held: the stats); 0 the buttons stay themselves with R and L, and one tap of L is L1"},

@@ -56,7 +56,8 @@ struct PspTune
     int sfxCacheKB;         // the sound effect cache (sfxcache.h): -1 the build's choice, 0 whole banks (PC's way), or KB
     int loadingMusic;       // 1 the loading tune, 0 none (its two halves not read into the sound slots either)    // 1 the loading screens' pictures (loadscs.txd), 0 black with the bar
     int gore;
-    int deathAnims;         // 1: a gun death's animation from where the shot hit (Events.cpp)               // 0 nothing comes off, 1 PC's (heads), 2 arms and legs too, flying off as pieces
+    int deathAnims;
+    int bloodPools;         // 1: dead peds' pools of blood even with shadows 0 (Shadows.cpp)         // 1: a gun death's animation from where the shot hit (Events.cpp)               // 0 nothing comes off, 1 PC's (heads), 2 arms and legs too, flying off as pieces
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
                             // looks behind
 };
