@@ -193,8 +193,11 @@ In the menus the pad is plain (L is L1). The prompts show PlayStation buttons wi
 ## psp_settings.txt
 
 In `User Files`, written with its help at the first start (and again, with the values you had, when a new version
-adds keys); restart the game after editing it. The defaults are for a steady 30 fps on a PSP-2000/3000 (20 on the
-PSP-1000):
+adds keys); restart the game after editing it. The defaults are for a steady 30 fps on a PSP-2000/3000. The PSP-1000's
+are the ones its runs settled on: `draw_distance` 300, `min_draw_distance` 125, `lod_scale` 1.2, `ped_density` 0.5,
+`car_density` 0.3, `shadows` 1, `particles` 1, `car_reflections` 0, `audio_rate` 22050, `spare_kb` 438, `fps_target`
+30, `fps_counter` 1, `compact_vertices` 0, `rw_arena_kb` 32, `dead_body_limit` 12, `mip_bias` 0, `extra_memory` 1,
+`hide_wires` 1, `music_buffer_kb` 48 (auto quality lowers the distance and the detail when it must):
 
 `draw_distance`, `min_draw_distance` (auto quality's floor), `lod_scale`, `ped_density`, `car_density`, `shadows` (0
 off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `car_reflections`, `heat_haze`,
@@ -202,8 +205,7 @@ off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
-`dead_body_limit` (12, the
-PSP-1000's 6; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `death_anims` (1 a gun death's
+`dead_body_limit` (12; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `death_anims` (1 a gun death's
 animation from where the shot hit, below; 0 PC's); `far_ai`, `far_collision`, `far_freeze`, `camera_reuse`, `fx_budget`,
 `car_occupants` (the busy-scene cuts, below); `blood_pools` (1 a dead ped's pool of blood, and the bloody
 footprints from it, even with `shadows 0`, which skips every other ground decal; the PSP-1000's poly bunches are 96

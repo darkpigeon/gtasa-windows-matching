@@ -334,19 +334,21 @@ int __wrap_sceIoWrite(SceUID fd, const void *data, SceSize size)
 static void TuneDefaults(PspTune *t)
 {
 #ifdef GTASA_PSP_LITE
-    t->drawDistance = 200.0f;
-    t->lodScale = 0.7f;
-    t->minDrawDistance = 120.0f;
+    // (the user's settings from runs on a PSP-1000, 2026-12-20; auto_quality brings the distance and the detail down
+    // when the frames or the streaming's memory can't keep up)
+    t->drawDistance = 300.0f;
+    t->lodScale = 1.2f;
+    t->minDrawDistance = 125.0f;
     t->pedDensity = 0.5f;
-    t->carDensity = 0.5f;
-    t->shadows = 0;
-    t->particles = 0;
+    t->carDensity = 0.3f;
+    t->shadows = 1;
+    t->particles = 1;
     t->carReflections = 0;
     t->spareKB = 438;  // (sfx_cache_kb 1536's, before)
     t->audioRate = 22050;
     t->streamingKB = 0;
-    t->fpsTarget = 20;
-    t->deadBodyLimit = 6;
+    t->fpsTarget = 30;
+    t->deadBodyLimit = 12;
 #else
     t->drawDistance = 350.0f;
     t->lodScale = 1.0f;
@@ -370,10 +372,15 @@ static void TuneDefaults(PspTune *t)
     t->autoQuality = 1;
     t->halfRateHud = 1;
     t->showFps = 0;
+#ifdef GTASA_PSP_LITE
+    t->fpsCounter = 1;
+    t->compactVertices = 0;
+#else
     t->fpsCounter = 0;
+    t->compactVertices = 1;
+#endif
     t->cpuMhz = 333;
     t->vsync = 1;
-    t->compactVertices = 1;
     t->cutouts = 1;
     t->shareTextures = 1;
     t->vramTextures = 1;
@@ -399,7 +406,7 @@ static void TuneDefaults(PspTune *t)
     t->sfxCacheKB = -1;
     t->hideWires = 1;
     t->musicBufferKB = 48;
-    t->mipBias = -1.0f;
+    t->mipBias = 0.0f;
 #else
     t->extraMemory = 0;
     t->sfxCacheKB = -1;
