@@ -1603,9 +1603,13 @@ void DrawClippedRange(const RwPspInstance *inst, const uint16_t *idx, unsigned i
     uint16_t *keep = wantKeep
                          ? (uint16_t *)rwPspFrameMemory(wantKeep * 3 * sizeof(uint16_t) + 16, RWPSP_LIST_CLIP)
                          : NULL;
-    unsigned int maxClipVerts = wantCut * 18 < 512 ? wantCut * 18 : 512;
-    if (maxClipVerts < 30)
-        maxClipVerts = 30;
+    // (a cut triangle makes at most 18 vertices: 5 planes leave an octagon, 6 triangles. The pieces go in blocks of
+    // up to 32 triangles' worth, drawn as each fills: one block of 512 vertices was all there was, and the cut
+    // triangles past its 17th were dropped, a big piece of ground or road beside and under the camera missing, its
+    // triangles reaching out of the guard band, more of them the lower the camera)
+    const unsigned int MAX_CUT_VERTICES = 18, BLOCK_VERTICES = 32 * MAX_CUT_VERTICES;
+    unsigned int cutLeft = wantCut;
+    unsigned int maxClipVerts = cutLeft * MAX_CUT_VERTICES < BLOCK_VERTICES ? cutLeft * MAX_CUT_VERTICES : BLOCK_VERTICES;
     uint8_t *clipped = (uint8_t *)rwPspFrameMemory(maxClipVerts * inst->stride, RWPSP_LIST_CLIP);
     if (!clipped || (wantKeep && !keep))
         return;
@@ -1631,7 +1635,22 @@ void DrawClippedRange(const RwPspInstance *inst, const uint16_t *idx, unsigned i
             keep[numKeep++] = i0;
             keep[numKeep++] = i1;
             keep[numKeep++] = i2;
-        } else if (numClipped + 30 <= maxClipVerts) {
+        } else {
+            if (numClipped + MAX_CUT_VERTICES > maxClipVerts) {
+                if (numClipped) {
+                    rwPspDrawArray(GU_TRIANGLES, inst->vtype & ~GU_INDEX_BITS, (int)numClipped, NULL, clipped);
+                    rwPspTriangles += numClipped / 3;
+                    numClipped = 0;
+                }
+                maxClipVerts = cutLeft == 0                                    ? MAX_CUT_VERTICES
+                               : cutLeft * MAX_CUT_VERTICES < BLOCK_VERTICES ? cutLeft * MAX_CUT_VERTICES
+                                                                            : BLOCK_VERTICES;
+                clipped = (uint8_t *)rwPspFrameMemory(maxClipVerts * inst->stride, RWPSP_LIST_CLIP);
+                if (!clipped)
+                    break;
+            }
+            if (cutLeft)
+                cutLeft--;
             const uint8_t *v0 = inst->vertices + i0 * inst->stride;
             const uint8_t *v1 = inst->vertices + i1 * inst->stride;
             const uint8_t *v2 = inst->vertices + i2 * inst->stride;
@@ -1642,7 +1661,7 @@ void DrawClippedRange(const RwPspInstance *inst, const uint16_t *idx, unsigned i
         rwPspDrawArray(GU_TRIANGLES, inst->vtype, (int)numKeep, keep, inst->vertices);
         rwPspTriangles += numKeep / 3;
     }
-    if (numClipped) {
+    if (numClipped && clipped) {
         rwPspDrawArray(GU_TRIANGLES, inst->vtype & ~GU_INDEX_BITS, (int)numClipped, NULL, clipped);
         rwPspTriangles += numClipped / 3;
     }

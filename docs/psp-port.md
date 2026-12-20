@@ -303,7 +303,8 @@ From its librw PSP backend and `skel/psp/`, where they fit SA's code:
 - models in the GE's vertex layout (bytes for normals), made once at the first draw;
 - hardware skinning in batches of at most 8 bones;
 - CPU clipping of what the GE would drop (a corner behind the camera or outside its 4096-pixel drawing area): the
-  holes in the ground near the camera;
+  holes in the ground near the camera (the cut pieces drawn in blocks as each fills: one block of 512 vertices
+  dropped a mesh's cut triangles past the first 17 or so, a big piece of pavement beside a low camera missing);
 - the material and light maths on the GE (its `setMaterialLighting`);
 - the memory guard, the streaming budget from the free heap, `sinf`/`cosf`'s range reduction, the frame profiler,
   auto quality, `psp_settings.txt`, the PSP-1000 build with smaller budgets;
