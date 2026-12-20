@@ -761,6 +761,19 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     RwObject *pRwObject = pModelInfo->GetRwObject();
     CEntity *pLod = pEntity->GetLod();
     float fadeDist = LOD_FADE_LENGTH;
+#if defined(PLATFORM_PSP)
+    // A model with a LOD is measured from its LOD's centre (SetupEntityVisibility), so a big piece of ground or road,
+    // whose LOD covers a wide stretch, was out of its own range with the camera on top of it once lod_scale was under
+    // PC's (0.7: a hundred metres or so), and the LOD's flat, blurred ground was drawn under the player. The distance
+    // is the nearer of that and the camera's to the model's own bounds
+    if (pLod != NULL)
+    {
+        CVector own = pEntity->GetPosition() - ms_vecCameraPosition;
+        float surface = own.Magnitude() - pModelInfo->GetColModel().GetBoundRadius();
+        if (surface < dist)
+            dist = surface > 0.0f ? surface : 0.0f;
+    }
+#endif
     float lodDist =
         CMaths::Min(pModelInfo->GetLodDistance(), ms_fFarClipPlane + pModelInfo->GetColModel().GetBoundRadius());
 #if defined(PLATFORM_PSP) && defined(GTASA_PSP_LITE)

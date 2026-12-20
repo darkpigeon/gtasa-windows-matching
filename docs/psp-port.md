@@ -474,6 +474,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
 - **The 85 m LOD cap by the entity's own distance**: the PSP-1000's cap on a LOD'd entity's distance (85 m) was
   checked against the LOD's centre, as the game measures it, so a long road or a big building whose LOD's centre
   was over 85 m away kept its LOD with the camera on it. Within 60 m of its own bounds an entity has PC's distance.
+- **A LOD'd entity measured from its own bounds too**: the game measures a model with a LOD from its LOD's centre,
+  and with `lod_scale` under PC's (0.7) a big piece of ground or road was out of its range with the camera on top of
+  it: its LOD's flat, blurred ground was drawn under the player. Its distance is the nearer of the LOD's and the
+  camera's to its own bounds (both builds).
 - **Screenshots**: L + R + SELECT saves the next frame shown to User Files/shotNNN.bmp (480x272, the frame buffer's
   565 as 24-bit), for comparing a real PSP's picture with PPSSPP's.
 - **Tracks with the sound off** (`audio 0`): a cutscene's or beat track's preload is ready at once and ends when it's
