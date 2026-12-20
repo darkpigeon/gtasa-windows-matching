@@ -80,7 +80,8 @@ pspconv "C:\Games\GTA San Andreas" D:\sanandreas.cso lite   # a CSO for a PSP-10
 ```
 
 Options: `lite` (the PSP-1000: its EBOOT, 64-pixel textures with 16 colours, 64 kbit/s radio), `--textures 64|128|256`
-(the models' textures' largest side), `--ui 128|256|512` (the fonts', HUD's, menus' and loading screens'),
+(the models' textures' largest side), `--ui 128|256|512` (the fonts', HUD's, menus' and loading screens', their own
+choice in the window too: the models' size doesn't change them),
 `--colours 16|256`, `--no-mips`, `--no-model-packing`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
 1.5 GB smaller), `--bitrate 64|80|96|128` (the radio's MP3s; 80 is about 95 MB smaller than the default 96, 64 about 190 MB; the window offers the same four), `--threads N`, `--eboot <file>`, `--assets <folder>|none`, `--iso`, `--cso`.
 
