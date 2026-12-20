@@ -298,9 +298,32 @@ void CPed::SpawnFlyingComponent(int32 index, int8 dirn)
 {
 #ifdef PLATFORM_PSP
     // (on screen and near: a far or crowded ped's bones can be a few frames old, crowd_mode)
-    if (pspTune.gore < 2 || CObject::nNoTempObjects >= MAX_TEMP_OBJECTS || CGame::currArea != AREA_MAIN_MAP ||
-        m_pRwObject == NULL || RwObjectGetType(m_pRwObject) != rpCLUMP || !IsClumpSkinned((RpClump *)m_pRwObject) ||
-        !GetIsOnScreen() || (TheCamera.GetPosition() - GetPosition()).MagnitudeSqr() > 40.0f * 40.0f)
+    const char *why = NULL;
+    if (pspTune.gore < 2)
+        why = "gore isn't 2";
+    else if (CObject::nNoTempObjects >= MAX_TEMP_OBJECTS)
+        why = "too many temporary objects";
+    else if (CGame::currArea != AREA_MAIN_MAP)
+        why = "indoors";
+    else if (m_pRwObject == NULL || RwObjectGetType(m_pRwObject) != rpCLUMP || !IsClumpSkinned((RpClump *)m_pRwObject))
+        why = "no skinned model";
+    else if (!GetIsOnScreen())
+        why = "off screen";
+    else if ((TheCamera.GetPosition() - GetPosition()).MagnitudeSqr() > 40.0f * 40.0f)
+        why = "over 40 m away";
+    static int logged;
+    if (logged < 20)
+    {
+        logged++;
+        uint8 b = PspLostBit(index);
+        const char *part = b == PSP_LOST_ARM_L   ? "left arm"
+                           : b == PSP_LOST_ARM_R ? "right arm"
+                           : b == PSP_LOST_LEG_L ? "left leg"
+                           : b == PSP_LOST_LEG_R ? "right leg"
+                                                 : "part";
+        pspLog("gore: a ped's %s came off%s%s\n", part, why ? ", no flying piece: " : "", why ? why : "");
+    }
+    if (why)
         return;
     uint8 bit = PspLostBit(index);
     int32 numTags;

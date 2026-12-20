@@ -60,6 +60,9 @@
 #include "../Vehicles/Vehicle.h"
 // PED_LOCAL_DIR_*, for the hit directions
 #include "../Task/TaskBasic.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 
 CInformFriendsEvent CInformFriendsEventQueue::ms_informFriendsEvents[MAX_QUEUE_SIZE];
 
@@ -1602,6 +1605,37 @@ void CEventDamage::ProcessDamage(CPed *pPed) const
 {
     int iBodyPartToRemove = 0;
     ComputeBodyPartToRemove(iBodyPartToRemove);
+#ifdef PLATFORM_PSP
+    // gore 2: PC's guns only take off a part on an instant kill, and an instant kill from a gun is only ever a shot
+    // to the head (ComputeWillForceDeath), so its arms and legs (ComputeBodyPartToRemove) never came off. Here any
+    // killing shot from the same heavy guns takes off the arm or leg it hit, as GTA III's did
+    if (iBodyPartToRemove == 0 && pspTune.gore >= 2 && m_pedDamageResponse.m_bKilled)
+    {
+        switch (m_eWeaponUsed)
+        {
+        case WEAPONTYPE_DESERT_EAGLE:
+        case WEAPONTYPE_SHOTGUN:
+        case WEAPONTYPE_SAWNOFF_SHOTGUN:
+        case WEAPONTYPE_SPAS12_SHOTGUN:
+        case WEAPONTYPE_AK47:
+        case WEAPONTYPE_M4:
+        case WEAPONTYPE_COUNTRYRIFLE:
+        case WEAPONTYPE_SNIPERRIFLE:
+        case WEAPONTYPE_MINIGUN:
+            switch (m_eHitZone)
+            {
+            case PED_SPHERE_UPPERARM_L: iBodyPartToRemove = PED_UPPERARML; break;
+            case PED_SPHERE_UPPERARM_R: iBodyPartToRemove = PED_UPPERARMR; break;
+            case PED_SPHERE_LEG_L: iBodyPartToRemove = PED_UPPERLEGL; break;
+            case PED_SPHERE_LEG_R: iBodyPartToRemove = PED_UPPERLEGR; break;
+            default: break;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+#endif
     if (iBodyPartToRemove)
         pPed->RemoveBodyPart(iBodyPartToRemove, m_iPedHitDir);
 }

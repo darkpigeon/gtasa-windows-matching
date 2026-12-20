@@ -368,6 +368,9 @@ small-memory machine) to the PSP. Those that fit SA's code:
   from the piece in CObject::Render; a temporary object with III's body part collision (MODELID_BODYPART_1/2, still in
   SA), 15 s, at most 8, outdoors and within 40 m of the camera, not the player's. It touches only the ground and
   buildings (CPhysical's sector lists). `gore 1` is PC's, `gore 0` no part comes off (CLocalisation::ShootLimbs).
+  PC's guns only take a part off on an instant kill, and a gun's instant kill is only ever a head shot
+  (ComputeWillForceDeath), so its arms and legs only came off in explosions: with `gore 2` any killing shot from those
+  guns takes off the arm or leg it hit (CEventDamage::ProcessDamage). The log has a `gore:` line for the first 20.
 - **4-bit ADPCM sound effects** (`port/psp/common/sfxadpcm.h`, `AEPCBankLoader.cpp`, `AEStaticChannel_PC.cpp`; its
   d7460e3, c6de0b9, 20a688e): the converter's packs; the banks stay compressed in memory and are decoded where SA
   copies a sound into a channel's buffer (any sample is one 128-sample block away).
