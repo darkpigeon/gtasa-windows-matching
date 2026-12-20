@@ -1,5 +1,8 @@
 #include "localisation.h"
 #include "../FrontEnd/Frontend.h"
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+#endif
 
 bool8 CLocalisation::frenchGame;
 bool8 CLocalisation::germanGame;
@@ -87,6 +90,10 @@ bool8 CLocalisation::ShootLimbs()
 {
     if (!nastyGame)
         return false;
+#ifdef PLATFORM_PSP
+    if (pspTune.gore == 0)  // (gore in psp_settings.txt)
+        return false;
+#endif
     return true;
 }
 

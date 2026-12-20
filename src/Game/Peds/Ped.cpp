@@ -247,6 +247,9 @@ CPed::CPed(uint32 pedType)
     m_nPedFlags.bRenderPedInCar = true;
     m_nPedFlags.bUpdateAnimHeading = false;
     m_nPedFlags.bRemoveHead = false;
+#ifdef PLATFORM_PSP
+    m_pspLostParts = 0;
+#endif
     m_nPedFlags.bFiringWeapon = false;
     m_nPedFlags.bHasACamera = (CGeneral::GetRandomNumber() & 3) == 0;
     m_nPedFlags.bPedIsBleeding = false;
@@ -3841,6 +3844,11 @@ void CPed::PreRenderAfterTest()
             RwMatrixScale(pMatrix, &vZero, rwCOMBINEPRECONCAT);
         }
     }
+#ifdef PLATFORM_PSP
+    // gore 2: the arms and legs gone (PedFight.cpp's RemoveBodyPart), their bones shrunk to nothing, as the head's
+    if (m_pspLostParts & PSP_LOST_LIMBS)
+        PspHideLostLimbs(pHierarchy);
+#endif
 
     RwV3d axis = {0.0f, 0.0f, 1.0f};
     float angleWobble;
@@ -3933,6 +3941,12 @@ void CPed::PreRenderAfterTest()
 
         g_fx.AddBlood(pos, vel, 16, m_lightingFromCollision);
     }
+#ifdef PLATFORM_PSP
+    // and from a lost arm's shoulder or leg's hip, the same way
+    if ((m_pspLostParts & PSP_LOST_LIMBS) && GetPedState() != PED_DEAD && !m_nPedFlags.bIsDyingStuck &&
+        (CTimer::m_FrameCounter & 7) > 3)
+        PspBleedFromLostLimbs();
+#endif
 
     if (CWeather::Rain > 0.3f && TheCamera.SoundDistUp > 15.0f && !m_nPedFlags.bInVehicle &&
         CGame::currArea == AREA_MAIN_MAP && GetPosition().z < 900.0f && !CCullZones::CamNoRain())

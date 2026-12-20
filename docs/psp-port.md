@@ -203,7 +203,7 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
 (333, or 222 for the battery), `vsync`; and the optimisations below, each 1 (on) or 0: `compact_vertices`, `cutouts`,
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
 `dead_body_limit` (12, the
-PSP-1000's 6; 0 no limit); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
+PSP-1000's 6; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
 
 ## Camera-relative drawing
@@ -358,6 +358,16 @@ small-memory machine) to the PSP. Those that fit SA's code:
   against the C routine on test values and timed; one that disagrees or isn't faster stays off (`vfpu:` in the log).
 - **A dead body limit** (`Population.cpp`; its 3b64a52, d955da4): past `dead_body_limit`, an off-screen body is
   removed, else the longest dead fades out.
+- **Limbs come off** (`gore`, after darkpigeon's reVC-psp gore branch, III's flying limbs): PC already picks an arm or a
+  leg for a killing shot from a Desert Eagle, shotgun, rifle or minigun, or an explosion (CEventDamage::
+  ComputeBodyPartToRemove), but CPed keeps only that part (m_nLimbRemoveIndex) and draws only a lost head. With
+  `gore 2` (the default) the parts gone are kept in CPed's padding byte at 0x755 (m_pspLostParts; the layout doesn't
+  change) and their bones shrunk to nothing in PreRenderAfterTest, blood comes from the shoulder or hip while the ped
+  dies, and a lost head stays lost when a limb comes off after it. The arm or leg flies off (CPed::
+  SpawnFlyingComponent, empty in SA): another instance of the ped's model, every bone shrunk but the limb's, posed
+  from the piece in CObject::Render; a temporary object with III's body part collision (MODELID_BODYPART_1/2, still in
+  SA), 15 s, at most 8, outdoors and within 40 m of the camera, not the player's. It touches only the ground and
+  buildings (CPhysical's sector lists). `gore 1` is PC's, `gore 0` no part comes off (CLocalisation::ShootLimbs).
 - **4-bit ADPCM sound effects** (`port/psp/common/sfxadpcm.h`, `AEPCBankLoader.cpp`, `AEStaticChannel_PC.cpp`; its
   d7460e3, c6de0b9, 20a688e): the converter's packs; the banks stay compressed in memory and are decoded where SA
   copies a sound into a channel's buffer (any sample is one 128-sample block away).

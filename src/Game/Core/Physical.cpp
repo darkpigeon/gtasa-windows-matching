@@ -1726,6 +1726,9 @@ bool CPhysical::ProcessShiftSectorList(Int32 x, Int32 y)
     CSector &sector = CWorld::GetSector(x, y);
     CRepeatSector &rsector = CWorld::GetRepeatSector(x, y);
 
+#ifdef PLATFORM_PSP
+    bool pspLimb = PspIsFlyingLimb(this);
+#endif
     while (count--)
     {
         switch (count)
@@ -1749,6 +1752,11 @@ bool CPhysical::ProcessShiftSectorList(Int32 x, Int32 y)
         {
             CEntity *pEntity = (CEntity *)pNode->GetPtr();
             pNode = pNode->GetNextPtr();
+#ifdef PLATFORM_PSP
+            // a flying limb (gore 2, PedFight.cpp) touches only the ground and buildings
+            if (pspLimb ? !pEntity->GetIsTypeBuilding() : PspIsFlyingLimb(pEntity))
+                continue;
+#endif
 
             bSwitchOffCol = false;
             bSkipTest = false;
@@ -3505,6 +3513,9 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
     CSector &sector = CWorld::GetSector(x, y);
     CRepeatSector &rsector = CWorld::GetRepeatSector(x, y);
 
+#ifdef PLATFORM_PSP
+    bool pspLimb = PspIsFlyingLimb(this);
+#endif
     while (count--)
     {
         switch (count)
@@ -3528,6 +3539,11 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
         {
             CEntity *pEntity = (CEntity *)pNode->GetPtr();
             pNode = pNode->GetNextPtr();
+#ifdef PLATFORM_PSP
+            // a flying limb (gore 2, PedFight.cpp) touches only the ground and buildings
+            if (pspLimb ? !pEntity->GetIsTypeBuilding() : PspIsFlyingLimb(pEntity))
+                continue;
+#endif
             bIsTouching = true;
 
             if (pEntity->GetUsesCollision() && pEntity != this &&
@@ -4134,6 +4150,10 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(CRepeatSector *pSectorList)
         {
             CEntity *pEntity = (CEntity *)pNode->GetPtr();
             pNode = pNode->GetNextPtr();
+#ifdef PLATFORM_PSP
+            if (PspIsFlyingLimb(pEntity))
+                continue;  // (a flying limb touches only the ground and buildings, PedFight.cpp)
+#endif
 
             // a lamp post that's already been knocked over (leaning more than ~49 degrees) is skipped
             bool bKnockedOverLampPost = false;

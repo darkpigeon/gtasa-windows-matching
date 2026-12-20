@@ -23,6 +23,19 @@ class CAnimBlendAssociation;
 #include "PedType.h"
 
 class CPtrList;
+#ifdef PLATFORM_PSP
+// CPed::m_pspLostParts' bits: the parts gone (gore 2, PedFight.cpp)
+#define PSP_LOST_HEAD 0x01
+#define PSP_LOST_ARM_L 0x02
+#define PSP_LOST_ARM_R 0x04
+#define PSP_LOST_LEG_L 0x08
+#define PSP_LOST_LEG_R 0x10
+#define PSP_LOST_LIMBS (PSP_LOST_ARM_L | PSP_LOST_ARM_R | PSP_LOST_LEG_L | PSP_LOST_LEG_R)
+// a flying arm or leg (CPed::SpawnFlyingComponent): a temporary object with a body part's collision. It only touches
+// the ground (CPhysical's collision lists)
+bool PspIsFlyingLimb(const class CEntity *pEntity);
+#endif
+
 class CPedIntelligence;
 class CPlayerPedData;
 class CPedStats;
@@ -389,6 +402,11 @@ public:
     uint32 m_nAttackTimer;  // 0x74c
     UInt32 m_nTimeOfDeath;  // 0x750
     int8 m_nLimbRemoveIndex;  // 0x754
+#ifdef PLATFORM_PSP
+    // gore 2: the parts gone (PSP_LOST_*, PedFight.cpp), in the padding before m_MoneyCarried. PC keeps one part,
+    // m_nLimbRemoveIndex, and draws only a lost head
+    uint8 m_pspLostParts;  // 0x755
+#endif
     UInt16 m_MoneyCarried;  // 0x756
     float m_wobble;  // 0x758
     float m_wobbleSpeed;  // 0x75c
@@ -553,6 +571,10 @@ public:
     void SetKindaStayInSamePlaceFlag(bool bValue) { m_nPedFlags.bKindaStayInSamePlace = bValue; }
     void RemoveBodyPart(int32 index, int8 dirn);
     void SpawnFlyingComponent(int32 index, int8 dirn);
+#ifdef PLATFORM_PSP
+    void PspHideLostLimbs(struct RpHAnimHierarchy *pHierarchy);  // (PedFight.cpp)
+    void PspBleedFromLostLimbs();
+#endif
     uint8 DoesLOSBulletHitPed(CColPoint &colPoint);
     uint8 IsPedHeadAbovePos(float fTestHeight);
     void SetHeadingRate(float fRate) { m_fHeadingChangeRate = fRate; }

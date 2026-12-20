@@ -409,6 +409,7 @@ static void TuneDefaults(PspTune *t)
 #endif
     t->mipMode = 1;
     t->mipSlope = 0.05f;
+    t->gore = 2;
     t->logMode = 1;
 }
 
@@ -468,6 +469,7 @@ static const TuneKey tuneKeys[] = {
     {"mip_bias", &pspTune.mipBias, NULL, "the textures' detail level bias: the PSP picks one mipmap level for a whole triangle, so a strip of pavement or wall seen edge-on went flat, one colour, as if its texture were missing. -1 sharper (default), 0 as the PSP picks it (smoother far away, flat strips at some angles), -2 sharper still (more shimmer far away). -4 to 2"},
     {"music_buffer_kb", NULL, &pspTune.musicBufferKB, "the music's buffer, in KB: three pieces of this size are kept while the sound is on (the PSP-1000's default 48, a quarter of a second each; the other's 384, as PC). Smaller leaves more memory for the streamed models; if the radio stutters or repeats a bit while the game loads, make it bigger (96 was the PSP-1000's before). 16 to 384"},
     {"loading_music", NULL, &pspTune.loadingMusic, "0 no music while the game loads (its two halves aren't read from the Memory Stick either), 1 PC's loading tune"},
+    {"gore", NULL, &pspTune.gore, "2 a killing shot from a Desert Eagle, shotgun, rifle or minigun, or an explosion, can take off an arm or a leg as well as the head (PC's choice of part, which PC never showed), and the arm or leg flies off and lies there for up to 15 s (at most 8 at once, outdoors; not the player's); 1 PC's: only heads come off; 0 nothing comes off"},
     {"settings_version", NULL, &pspTune.settingsVersion, "this file's version (leave it as it is: the game updates the old defaults of an older file)"},
     {"aim_buttons", NULL, &pspTune.aimButtons, "1 on foot: with a gun, R + triangle/cross/square/circle aim (the right stick up/down/left/right), only R + L fires, with a gun, fists or a melee weapon R + d-pad left/right switch targets and R + d-pad down crouches; L + square looks behind; L tapped twice is L1 (the camera behind, held: the stats); 0 the buttons stay themselves with R and L, and one tap of L is L1"},
 };
@@ -551,6 +553,8 @@ void pspLoadTune(void)
     if (pspTune.fpsTarget != 20) pspTune.fpsTarget = 30;
     if (pspTune.cpuMhz != 222 && pspTune.cpuMhz != 266) pspTune.cpuMhz = 333;
     if (pspTune.deadBodyLimit < 0) pspTune.deadBodyLimit = 0;
+    if (pspTune.gore < 0) pspTune.gore = 0;
+    if (pspTune.gore > 2) pspTune.gore = 2;
     if (pspTune.musicBufferKB < 16) pspTune.musicBufferKB = 16;
     if (pspTune.mipSlope < 0.01f) pspTune.mipSlope = 0.01f;
     if (pspTune.mipSlope > 0.5f) pspTune.mipSlope = 0.5f;

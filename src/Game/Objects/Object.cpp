@@ -144,6 +144,12 @@ CObject::~CObject()
 
     CRadar::ClearBlipForEntity(BLIPTYPE_OBJECT, CPools::GetObjectPool().GetIndex(this));
 
+#ifdef PLATFORM_PSP
+    {
+        extern void PspForgetFlyingLimb(CObject *pObj);
+        PspForgetFlyingLimb(this);  // (a flying limb's slot, PedFight.cpp)
+    }
+#endif
     if (m_nParentModelIndex != -1)
         CModelInfo::GetModelInfo(m_nParentModelIndex)->RemoveRef();
 
@@ -716,6 +722,15 @@ void CObject::Render()
     // with culling off around it. Its lighting is SpawnFlyingComponent's bLightObject (Automobile.cpp).
     bool bCarPart = false;
     void *savedCullMode = NULL;
+
+#ifdef PLATFORM_PSP
+    // a flying limb (gore 2): its bones where the piece is now (PedFight.cpp)
+    if (ObjectCreatedBy == TEMP_OBJECT && m_pRwObject && RwObjectGetType(m_pRwObject) == rpCLUMP)
+    {
+        extern void PspFlyingLimbPose(CObject *pObj);
+        PspFlyingLimbPose(this);
+    }
+#endif
 
     if (m_nParentModelIndex != -1 && ObjectCreatedBy == TEMP_OBJECT && m_nObjectFlags.bParentIsACar)
     {

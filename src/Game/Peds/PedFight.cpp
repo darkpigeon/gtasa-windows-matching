@@ -28,6 +28,17 @@
 
 #include "../RwStuff/VisibilityPlugins.h"
 #include "../RwStuff/handy.h"
+#ifdef PLATFORM_PSP
+#include "../Objects/Object.h"
+#include "../Objects/CutsceneObject.h"
+#include "../Core/World.h"
+#include "../Core/Camera.h"
+#include "../Core/Pools.h"
+#include "../Core/Game.h"
+#include "../Effects/fx.h"
+#include "../ModelInfo/ModelInfo.h"
+#include "../../../port/psp/platform/psptune.h"
+#endif
 
 // nothing in the original refers to c09898-c0989b, after pNastyClump in .bss: a placeholder for what's there, defined
 // first so that it comes last
@@ -102,6 +113,41 @@ RwFrame *RecurseFrameChildrenToCloneCB(RwFrame *pFrame, void *pData)
     return pNewCloneFrame;
 }
 
+#ifdef PLATFORM_PSP
+// m_pspLostParts' bit for a ped frame (0: none of the parts that come off)
+static uint8 PspLostBit(int32 index)
+{
+    switch (index)
+    {
+    case PED_HEAD: return PSP_LOST_HEAD;
+    case PED_UPPERARML: return PSP_LOST_ARM_L;
+    case PED_UPPERARMR: return PSP_LOST_ARM_R;
+    case PED_UPPERLEGL: return PSP_LOST_LEG_L;
+    case PED_UPPERLEGR: return PSP_LOST_LEG_R;
+    default: return 0;
+    }
+}
+
+// each arm's and leg's bones, from the shoulder or hip out (the first is where it comes off)
+static const int32 *PspLimbBones(uint8 bit, int32 &count)
+{
+    static const int32 armL[] = {BONETAG_L_UPPERARM, BONETAG_L_FOREARM, BONETAG_L_HAND, BONETAG_L_FINGERS,
+                                 BONETAG_L_FINGER01};
+    static const int32 armR[] = {BONETAG_R_UPPERARM, BONETAG_R_FOREARM, BONETAG_R_HAND, BONETAG_R_FINGERS,
+                                 BONETAG_R_FINGER01};
+    static const int32 legL[] = {BONETAG_L_THIGH, BONETAG_L_CALF, BONETAG_L_FOOT, BONETAG_L_TOE};
+    static const int32 legR[] = {BONETAG_R_THIGH, BONETAG_R_CALF, BONETAG_R_FOOT, BONETAG_R_TOE};
+    switch (bit)
+    {
+    case PSP_LOST_ARM_L: count = 5; return armL;
+    case PSP_LOST_ARM_R: count = 5; return armR;
+    case PSP_LOST_LEG_L: count = 4; return legL;
+    case PSP_LOST_LEG_R: count = 4; return legR;
+    default: count = 0; return NULL;
+    }
+}
+#endif
+
 void CPed::RemoveBodyPart(int32 index, int8 dirn)
 {
     if (m_aPedFrames[index]->pFrame == NULL)
@@ -112,13 +158,235 @@ void CPed::RemoveBodyPart(int32 index, int8 dirn)
 
     if (CLocalisation::ShootLimbs())
     {
+#ifdef PLATFORM_PSP
+        // PC picks an arm or a leg for a killing shot from a heavy gun or an explosion (CEventDamage::
+        // ComputeBodyPartToRemove) and keeps it here, but draws only a lost head. gore 2 draws the others gone too
+        // (PreRenderAfterTest) and throws them off as pieces (SpawnFlyingComponent), not the player's. A lost head
+        // stays lost when another part comes off after it (PC's next part took its place, and the head came back)
+        uint8 bit = PspLostBit(index);
+        bool headGone = m_nPedFlags.bRemoveHead && m_nLimbRemoveIndex == PED_HEAD;
+        if (pspTune.gore >= 2 && (bit & PSP_LOST_LIMBS) && !IsPlayer())
+        {
+            if (m_pspLostParts & bit)
+                return;
+            m_pspLostParts |= bit;
+            SpawnFlyingComponent(index, dirn);
+        }
+        m_pspLostParts |= bit & PSP_LOST_HEAD;
+        m_nPedFlags.bRemoveHead = true;
+        if (!headGone)
+            m_nLimbRemoveIndex = index;
+        return;
+#endif
         m_nPedFlags.bRemoveHead = true;
         m_nLimbRemoveIndex = index;
     }
 }
 
+#ifdef PLATFORM_PSP
+// Flying limbs, as GTA III's (from darkpigeon's reVC-psp, its gore branch). III's peds had a model per part, cloned
+// for a lost one; SA's are one skinned model. So the piece is another instance of the ped's model whose bones are all
+// shrunk to nothing but the limb's, posed as they were when it came off and carried by the piece as it flies
+// (PspFlyingLimbPose, from CObject::Render). A temporary object with III's body part collision (SA still has both:
+// MODELID_BODYPART_1 for a leg, _2 for an arm), gone after 15 s like a car's flying door
+#define PSP_MAX_LIMBS 8
+struct PspLimb
+{
+    CObject *pObj;
+    int32 numBones;
+    int32 bone[5];    // in the skeleton
+    RwMatrix rel[5];  // each bone as it was, from the limb's first bone
+};
+static PspLimb pspLimbs[PSP_MAX_LIMBS];
+
+static PspLimb *PspFindLimb(const CObject *pObj)
+{
+    for (int32 i = 0; i < PSP_MAX_LIMBS; i++)
+        if (pspLimbs[i].pObj == pObj)
+            return &pspLimbs[i];
+    return NULL;
+}
+
+bool PspIsFlyingLimb(const CEntity *pEntity)
+{
+    if (!pEntity->GetIsTypeObject())
+        return false;
+    uint32 mi = pEntity->GetModelIndex();
+    return (mi == MODELID_BODYPART_1 || mi == MODELID_BODYPART_2) &&
+           ((const CObject *)pEntity)->ObjectCreatedBy == TEMP_OBJECT;
+}
+
+// ~CObject: the slot is free again
+void PspForgetFlyingLimb(CObject *pObj)
+{
+    PspLimb *pLimb = PspFindLimb(pObj);
+    if (pLimb)
+        pLimb->pObj = NULL;
+}
+
+// CObject::Render: the limb's bones where the piece is now (world space, as CClumpModelInfo::CreateInstance's
+// hierarchy has them), every other bone shrunk to nothing at the piece's origin, the limb's start
+void PspFlyingLimbPose(CObject *pObj)
+{
+    PspLimb *pLimb = PspFindLimb(pObj);
+    if (pLimb == NULL || pObj->GetRwObject() == NULL || RwObjectGetType(pObj->GetRwObject()) != rpCLUMP)
+        return;
+    RpClump *pClump = (RpClump *)pObj->GetRwObject();
+    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+    if (pHierarchy == NULL || RpHAnimHierarchyGetMatrixArray(pHierarchy) == NULL)
+        return;
+    RwMatrix *pMatrices = RpHAnimHierarchyGetMatrixArray(pHierarchy);
+    RwMatrix *pLtm = RwFrameGetLTM(RpClumpGetFrame(pClump));
+    for (int32 i = 0; i < pHierarchy->numNodes; i++)
+    {
+        RwMatrix *m = &pMatrices[i];
+        m->right.x = m->right.y = m->right.z = 0.0f;
+        m->up.x = m->up.y = m->up.z = 0.0f;
+        m->at.x = m->at.y = m->at.z = 0.0f;
+        m->pos = pLtm->pos;
+        m->flags = 0;
+    }
+    for (int32 k = 0; k < pLimb->numBones; k++)
+        RwMatrixMultiply(&pMatrices[pLimb->bone[k]], &pLimb->rel[k], pLtm);  // (the bone: rel, then the piece's)
+}
+
+// PreRenderAfterTest: the lost arms and legs shrunk to nothing at the shoulder or hip
+void CPed::PspHideLostLimbs(RpHAnimHierarchy *pHierarchy)
+{
+    if (pHierarchy == NULL || RpHAnimHierarchyGetMatrixArray(pHierarchy) == NULL)
+        return;
+    RwV3d vZero = {0.0f, 0.0f, 0.0f};
+    for (uint8 bit = PSP_LOST_ARM_L; bit <= PSP_LOST_LEG_R; bit <<= 1)
+    {
+        if (!(m_pspLostParts & bit))
+            continue;
+        int32 count;
+        const int32 *tags = PspLimbBones(bit, count);
+        for (int32 i = 0; i < count; i++)
+        {
+            int32 nBone = RpHAnimIDGetIndex(pHierarchy, tags[i]);
+            if (nBone >= 0)
+                RwMatrixScale(&RpHAnimHierarchyGetMatrixArray(pHierarchy)[nBone], &vZero, rwCOMBINEPRECONCAT);
+        }
+    }
+}
+
+// PreRenderAfterTest, while the ped dies: blood from each lost arm's shoulder or leg's hip, as from the neck
+void CPed::PspBleedFromLostLimbs()
+{
+    if (m_pRwObject == NULL || RwObjectGetType(m_pRwObject) != rpCLUMP)
+        return;
+    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)m_pRwObject);
+    if (pHierarchy == NULL || RpHAnimHierarchyGetMatrixArray(pHierarchy) == NULL)
+        return;
+    for (uint8 bit = PSP_LOST_ARM_L; bit <= PSP_LOST_LEG_R; bit <<= 1)
+    {
+        if (!(m_pspLostParts & bit))
+            continue;
+        int32 count;
+        int32 nBone = RpHAnimIDGetIndex(pHierarchy, PspLimbBones(bit, count)[0]);
+        if (nBone < 0)
+            continue;
+        CVector pos(RpHAnimHierarchyGetMatrixArray(pHierarchy)[nBone].pos);
+        CVector vel = 0.3f * GetMatrix().GetUp();
+        g_fx.AddBlood(pos, vel, 8, m_lightingFromCollision);
+    }
+}
+#endif
+
 void CPed::SpawnFlyingComponent(int32 index, int8 dirn)
 {
+#ifdef PLATFORM_PSP
+    // (on screen and near: a far or crowded ped's bones can be a few frames old, crowd_mode)
+    if (pspTune.gore < 2 || CObject::nNoTempObjects >= MAX_TEMP_OBJECTS || CGame::currArea != AREA_MAIN_MAP ||
+        m_pRwObject == NULL || RwObjectGetType(m_pRwObject) != rpCLUMP || !IsClumpSkinned((RpClump *)m_pRwObject) ||
+        !GetIsOnScreen() || (TheCamera.GetPosition() - GetPosition()).MagnitudeSqr() > 40.0f * 40.0f)
+        return;
+    uint8 bit = PspLostBit(index);
+    int32 numTags;
+    const int32 *tags = PspLimbBones(bit, numTags);
+    if (tags == NULL)
+        return;
+    PspLimb *pSlot = PspFindLimb(NULL);
+    if (pSlot == NULL)
+        return;  // (8 flying already)
+    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)m_pRwObject);
+    if (pHierarchy == NULL || RpHAnimHierarchyGetMatrixArray(pHierarchy) == NULL ||
+        (pHierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES))
+        return;
+    RwMatrix *pMatrices = RpHAnimHierarchyGetMatrixArray(pHierarchy);
+    int32 bones[5], numBones = 0;
+    for (int32 i = 0; i < numTags; i++)
+    {
+        int32 nBone = RpHAnimIDGetIndex(pHierarchy, tags[i]);
+        if (nBone >= 0)
+            bones[numBones++] = nBone;
+        else if (i == 0)
+            return;
+    }
+    // the limb's first bone, as it is now (last frame's pose), is where the piece starts
+    RwMatrix root = pMatrices[bones[0]];
+    if (root.right.x * root.right.x + root.right.y * root.right.y + root.right.z * root.right.z < 0.01f)
+        return;  // (shrunk already)
+    RwMatrixOrthoNormalize(&root, &root);
+
+    CPools::GetObjectPool().SetCanDealWithNoMemory(true);
+    CObject *pObj = new CObject();
+    CPools::GetObjectPool().SetCanDealWithNoMemory(false);
+    if (pObj == NULL)
+        return;
+    RpClump *pClump = (RpClump *)CModelInfo::GetModelInfo(GetModelIndex())->CreateInstance();
+    if (pClump == NULL)
+    {
+        delete pObj;
+        return;
+    }
+    RwFrame *pFrame = RpClumpGetFrame(pClump);
+    *RwFrameGetMatrix(pFrame) = root;
+    RwMatrixUpdate(RwFrameGetMatrix(pFrame));
+    RwFrameUpdateObjects(pFrame);
+
+    RwMatrix invRoot;
+    RwMatrixInvert(&invRoot, &root);
+    pSlot->pObj = pObj;
+    pSlot->numBones = numBones;
+    for (int32 i = 0; i < numBones; i++)
+    {
+        pSlot->bone[i] = bones[i];
+        RwMatrixMultiply(&pSlot->rel[i], &pMatrices[bones[i]], &invRoot);  // (rel: the bone, then the root's inverse)
+    }
+
+    bool arm = (bit & (PSP_LOST_ARM_L | PSP_LOST_ARM_R)) != 0;
+    pObj->SetModelIndexNoCreate(arm ? MODELID_BODYPART_2 : MODELID_BODYPART_1);
+    pObj->SetCentreOfMass(arm ? 0.25f : 0.4f, 0.0f, 0.0f);
+    // the ped's model stays loaded while the piece is there: CreateInstance's reference, given back by ~CObject
+    // (m_nParentModelIndex)
+    pObj->RefModelInfo(GetModelIndex());
+    CModelInfo::GetModelInfo(GetModelIndex())->RemoveRef();
+    pObj->AttachToRwObject((RwObject *)pClump, true);
+    pObj->m_nFlags.bDontStream = true;
+    pObj->m_nFlags.bDontUpdateHierarchy = true;
+    pObj->m_nFlags.bLightObject = true;
+    pObj->SetMass(15.0f);
+    pObj->SetTurnMass(5.0f);
+    pObj->SetAirResistance(0.99f);
+    pObj->SetElasticity(0.03f);
+    pObj->SetBuoyancyConstant(0.008f * 15.0f / 0.75f);
+    pObj->ObjectCreatedBy = TEMP_OBJECT;
+    pObj->SetIsStatic(false);
+    pObj->m_nObjectFlags.bIsPickUp = false;
+    CObject::nNoTempObjects++;
+    pObj->m_nEndOfLifeTime = CTimer::GetTimeInMilliseconds() + 15000;
+
+    // thrown the way the shot went (III's), with what the ped was doing
+    CVector vecDir = dirn == 2 ? GetMatrix().GetForward() : -GetMatrix().GetForward();
+    pObj->m_vecMoveSpeed = m_vecMoveSpeed + 0.03f * vecDir;
+    pObj->m_vecMoveSpeed.z = (CGeneral::GetRandomNumber() & 0x3F) * 0.001f;
+    pObj->m_vecTurnSpeed = CVector(CGeneral::GetRandomNumberInRange(-0.05f, 0.05f),
+                                   CGeneral::GetRandomNumberInRange(-0.05f, 0.05f), 0.0f);
+    PspFlyingLimbPose(pObj);
+    CWorld::Add(pObj);
+#endif
 }
 
 uint8 CPed::DoesLOSBulletHitPed(CColPoint &colPoint)
