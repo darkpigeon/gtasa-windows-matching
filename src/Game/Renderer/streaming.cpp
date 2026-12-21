@@ -3008,14 +3008,28 @@ void CStreaming::PspLogByKind()
         // what holds the streaming's area: whose its blocks are, and the small ones alone between free pieces
         PspArenaCensus c;
         pspArenaCensus(&c, PspArenaOwnerLoaded);
+        extern unsigned int rwPspShareStats[3], rwPspShareRehomed;
+        char gone[160];
+        int g = 0;
+        gone[0] = 0;
+        for (int32 i = 0; i < 4 && c.goneOwners[i] >= 0; i++)
+        {
+            int32 o = c.goneOwners[i];
+            const char *kind = o < RESOURCE_ID_TXD ? "model" : o < RESOURCE_ID_COL ? "txd" : o < RESOURCE_ID_IPL ? "col"
+                               : o < RESOURCE_ID_DAT ? "ipl" : o < RESOURCE_ID_IFP ? "dat" : "other";
+            int32 base = o < RESOURCE_ID_TXD ? 0 : o < RESOURCE_ID_COL ? RESOURCE_ID_TXD : o < RESOURCE_ID_IPL
+                         ? RESOURCE_ID_COL : o < RESOURCE_ID_DAT ? RESOURCE_ID_IPL : o < RESOURCE_ID_IFP
+                         ? RESOURCE_ID_DAT : 0;
+            g += snprintf(gone + g, sizeof(gone) - g, "%s%s %d %u KB", i ? ", " : "", kind, o - base, c.goneOwnerKB[i]);
+        }
         pspLog("streaming area holds: %u blocks %u KB of no load's (%u alone between free pieces), %u blocks %u KB of "
-               "loaded models' (%u alone), %u blocks %u KB of gone models' (%u alone; e.g. %d %d %d %d); free pieces "
+               "loaded models' (%u alone), %u blocks %u KB of gone models' (%u alone; the most: %s); free pieces "
                "under 1 KB %u (%u KB), 1-4 KB %u (%u KB), 4-16 KB %u (%u KB), 16-64 KB %u (%u KB), 64 KB and more %u "
-               "(%u KB)\n",
+               "(%u KB); textures shared %u (%u KB saved), moved out of a gone TXD's pieces %u\n",
                c.blocks[0], c.kb[0], c.islands[0], c.blocks[1], c.kb[1], c.islands[1], c.blocks[2], c.kb[2],
-               c.islands[2], c.goneOwners[0], c.goneOwners[1], c.goneOwners[2], c.goneOwners[3], c.freePieces[0],
-               c.freeKB[0], c.freePieces[1], c.freeKB[1], c.freePieces[2], c.freeKB[2], c.freePieces[3], c.freeKB[3],
-               c.freePieces[4], c.freeKB[4]);
+               c.islands[2], gone[0] ? gone : "none", c.freePieces[0], c.freeKB[0], c.freePieces[1], c.freeKB[1],
+               c.freePieces[2], c.freeKB[2], c.freePieces[3], c.freeKB[3], c.freePieces[4], c.freeKB[4],
+               rwPspShareStats[1], rwPspShareStats[2] / 1024, rwPspShareRehomed);
     }
 }
 

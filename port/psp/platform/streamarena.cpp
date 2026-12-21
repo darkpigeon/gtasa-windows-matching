@@ -403,9 +403,13 @@ void pspArenaCensus(struct PspArenaCensus *c, int (*isLoaded)(int owner))
         c->goneOwners[i] = -1;
     if (!base)
         return;
+    // the gone models' blocks added up by model (the first 64 met)
+    const int kGone = 64;
+    int goneOwner[kGone];
+    uint32_t goneBytes[kGone];
+    int gone = 0;
     Lock();
     unsigned int bytes[3] = {0, 0, 0}, freeBytesBy[5] = {0, 0, 0, 0, 0};
-    int gone = 0;
     for (int r = 0; r < numRegions; r++) {
         Block *end = (Block *)(regionEnd[r] - kHeader);  // the sentinel
         bool prevFree = false;
@@ -426,15 +430,30 @@ void pspArenaCensus(struct PspArenaCensus *c, int (*isLoaded)(int owner))
                 c->islands[k]++;
             if (k == 2) {
                 int j = 0;
-                while (j < gone && c->goneOwners[j] != b->owner)
+                while (j < gone && goneOwner[j] != b->owner)
                     j++;
-                if (j == gone && gone < 4)
-                    c->goneOwners[gone++] = b->owner;
+                if (j == gone && gone < kGone) {
+                    goneOwner[gone] = b->owner;
+                    goneBytes[gone++] = 0;
+                }
+                if (j < gone)
+                    goneBytes[j] += sz;
             }
             prevFree = false;
         }
     }
     Unlock();
+    for (int t = 0; t < 4; t++) {
+        int best = -1;
+        for (int j = 0; j < gone; j++)
+            if (goneBytes[j] && (best < 0 || goneBytes[j] > goneBytes[best]))
+                best = j;
+        if (best < 0)
+            break;
+        c->goneOwners[t] = goneOwner[best];
+        c->goneOwnerKB[t] = (goneBytes[best] + 1023) / 1024;
+        goneBytes[best] = 0;
+    }
     for (int k = 0; k < 3; k++)
         c->kb[k] = bytes[k] / 1024;
     for (int k = 0; k < 5; k++)

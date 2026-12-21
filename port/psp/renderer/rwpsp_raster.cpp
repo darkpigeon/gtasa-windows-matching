@@ -13,6 +13,7 @@
 // rwPspMaxRuntimeTexture pixels a side, and kept as swizzled 16-bit colour. That costs time at every load and more
 // memory than the converter's palettes: the converted data is what the PSP should be given.
 #include "rwpsp.h"
+#include "../platform/streamarena.h"
 #include "../platform/psptune.h"
 
 #include <rwcore.h>
@@ -472,9 +473,12 @@ struct RwPspSharedTexture
     uint16_t width, height;
     int refs;
     RwPspSharedTexture *next;
+    RwPspRaster *users;  // the rasters sharing them (shareNext)
+    RwPspRaster *owner;  // the one whose TXD's load made them, in the streaming's area with that TXD's pieces
 };
 
 unsigned int rwPspShareStats[3];
+unsigned int rwPspShareRehomed;  // shared textures moved out of a gone TXD's pieces (ShareRehome)
 
 namespace {
 
@@ -528,6 +532,8 @@ void ShareTexture(RwPspRaster *ext)
         ext->palette = e->palette;
         ext->ownsData = 0;
         ext->share = e;
+        ext->shareNext = e->users;
+        e->users = ext;
         e->refs++;
         rwPspShareStats[1]++;
         rwPspShareStats[2] += ext->dataSize + paletteBytes;
@@ -549,8 +555,62 @@ void ShareTexture(RwPspRaster *ext)
     e->refs = 1;
     e->next = *bucket;
     *bucket = e;
+    e->users = ext;
+    e->owner = ext;
+    ext->shareNext = NULL;
     ext->ownsData = 0;
     ext->share = e;
+}
+
+void ShareRemoveUser(RwPspSharedTexture *e, RwPspRaster *ext)
+{
+    for (RwPspRaster **p = &e->users; *p; p = &(*p)->shareNext)
+        if (*p == ext) {
+            *p = ext->shareNext;
+            break;
+        }
+    ext->shareNext = NULL;
+    if (e->owner == ext)
+        e->owner = NULL;
+}
+
+// The TXD whose load made a shared texture's levels has gone, and other TXDs use them still. They stayed where that
+// load put them, among its other pieces, alone once those were freed: a PSP-1000's log (no extra memory) had 700-750 KB
+// of blocks of TXDs long gone, 300-400 of them alone between free pieces, the area 2.3 MB free with nothing of 64 KB.
+// They're copied to a block of their own, the area's highest that fits (where its small pieces gather), and the old
+// one freed once the GE is done with it; every raster sharing them, the device's texture cache and the baked lists
+// told. No room: they stay
+void ShareRehome(RwPspSharedTexture *e)
+{
+    uint8_t *data = (uint8_t *)pspArenaAlloc(e->dataSize, 16);
+    uint32_t *palette = NULL;
+    if (data && e->paletteBytes) {
+        palette = (uint32_t *)pspArenaAlloc(e->paletteBytes, 16);
+        if (!palette) {
+            pspArenaFree(data);
+            data = NULL;
+        }
+    }
+    if (!data)
+        return;
+    memcpy(data, e->data, e->dataSize);
+    sceKernelDcacheWritebackRange(data, e->dataSize);
+    if (palette) {
+        memcpy(palette, e->palette, e->paletteBytes);
+        sceKernelDcacheWritebackRange(palette, e->paletteBytes);
+    }
+    rwPspDeferFree(e->data);
+    if (e->palette)
+        rwPspDeferFree(e->palette);
+    e->data = data;
+    e->palette = palette;
+    for (RwPspRaster *u = e->users; u; u = u->shareNext) {
+        u->data = data;
+        u->palette = palette;
+        rwPspForgetRaster((RwRaster *)((RwUInt8 *)u - rwPspRasterOffset));
+    }
+    rwPspBakeInvalidate();
+    rwPspShareRehomed++;
 }
 
 void ShareUnlink(RwPspSharedTexture *e)
@@ -565,9 +625,14 @@ void ShareUnlink(RwPspSharedTexture *e)
 void ShareRelease(RwPspRaster *ext)
 {
     RwPspSharedTexture *e = ext->share;
+    bool wasOwner = e->owner == ext;
+    ShareRemoveUser(e, ext);
     ext->share = NULL;
-    if (--e->refs > 0)
+    if (--e->refs > 0) {
+        if (wasOwner)
+            ShareRehome(e);
         return;
+    }
     ShareUnlink(e);
     rwPspDeferFree(e->data);
     if (e->palette)
@@ -586,6 +651,7 @@ bool Unshare(RwRaster *raster, RwPspRaster *ext)
         ShareUnlink(e);
         free(e);
         ext->share = NULL;
+        ext->shareNext = NULL;
         ext->ownsData = 1;
         return true;
     }
@@ -603,6 +669,7 @@ bool Unshare(RwRaster *raster, RwPspRaster *ext)
     if (palette)
         sceKernelDcacheWritebackRange(palette, e->paletteBytes);
     e->refs--;
+    ShareRemoveUser(e, ext);
     ext->share = NULL;
     ext->data = data;
     ext->palette = palette;

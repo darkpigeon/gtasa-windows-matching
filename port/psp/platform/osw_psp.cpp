@@ -1217,7 +1217,16 @@ static void PspLogHeartbeat()
         gPspScriptCommands = gPspScriptFastCommands = gPspFastBones = gPspBones = 0;
     }
     CStreaming::PspLogRequests();
-    CStreaming::PspLogByKind();
+    {
+        // what fills and holds the streaming's area: every 3rd line (30 s), its cost logged (it walks every streaming
+        // entry and every block of the area)
+        static unsigned beat;
+        if (beat++ % 3 == 0) {
+            unsigned t0 = pspTimeUs();
+            CStreaming::PspLogByKind();
+            pspLog("(those two lines took %u us)\n", pspTimeUs() - t0);
+        }
+    }
     {
         // (Renderer.cpp's) the LOD groups kept by a child with no model, and that child's model and its state
         extern unsigned int gPspLodHeld;

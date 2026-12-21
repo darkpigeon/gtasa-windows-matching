@@ -56,6 +56,7 @@ struct RwPspRaster
     uint8_t cutout;      // its alpha only 0 or 255 (trees, fences, bushes): drawn with the alpha test, no blending
     uint8_t *lockBuffer;  // a lock's pixels in D3D9's layout (B, G, R, A), which the game's code writes
     struct RwPspSharedTexture *share;  // its levels and palette shared with identical textures of other TXDs
+    RwPspRaster *shareNext;            // the next raster sharing them (rwpsp_raster.cpp's list)
 };
 
 extern RwInt32 rwPspRasterOffset;

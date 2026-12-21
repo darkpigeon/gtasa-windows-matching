@@ -44,7 +44,8 @@ struct PspArenaCensus
 {
     unsigned int blocks[3], kb[3];   // 0 no load's, 1 a loaded model's, 2 a gone model's
     unsigned int islands[3];         // of them, blocks of 4 KB or less with free pieces on both sides
-    int goneOwners[4];               // a few gone models' indices (-1 none)
+    int goneOwners[4];               // the gone models holding the most (-1 none), and their KB
+    unsigned int goneOwnerKB[4];
     unsigned int freePieces[5], freeKB[5];
 };
 void pspArenaCensus(struct PspArenaCensus *c, int (*isLoaded)(int owner));

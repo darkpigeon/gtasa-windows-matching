@@ -461,7 +461,12 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   and alone between free pieces, and the free pieces by size. A PSP-1000's log without the extra memory had 2.3 MB
   free in 1768 pieces, the largest 59 KB. Each load's pieces cut one after another from one block of their own did
   worse in a simulation of the area (10% of loads finding no room became 11-15%), so this is to find what's pinning it
-  first.
+  first. The next log found it: 700-750 KB in 1600-2000 blocks of models long gone, mostly TXDs, 300-400 of them
+  alone between free pieces. A shared texture's levels (texture_sharing) stay where the first TXD's load put them,
+  among that TXD's pieces, after it goes; now they're copied to a block of their own at the area's top when it goes
+  (rwpsp_raster.cpp's ShareRehome), every raster sharing them, the texture cache and the baked lists told. The line
+  names the gone models holding the most, and counts the shared and the moved textures. With `streaming by kind`, every
+  30 s, its cost logged.
 - **What fills the streaming's budget**: the heartbeat's `streaming by kind` line splits what's loaded into world models,
   LODs, vehicles, peds, weapons, textures (with what went to VRAM), collision, IPLs, paths, animations, car recordings
   and scripts, in KB and how many of each, counted as the budget counts them; `streaming's largest` names the four
