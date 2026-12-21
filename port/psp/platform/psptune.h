@@ -8,6 +8,7 @@ struct PspTune
     float drawDistance;     // the furthest the world is drawn, in metres (PC's time cycle goes to 3000)
     float lodScale;         // multiplies the models' draw distances (PC's menu Draw Distance: 0.925 to 1.8)
     float minDrawDistance;  // the shortest autoQuality goes down to
+    float minDetail;        // the lowest model detail autoQuality goes down to (or 0.6 of lodScale, if higher)
     float pedDensity;       // multiplies the population's ped density
     float carDensity;       // multiplies the traffic density
     int shadows;            // 0 none, 1 the player's and cars' (PC's real-time shadows off), 2 PC's

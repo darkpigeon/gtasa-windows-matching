@@ -340,6 +340,7 @@ static void TuneDefaults(PspTune *t)
     t->drawDistance = 220.0f;
     t->lodScale = 0.9f;
     t->minDrawDistance = 125.0f;
+    t->minDetail = 0.55f;  // (0.6 of lod_scale before: 0.42-0.44 on a PSP-1000 with the area's 7 MB, street props late)
     t->pedDensity = 0.5f;
     t->carDensity = 0.3f;
     t->shadows = 1;
@@ -354,6 +355,7 @@ static void TuneDefaults(PspTune *t)
     t->drawDistance = 350.0f;
     t->lodScale = 1.0f;
     t->minDrawDistance = 160.0f;
+    t->minDetail = 0.55f;
     t->pedDensity = 0.5f;
     t->carDensity = 0.5f;
     t->shadows = 1;
@@ -443,6 +445,7 @@ struct TuneKey
 static const TuneKey tuneKeys[] = {
     {"draw_distance", &pspTune.drawDistance, NULL, "the furthest the world is drawn, in metres (100 - 1000)"},
     {"min_draw_distance", &pspTune.minDrawDistance, NULL, "the shortest auto_quality goes down to"},
+    {"min_detail", &pspTune.minDetail, NULL, "the lowest model detail auto_quality goes down to (0.4 - lod_scale)"},
     {"lod_scale", &pspTune.lodScale, NULL, "model detail distance (0.4 - 1.8; PC's Draw Distance setting)"},
     {"ped_density", &pspTune.pedDensity, NULL, "people (0.0 - 1.0 = like the PC game)"},
     {"car_density", &pspTune.carDensity, NULL, "traffic (0.0 - 1.0 = like the PC game)"},
@@ -578,6 +581,7 @@ void pspLoadTune(void)
     // what can't work is brought back in range
     if (pspTune.drawDistance < 80.0f) pspTune.drawDistance = 80.0f;
     if (pspTune.minDrawDistance > pspTune.drawDistance) pspTune.minDrawDistance = pspTune.drawDistance;
+    if (pspTune.minDetail < 0.4f) pspTune.minDetail = 0.4f;
     if (pspTune.spareKB < 0) pspTune.spareKB = 0;
     if (pspTune.audioRate != 22050) pspTune.audioRate = 44100;
     if (pspTune.fpsTarget != 20) pspTune.fpsTarget = 30;
@@ -1557,9 +1561,13 @@ void pspAutoQualityFrame(unsigned int frameUs)
             }
         } else if (churnHold)
             churnHold--;
+        // the detail's floor: min_detail, or 0.6 of lod_scale if higher, no higher than lod_scale
+        float detailFloor = pspTune.minDetail > pspTune.lodScale * 0.6f ? pspTune.minDetail : pspTune.lodScale * 0.6f;
+        if (detailFloor > pspTune.lodScale)
+            detailFloor = pspTune.lodScale;
         if (slowFrames > frames / 3 || thrashing) {
             // detail first, then the distance
-            if (pspDynLodScale > pspTune.lodScale * 0.6f)
+            if (pspDynLodScale > detailFloor)
                 pspDynLodScale *= 0.92f;
             else if (pspDynDrawDistance > pspTune.minDrawDistance)
                 pspDynDrawDistance *= 0.92f;
@@ -1576,6 +1584,7 @@ void pspAutoQualityFrame(unsigned int frameUs)
         if (pspDynDrawDistance > pspTune.drawDistance) pspDynDrawDistance = pspTune.drawDistance;
         if (pspDynDrawDistance < pspTune.minDrawDistance) pspDynDrawDistance = pspTune.minDrawDistance;
         if (pspDynLodScale > pspTune.lodScale) pspDynLodScale = pspTune.lodScale;
+        if (pspDynLodScale < detailFloor) pspDynLodScale = detailFloor;
         CRenderer::SetLodDistanceScale(pspDynLodScale);
     }
     for (int i = 0; i < PSPPROF_SLOTS; i++)

@@ -215,7 +215,7 @@ are the ones its runs settled on: `draw_distance` 220, `min_draw_distance` 125, 
 30, `fps_counter` 1, `compact_vertices` 0, `rw_arena_kb` 32, `dead_body_limit` 12, `mip_bias` 0, `extra_memory` 1,
 `hide_wires` 1, `music_buffer_kb` 48 (auto quality lowers the distance and the detail when it must):
 
-`draw_distance`, `min_draw_distance` (auto quality's floor), `lod_scale`, `ped_density`, `car_density`, `shadows` (0
+`draw_distance`, `min_draw_distance` (auto quality's floor), `min_detail` (its floor for the model detail, 0.55, or 0.6 of `lod_scale` if higher; it was 0.6 of `lod_scale` alone, 0.42-0.44 on a PSP-1000 without the extra 4 MB, street props late), `lod_scale`, `ped_density`, `car_density`, `shadows` (0
 off, 1 the ones under people and cars, 2 PC's real-time shadows), `particles`, `car_reflections`, `heat_haze`,
 `colour_filter`, `near_clip`, `audio`, `music`, `spare_kb` (memory kept free when the streaming budget is worked out, on top of its reserve: 1170, 438 on the PSP-1000; more means more free memory and fewer models kept loaded. It was `sfx_cache_kb`, which only ever did this: the sound effects' memory is sized by the converted packs, 2.2 MB, and taken before the budget; an older file's value becomes the `spare_kb` it amounted to, 2/7 of it), `audio_rate` (44100 or 22050), `streaming_kb` (0: what's
 left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings in the log), `fps_counter`, `cpu_mhz`
