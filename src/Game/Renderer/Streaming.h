@@ -322,6 +322,7 @@ public:
     // the log's: the memory the loaded models and textures take, how many are loaded
     static int32 PspMemoryUsed() { return ms_memoryUsed; }
     static int32 PspModelsLoaded();
+    static void PspLogByKind();  // the log's: what fills the streaming's budget, by kind (osw_psp.cpp)
 #endif
     static void DeleteRwObjectsBehindCamera(int32 memory);
     static bool DeleteRwObjectsBehindCameraInSectorList(CPtrList &list, int32 memory);

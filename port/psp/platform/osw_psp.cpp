@@ -1212,6 +1212,7 @@ static void PspLogHeartbeat()
         gPspCamCasts = gPspCamCastsReused = gPspFxHeld = gPspOccupantsHidden = 0;
     }
     CStreaming::PspLogRequests();
+    CStreaming::PspLogByKind();
     {
         // (Renderer.cpp's) the LOD groups kept by a child with no model, and that child's model and its state
         extern unsigned int gPspLodHeld;

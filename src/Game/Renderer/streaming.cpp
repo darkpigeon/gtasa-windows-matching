@@ -2907,6 +2907,98 @@ void CStreaming::PspLogRequests()
     }
 }
 
+// What fills the streaming's budget, by kind (the 10-second log, osw_psp.cpp): each loaded file counted as
+// ms_memoryUsed counts it (its file's size, plus what the converter's packing took off a model, less a TXD's textures
+// that went to VRAM on the PSP-1000), the world's models split into LODs and the rest, with how many of each are
+// loaded and which few take the most. Every entry looked at once: 26000 of them, well under a millisecond a 10 s
+void CStreaming::PspLogByKind()
+{
+    enum { K_WORLD, K_LOD, K_VEHICLE, K_PED, K_WEAPON, K_TXD, K_COL, K_IPL, K_DAT, K_IFP, K_RRR, K_SCM, K_NUM };
+    static const char *names[K_NUM] = {"world models", "LODs", "vehicles", "peds", "weapons", "textures",
+                                       "collision", "IPLs", "paths", "animations", "car recordings", "scripts"};
+    uint32 kb[K_NUM] = {0}, count[K_NUM] = {0}, vramKB = 0, totalKB = 0;
+    struct Big { int32 index; uint32 kb; } big[4] = {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}};
+    for (int32 index = 0; index < RESOURCE_ID_LISTS; index++)
+    {
+        CStreamingInfo &info = ms_aInfoForModel[index];
+        if (info.GetStatus() != STRINFO_LOADED)
+            continue;
+        int32 bytes = info.GetCdSize() * CDSTREAM_SECTOR_SIZE;
+        int32 k;
+        if (index < RESOURCE_ID_TXD)
+        {
+            bytes += sPspSavedKB[index] * 1024;
+            CBaseModelInfo *mi = CModelInfo::GetModelInfo(index);
+            uint8 type = mi ? mi->GetModelType() : MI_TYPE_NONE;
+            k = type == MI_TYPE_VEHICLE ? K_VEHICLE
+                : type == MI_TYPE_PED   ? K_PED
+                : type == MI_TYPE_WEAPON ? K_WEAPON
+                : (mi && (mi->GetIsLod() || type == MI_TYPE_LOD)) ? K_LOD : K_WORLD;
+        }
+        else if (index < RESOURCE_ID_COL)
+        {
+            k = K_TXD;
+#ifdef GTASA_PSP_LITE
+            uint32 inVram = sPspVramTxdKB[index - RESOURCE_ID_TXD];
+            vramKB += inVram;
+            bytes -= inVram * 1024;
+#endif
+        }
+        else
+            k = index < RESOURCE_ID_IPL ? K_COL
+                : index < RESOURCE_ID_DAT ? K_IPL
+                : index < RESOURCE_ID_IFP ? K_DAT
+                : index < RESOURCE_ID_RRR ? K_IFP
+                : index < RESOURCE_ID_SCM ? K_RRR : K_SCM;
+        uint32 itemKB = bytes > 0 ? (uint32)(bytes + 1023) / 1024 : 0;
+        kb[k] += itemKB;
+        count[k]++;
+        totalKB += itemKB;
+        for (int32 b = 0; b < 4; b++)
+        {
+            if (itemKB <= big[b].kb)
+                continue;
+            for (int32 m = 3; m > b; m--)
+                big[m] = big[m - 1];
+            big[b].index = index;
+            big[b].kb = itemKB;
+            break;
+        }
+    }
+    char line[600];
+    int32 n = snprintf(line, sizeof(line), "streaming by kind (%u KB):", totalKB);
+    for (int32 k = 0; k < K_NUM && n < (int32)sizeof(line) - 60; k++)
+    {
+        if (!count[k])
+            continue;
+        n += snprintf(line + n, sizeof(line) - n, "%s %s %u KB (%u)", k ? "," : "", names[k], kb[k], count[k]);
+        if (k == K_TXD && vramKB)
+            n += snprintf(line + n, sizeof(line) - n, " and %u KB in VRAM", vramKB);
+    }
+    pspLog("%s\n", line);
+    n = snprintf(line, sizeof(line), "streaming's largest:");
+    for (int32 b = 0; b < 4 && big[b].index >= 0; b++)
+    {
+        int32 index = big[b].index;
+        int32 base = index < RESOURCE_ID_TXD ? 0
+                     : index < RESOURCE_ID_COL ? RESOURCE_ID_TXD
+                     : index < RESOURCE_ID_IPL ? RESOURCE_ID_COL
+                     : index < RESOURCE_ID_DAT ? RESOURCE_ID_IPL
+                     : index < RESOURCE_ID_IFP ? RESOURCE_ID_DAT
+                     : index < RESOURCE_ID_RRR ? RESOURCE_ID_IFP
+                     : index < RESOURCE_ID_SCM ? RESOURCE_ID_RRR : RESOURCE_ID_SCM;
+        const char *kind = index < RESOURCE_ID_TXD ? "model"
+                           : index < RESOURCE_ID_COL ? "txd"
+                           : index < RESOURCE_ID_IPL ? "col"
+                           : index < RESOURCE_ID_DAT ? "ipl"
+                           : index < RESOURCE_ID_IFP ? "dat"
+                           : index < RESOURCE_ID_RRR ? "ifp"
+                           : index < RESOURCE_ID_SCM ? "rrr" : "scm";
+        n += snprintf(line + n, sizeof(line) - n, "%s %s %d %u KB", b ? "," : "", kind, index - base, big[b].kb);
+    }
+    pspLog("%s\n", line);
+}
+
 // PspMakeContiguousRoom's: may the model a block of the area was loaded for go (>= 0, the dearer the less), or must
 // it stay (< 0): only loaded models and texture dictionaries nothing uses (no entity's object, no model's textures),
 // not the mission's, the scene's or the ones that mustn't be deleted; ones drawn lately only when allowed, and dearer

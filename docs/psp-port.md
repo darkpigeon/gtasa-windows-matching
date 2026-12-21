@@ -445,6 +445,11 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   again (a malloc, each triangle's plane, the grid) whenever more were tested in a frame. The PSP-1000 built a model's
   8x8 grid only with 2.5 MB of heap free, never the case in play, so each test went through every triangle; now with
   640 KB. The heartbeat's `collision planes:` line gives what's kept and how many were made in the last 10 s.
+- **What fills the streaming's budget**: the heartbeat's `streaming by kind` line splits what's loaded into world models,
+  LODs, vehicles, peds, weapons, textures (with what went to VRAM), collision, IPLs, paths, animations, car recordings
+  and scripts, in KB and how many of each, counted as the budget counts them; `streaming's largest` names the four
+  biggest loaded files (a model's index, a TXD's, ...). `compact_vertices` matters only for models not made by the
+  converter: its models are already 16-bit wherever they can be, whatever the setting says.
 - **What the program carried and didn't use** (from the link map and the symbol sizes; the PSP-1000's program went
   from 7.9 MB to 7.5 MB, 479 KB more heap, the full build's 202 KB):
   - libvorbis and libogg, 222 KB of the PSP-1000's code and tables (their encoder's with them), for the tracks the
