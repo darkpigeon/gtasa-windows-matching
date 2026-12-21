@@ -135,6 +135,9 @@ void Write(const Chunk &c, std::vector<uint8_t> &o)
 
 // Matching port/psp/renderer/rwpsp_pipes.cpp packings
 const float UV_MAX_RANGE = 16.0f, POS_MAX_EXTENT = 64.0f;
+// a LOD's (Settings::lod): steps of at most 1024 / 32767 m, 3 cm, seen from 100 m and more
+const float LOD_MAX_EXTENT = 1024.0f;
+const uint32_t ID_EXTRAVERTCOLOUR = 0x0253F2F9;  // SA's night prelit colours: u32 present, then RwRGBA[numVertices]
 
 int16_t PackPos(float v, float centre, float step)
 {
@@ -204,7 +207,7 @@ struct VtxLayout {
 };
 
 VtxLayout MakeLayout(bool hasUV, bool hasColour, bool hasNormal, bool compactPos, bool compactUV, bool normal16,
-                     int numWeights, bool index8)
+                     int numWeights, bool index8, bool colour16 = false)
 {
     VtxLayout L;
     L.compactPos = compactPos;
@@ -224,7 +227,13 @@ VtxLayout MakeLayout(bool hasUV, bool hasColour, bool hasNormal, bool compactPos
         if (sz > biggest) biggest = sz;
         vtype |= L.compactUV ? PSPMODEL_GU_TEXTURE_16BIT : PSPMODEL_GU_TEXTURE_32BITF;
     }
-    if (hasColour) {
+    if (hasColour && colour16) {
+        off = AlignUp(off, 2);
+        L.offColour = off;
+        off += 2;
+        if (2 > biggest) biggest = 2;
+        vtype |= PSPMODEL_GU_COLOR_5650;
+    } else if (hasColour) {
         off = AlignUp(off, 4);
         L.offColour = off;
         off += 4;
@@ -462,7 +471,7 @@ void SkinOrderTriangles(const ParsedSkin &sk, std::vector<uint16_t> &tris)
 
 // ---- Convert a single-morph geometry to GE-native (rigid or skinned) ----
 
-bool NativeGeometry(Chunk &geometry, Stats &stats)
+bool NativeGeometry(Chunk &geometry, Stats &stats, const Settings &settings)
 {
     if (geometry.children.empty() || geometry.children[0].type != ID_STRUCT ||
         Version(geometry.children[0].libId) < 0x34001)
@@ -616,7 +625,29 @@ bool NativeGeometry(Chunk &geometry, Stats &stats)
 
     if (!isSkinned) {
         // ---- RIGID GE-NATIVE ----
-        bool compactPos = !hasNormal && posFinite && ext <= POS_MAX_EXTENT;
+        bool compactPos = !hasNormal && posFinite && ext <= (settings.lod ? LOD_MAX_EXTENT : POS_MAX_EXTENT);
+        if (compactPos && ext > POS_MAX_EXTENT)
+            stats.lodCompact++;
+        // 16-bit colours: every prelit colour opaque, by day and by night (CCustomBuildingDNPipeline blends the two
+        // into these vertices, rwpsp_pipes.cpp's rwPspUpdateNativePrelitColours); a night table that can't be read
+        // keeps 8888
+        bool colour16 = settings.colour16 && hasColour && !hasNormal;
+        for (int32_t i = 0; colour16 && i < nv; i++)
+            colour16 = preLit[i * 4 + 3] == 255;
+        for (const Chunk &c : extChunk->children) {
+            if (!colour16 || c.type != ID_EXTRAVERTCOLOUR)
+                continue;
+            if (c.data.size() < 4)
+                colour16 = false;
+            else if (U32(&c.data[0]) != 0) {
+                if (c.data.size() < 4 + (size_t)nv * 4)
+                    colour16 = false;
+                for (int32_t i = 0; colour16 && i < nv; i++)
+                    colour16 = c.data[4 + i * 4 + 3] == 255;
+            }
+        }
+        if (colour16)
+            stats.colour16++;
         float posCenter[3] = {0.0f, 0.0f, 0.0f}, posStep = 1.0f;
         if (compactPos) {
             float e = ext < 0.001f ? 0.001f : ext;
@@ -625,7 +656,7 @@ bool NativeGeometry(Chunk &geometry, Stats &stats)
             posCenter[2] = (mn[2] + mx[2]) * 0.5f;
             posStep = e / 32767.0f;
         }
-        VtxLayout L = MakeLayout(hasUV, hasColour, hasNormal, compactPos, compactUV, false, 0, false);
+        VtxLayout L = MakeLayout(hasUV, hasColour, hasNormal, compactPos, compactUV, false, 0, false, colour16);
         std::vector<uint8_t> vertBuf((size_t)nv * L.stride, 0);
         for (int32_t i = 0; i < nv; i++) {
             uint8_t *dst = &vertBuf[(size_t)i * L.stride];
@@ -641,7 +672,13 @@ bool NativeGeometry(Chunk &geometry, Stats &stats)
                     memcpy(dst + L.offUV + 4, &v, 4);
                 }
             }
-            if (L.offColour != 0xff) {
+            if (L.offColour != 0xff && colour16) {
+                // the GE's 5650: red in the low 5 bits, then green's 6, blue's 5
+                const uint8_t *c = preLit + i * 4;
+                uint16_t v = (uint16_t)(((c[0] * 31 + 127) / 255) | ((c[1] * 63 + 127) / 255) << 5 |
+                                        ((c[2] * 31 + 127) / 255) << 11);
+                memcpy(dst + L.offColour, &v, 2);
+            } else if (L.offColour != 0xff) {
                 // RwRGBA bytes [r,g,b,a] == little-endian GeColour
                 memcpy(dst + L.offColour, preLit + i * 4, 4);
             }
@@ -687,7 +724,8 @@ bool NativeGeometry(Chunk &geometry, Stats &stats)
         head.platformId = PSPMODEL_PLATFORM_ID;
         head.kind = PSPMODEL_KIND_RIGID;
         head.version = PSPMODEL_VERSION;
-        head.flags = (compactPos ? PSPMODEL_FLAG_COMPACT_POS : 0u) | (compactUV ? PSPMODEL_FLAG_COMPACT_UV : 0u);
+        head.flags = (compactPos ? PSPMODEL_FLAG_COMPACT_POS : 0u) | (compactUV ? PSPMODEL_FLAG_COMPACT_UV : 0u) |
+                     (colour16 ? PSPMODEL_FLAG_COLOUR16 : 0u);
 
         PspNativeRigid rh;
         memset(&rh, 0, sizeof(rh));
@@ -1227,22 +1265,23 @@ bool PackGeometryFallback(Chunk &geometry, Stats &stats)
     return true;
 }
 
-void ConvertAll(std::vector<Chunk> &chunks, Stats &stats)
+void ConvertAll(std::vector<Chunk> &chunks, Stats &stats, const Settings &settings)
 {
     for (Chunk &c : chunks) {
         if (c.type == ID_GEOMETRY && c.container) {
             stats.geometries++;
-            if (!NativeGeometry(c, stats))
+            if (!NativeGeometry(c, stats, settings))
                 PackGeometryFallback(c, stats);
         } else if (c.container) {
-            ConvertAll(c.children, stats);
+            ConvertAll(c.children, stats, settings);
         }
     }
 }
 
 }  // namespace
 
-bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &stats, std::string &why)
+bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &stats, std::string &why,
+             const Settings &settings)
 {
     std::vector<Chunk> top;
     size_t p = 0;
@@ -1266,7 +1305,7 @@ bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &st
     for (size_t i = p; i < n && zeros; i++)
         zeros = data[i] == 0;
     int before = stats.packed;
-    ConvertAll(top, stats);
+    ConvertAll(top, stats, settings);
     stats.files++;
     if (stats.packed == before) {
         stats.kept++;

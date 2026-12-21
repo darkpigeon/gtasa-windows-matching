@@ -21,10 +21,21 @@ const uint32_t MESH_INDEX16 = 0x40000000u;   // the bin mesh header's flags (fal
 struct Stats {
     int files = 0, kept = 0, geometries = 0, packed = 0;
     int nativeRigid = 0, nativeSkinned = 0;
+    int colour16 = 0, lodCompact = 0;  // rigid geometries with 16-bit colours; LODs given 16-bit positions past 64 m
     int64_t bytesIn = 0, bytesOut = 0;
 };
 
+struct Settings {
+    // rigid models' prelit colours as 16 bits (the GE's 5650) where they're opaque by day and by night (the extra
+    // vertex colours): a quarter less vertex memory for most of the world's models
+    bool colour16 = true;
+    // a LOD model (its file's name starts with "lod"): 16-bit positions up to LOD_MAX_EXTENT from its centre (steps of
+    // up to 3 cm, under a pixel where it's drawn), where other models keep floats past 64 m
+    bool lod = false;
+};
+
 // a .dff with its geometries converted to GE-native (or packed fallback); false when nothing changed or unreadable
-bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &stats, std::string &why);
+bool convert(const uint8_t *data, size_t n, std::vector<uint8_t> &out, Stats &stats, std::string &why,
+             const Settings &settings = Settings());
 
 }  // namespace dffconv

@@ -17,7 +17,7 @@ namespace {
 enum {
 	ID_SRC = 100, ID_SRC_BROWSE, ID_DST, ID_DST_BROWSE,
 	ID_OUT_FOLDER, ID_OUT_ISO, ID_OUT_CSO, ID_DST_LABEL, ID_EBOOT_LABEL, ID_EBOOT, ID_EBOOT_BROWSE,
-	ID_PSP2000, ID_PSP1000, ID_TEXTURES, ID_LOWCOLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_SFXHALF,
+	ID_PSP2000, ID_PSP1000, ID_TEXTURES, ID_COLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_SFXHALF,
 	ID_UITEXTURES, ID_CONVERT, ID_CANCEL, ID_PROGRESS, ID_LOG,
 };
 enum {
@@ -126,7 +126,7 @@ void
 setRunning(bool running)
 {
 	static const int inputs[] = { ID_SRC, ID_SRC_BROWSE, ID_DST, ID_DST_BROWSE, ID_PSP2000, ID_PSP1000,
-		ID_TEXTURES, ID_LOWCOLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_SFXHALF, ID_UITEXTURES, ID_CONVERT,
+		ID_TEXTURES, ID_COLOURS, ID_AUDIO, ID_MIPS, ID_BITRATE, ID_SFXHALF, ID_UITEXTURES, ID_CONVERT,
 		ID_OUT_FOLDER, ID_OUT_ISO, ID_OUT_CSO, ID_EBOOT, ID_EBOOT_BROWSE };
 	for(int id : inputs)
 		EnableWindow(GetDlgItem(gWnd, id), !running);
@@ -217,7 +217,7 @@ modelChanged(void)
 	conv::defaultsFor(checked(ID_PSP1000) ? conv::PSP_1000 : conv::PSP_2000, d);
 	SendDlgItemMessageW(gWnd, ID_TEXTURES, CB_SETCURSEL, d.worldSize == 64 ? 0 : d.worldSize == 256 ? 2 : 1, 0);
 	SendDlgItemMessageW(gWnd, ID_UITEXTURES, CB_SETCURSEL, d.uiSize <= 128 ? 0 : d.uiSize >= 512 ? 2 : 1, 0);
-	SendDlgItemMessageW(gWnd, ID_LOWCOLOURS, BM_SETCHECK, d.lowColours ? BST_CHECKED : BST_UNCHECKED, 0);
+	SendDlgItemMessageW(gWnd, ID_COLOURS, CB_SETCURSEL, d.lowColours ? 2 : d.sixteenWhenClose ? 1 : 0, 0);
 	SendDlgItemMessageW(gWnd, ID_BITRATE, CB_SETCURSEL, d.bitrate <= 64 ? 0 : d.bitrate <= 80 ? 1 : d.bitrate >= 128 ? 3 : 2, 0);
 	SendDlgItemMessageW(gWnd, ID_SFXHALF, BM_SETCHECK, d.sfxHalfRate ? BST_CHECKED : BST_UNCHECKED, 0);
 	// (the mipmaps too: the box stayed ticked for the PSP-1000, whose default is none, as the command line's)
@@ -236,7 +236,9 @@ startConversion(void)
 	o.worldSize = t == 0 ? 64 : t == 2 ? 256 : 128;
 	int u = selection(ID_UITEXTURES);
 	o.uiSize = u == 0 ? 128 : u == 2 ? 512 : 256;
-	o.lowColours = checked(ID_LOWCOLOURS);
+	int c = selection(ID_COLOURS);
+	o.lowColours = c == 2;
+	o.sixteenWhenClose = c == 1;
 	o.mips = checked(ID_MIPS);
 	o.audio = selection(ID_AUDIO) == 1 ? conv::AUDIO_SFX_ONLY : conv::AUDIO_ALL;
 	int b = selection(ID_BITRATE);
@@ -360,9 +362,16 @@ createControls(void)
 	};
 	for(auto s : uiItems) SendMessageW(ui, CB_ADDSTRING, 0, (LPARAM)s);
 	y += 30;
-	add(L"BUTTON", L"Model textures with 16 colours: half their memory (fonts, HUD and menus keep 256 colours)",
-		WS_TABSTOP | BS_AUTOCHECKBOX, M, y, W, 20, ID_LOWCOLOURS);
-	y += 22;
+	// the fonts', HUD's and menus' keep 256 colours whatever this is
+	add(L"STATIC", L"Model textures, colours:", 0, M, y + 4, 220, 18, -1);
+	HWND col = add(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, M + 230, y, W - 230, 200, ID_COLOURS);
+	const wchar_t *colItems[] = {
+		L"256 colours (the most memory)",
+		L"16 where they look the same, else 256 (about half the memory; the default)",
+		L"16 colours for all (half the memory; smooth shades band)",
+	};
+	for(auto s : colItems) SendMessageW(col, CB_ADDSTRING, 0, (LPARAM)s);
+	y += 30;
 	add(L"BUTTON", L"Smaller texture levels (mipmaps): less shimmer in the distance, a third more texture memory",
 		WS_TABSTOP | BS_AUTOCHECKBOX, M, y, W, 20, ID_MIPS);
 	SendDlgItemMessageW(gWnd, ID_MIPS, BM_SETCHECK, BST_CHECKED, 0);
@@ -523,7 +532,7 @@ wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
 	RegisterClassExW(&wc);
 
 	DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-	RECT r = { 0, 0, S(624), S(766) };
+	RECT r = { 0, 0, S(624), S(774) };
 	AdjustWindowRect(&r, style, FALSE);
 	HWND w = CreateWindowExW(0, wc.lpszClassName, L"GTA San Andreas PSP Converter", style,
 		CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);

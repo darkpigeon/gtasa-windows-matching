@@ -40,11 +40,12 @@ static void usage(const char *me)
     printf("usage: %s <GTA San Andreas folder> <output folder> [lite] [options]\n"
            "       %s <GTA San Andreas folder> <name.iso or name.cso> [lite] [options]\n"
            "  (nothing)  for the PSP-2000/3000/Go/Street\n"
-           "  lite       for the PSP-1000 (its EBOOT, 64 px textures with 16 colours, 64 kbit/s streams)\n"
+           "  lite       for the PSP-1000 (its EBOOT, 64 px textures, 64 kbit/s streams)\n"
            "options:\n"
            "  --textures 64|128|256  the models' textures' largest side (default 128; lite 64)\n"
            "  --ui 128|256|512       the fonts', HUD's, menus' and loading screens' (default 256)\n"
-           "  --colours 16|256       the models' textures' palette (default 256; lite 16)\n"
+           "  --colours auto|16|256  the models' textures' palette: auto (the default) 16 colours\n"
+           "                         for each that looks the same with them, else 256\n"
            "  --no-mips              no smaller texture levels (less memory, more shimmer)\n"
            "  --no-model-packing     the models' geometry as PC has it (bigger, the same game)\n"
            "  --audio all|sfx        all the sound (default), or the sound effects with silent\n"
@@ -92,7 +93,9 @@ int main(int argc, char *argv[])
         } else if (a == "--ui" && more) {
             opt.uiSize = atoi(argv[++i]);
         } else if (a == "--colours" && more) {
-            opt.lowColours = atoi(argv[++i]) <= 16;
+            std::string v = fs::lower(argv[++i]);
+            opt.lowColours = v == "16";
+            opt.sixteenWhenClose = v == "auto";
         } else if (a == "--no-model-packing") {
             opt.packModels = false;
         } else if (a == "--no-mips") {

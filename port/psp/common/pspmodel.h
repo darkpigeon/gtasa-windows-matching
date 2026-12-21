@@ -16,10 +16,12 @@
 
 #define PSPMODEL_FLAG_COMPACT_POS 0x01u
 #define PSPMODEL_FLAG_COMPACT_UV  0x02u
+#define PSPMODEL_FLAG_COLOUR16    0x04u  // rigid: the prelit colours as the GE's 5650 (opaque by day and by night)
 
 // PSP GU bit constants matching <pspgu.h> (so pspconv can build on PC without PSP SDK headers)
 #define PSPMODEL_GU_TEXTURE_16BIT   (2u << 0)
 #define PSPMODEL_GU_TEXTURE_32BITF  (3u << 0)
+#define PSPMODEL_GU_COLOR_5650      (4u << 2)
 #define PSPMODEL_GU_COLOR_8888      (7u << 2)
 #define PSPMODEL_GU_NORMAL_8BIT     (1u << 5)
 #define PSPMODEL_GU_NORMAL_16BIT    (2u << 5)

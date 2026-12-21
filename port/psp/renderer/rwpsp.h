@@ -266,6 +266,7 @@ struct RwPspInstance
     // compact formats (16-bit positions relative to the model's centre, 16-bit UVs relative to their range): the
     // GE reads them as fractions (q / 32768) and the world matrix and texture scale turn them back
     bool compactPos, compactUV;
+    bool colour16;        // the prelit colours as the GE's 5650 (the converter's, PSPMODEL_FLAG_COLOUR16; opaque)
     float posStep;        // model units a step of a 16-bit position
     float posCenter[3];
     float uvOffset[2], uvRange[2];

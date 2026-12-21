@@ -84,10 +84,10 @@ pspconv "C:\Games\GTA San Andreas" D:\GTASA            # a game folder, for a PS
 pspconv "C:\Games\GTA San Andreas" D:\sanandreas.cso lite   # a CSO for a PSP-1000
 ```
 
-Options: `lite` (the PSP-1000: its EBOOT, 64-pixel textures with 16 colours, 64 kbit/s radio), `--textures 64|128|256`
+Options: `lite` (the PSP-1000: its EBOOT, 64-pixel textures, 64 kbit/s radio), `--textures 64|128|256`
 (the models' textures' largest side), `--ui 128|256|512` (the fonts', HUD's, menus' and loading screens', their own
 choice in the window too: the models' size doesn't change them),
-`--colours 16|256`, `--no-mips`, `--no-model-packing`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
+`--colours auto|16|256` (`auto`, the default for both: 16 colours for each texture that looks the same with them, below), `--no-mips`, `--no-model-packing`, `--audio all|sfx` (`sfx`: the sound effects and speech with silent radio, about
 1.5 GB smaller), `--bitrate 64|80|96|128` (the radio's MP3s; 80 is about 95 MB smaller than the default 96, 64 about 190 MB; the window offers the same four), `--threads N`, `--eboot <file>`, `--assets <folder>|none`, `--iso`, `--cso`.
 
 What it does:
@@ -103,7 +103,13 @@ What it does:
 - **textures**: every texture dictionary in `models\*.img` (and `anim\*.img`) and every loose one (fonts, HUD,
   menus, loading screens, `models\generic`): each PC texture (DXT, 8888, 565, 1555, 4444, palettes; D3D9 or D3D8) is
   decoded, shrunk to a power of two each side no bigger than the size chosen (the area average, weighted by alpha),
-  quantised to 256 or 16 colours (median cut, then k-means; 16 whenever a texture has no more), given smaller levels
+  quantised to 256 or 16 colours (median cut, then k-means; 16 whenever a texture has no more; with `auto`, also
+  whenever its 16-colour version is within an RMS of 5 per channel of its 256-colour one, with at most 2% of its
+  pixels off by more than 24: on a PSP-1000 conversion's 25578 8-bit textures that took 85%, 51% of their memory.
+  The 16 are chosen from the 256-colour picture. DXT1, which the GE also reads, would have added 2% more, not worth
+  the renderer's other paths; the LOD dictionaries, the biggest the PSP-1000 streams, went from 716 to 342 KB
+  (`laeast2_lod`), 590 to 260 KB (`lod2lae1`) and 430 to 203 KB (`lod_las2`); the log lists the largest made),
+  given smaller levels
   and swizzled the way the GE reads it fastest. Textures whose alpha is only 0 or 255 stay so and are marked cutouts
   (below), but not the fonts', HUD's and menus' when they're shrunk: their letters' and symbols' thin strokes come
   out of the shrinking with alpha in between, and cut at 128 they broke up; they keep it and are blended. The fonts
@@ -117,7 +123,12 @@ What it does:
 - **models**: every `.dff` in `models\gta3.img`, `gta_int.img` and `cutscene.img` (not `player.img`: CJ's clothes,
   which the game takes apart triangle by triangle) gets its geometry in the forms the renderer reduces it to anyway
   (`tools/pspconv/dffconv.h`): positions as 16-bit steps of the model's box (at most 2 mm, for a box up to 128 m
-  across; bigger ones keep floats), texture coordinates as 16-bit steps of their range (up to 16, else floats),
+  across; bigger ones keep floats, but a LOD model's, its file named `lod...`, up to 2 km across, in steps of at most
+  3 cm: they're drawn from 100 m and more), texture coordinates as 16-bit steps of their range (up to 16, else floats),
+  the prelit colours as the GE's 16-bit 5650 where they're opaque by day and by night (SA's extra vertex colours:
+  the renderer blends the two into these vertices, `rwPspUpdateNativePrelitColours`, and the clipper and the day
+  colours' reading understand it; 4 steps of 255 at most off; a quarter off those vertices). On 3279 of the PC's
+  models, 2865 world and 1200 LOD geometries: the world's vertex memory 10% less, the LODs' 37%,
   normals as bytes, the meshes' indices as 16-bit, and no triangle list (the game draws the meshes; RenderWare only
   builds meshes from triangles for a geometry that has none). The PSP's RenderWare reads them back into the floats
   the game uses (`world/bageomet.c`, `bamesh.c`). About 45% off the models (gta_int.img: 82 MB to 56 MB), half the

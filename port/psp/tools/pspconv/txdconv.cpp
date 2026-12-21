@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -470,6 +471,65 @@ bool FewColours(const Image &img, bool alpha, int n)
     return true;
 }
 
+// each pixel's nearest palette entry (a cache of the colours already looked up: most textures repeat theirs. A slot is
+// used only once filled: its empty mark was 0xffffffff, which is opaque white's own key, and white looked up first
+// found the empty slot's 0, palette entry 0: the fonts' letters (opaque white inside, softer at the edges) lost their
+// insides and drew as hollow outlines, and any texture's opaque white took its palette's first colour)
+std::vector<uint8_t> Indices(const Image &l, const std::vector<uint8_t> &pal, int colours, bool hasAlpha)
+{
+    std::vector<uint8_t> idx((size_t)l.w * l.h);
+    std::vector<uint32_t> keys(4096, 0);
+    std::vector<uint8_t> vals(4096), filled(4096, 0);
+    for (size_t i = 0; i < idx.size(); i++) {
+        const uint8_t *p = &l.rgba[i * 4];
+        uint32_t key = p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)(hasAlpha ? p[3] : 255) << 24;
+        uint32_t slot = (key * 2654435761u) >> 20;
+        if (filled[slot] && keys[slot] == key) {
+            idx[i] = vals[slot];
+            continue;
+        }
+        uint8_t v = (uint8_t)Quantiser::Nearest(p, pal, colours, hasAlpha);
+        keys[slot] = key;
+        vals[slot] = v;
+        filled[slot] = 1;
+        idx[i] = v;
+    }
+    return idx;
+}
+
+// sixteenWhenClose's test: the 256-colour picture (as the game would have it) against its own 16-colour version: the
+// RMS difference per channel (Dist's weights; alpha counted when it has alpha, pixels clear in both left out) and
+// the share of pixels off by more than 24 in a channel. The 16 colours come from the 256-colour picture, as measured
+bool CloseInSixteen(const Image &l, const std::vector<uint8_t> &pal256, bool hasAlpha, bool binaryAlpha,
+                    float limit, std::vector<uint8_t> &pal16)
+{
+    std::vector<uint8_t> idx = Indices(l, pal256, 256, hasAlpha);
+    Image eight = l;
+    for (size_t i = 0; i < idx.size(); i++)
+        memcpy(&eight.rgba[i * 4], &pal256[idx[i] * 4], 4);
+    Quantiser q;
+    q.alpha = hasAlpha;
+    pal16 = q.Palette(eight, 16);
+    if (binaryAlpha)
+        for (int i = 0; i < 16; i++)
+            pal16[i * 4 + 3] = pal16[i * 4 + 3] >= 128 ? 255 : 0;
+    std::vector<uint8_t> idx16 = Indices(eight, pal16, 16, hasAlpha);
+    double sum = 0;
+    size_t off = 0, n = idx.size();
+    for (size_t i = 0; i < n; i++) {
+        const uint8_t *a = &eight.rgba[i * 4], *b = &pal16[idx16[i] * 4];
+        if (hasAlpha && a[3] == 0 && b[3] == 0)
+            continue;
+        sum += Quantiser::Dist(a, b, hasAlpha) / (hasAlpha ? 15.0 : 9.0);
+        int m = std::max(abs(a[0] - b[0]), std::max(abs(a[1] - b[1]), abs(a[2] - b[2])));
+        if (hasAlpha)
+            m = std::max(m, abs(a[3] - b[3]));
+        if (m > 24)
+            off++;
+    }
+    return n > 0 && sqrt(sum / n) <= limit && off * 50 <= n;
+}
+
 // a level's indices as the GE reads them: rows padded to the buffer width, the height to 8 rows, swizzled
 std::vector<uint8_t> PackLevel(const std::vector<uint8_t> &idx, int w, int h, int bits)
 {
@@ -636,33 +696,20 @@ std::vector<uint8_t> ConvertTexture(const uint8_t *s, size_t n, const Settings &
     if (binaryAlpha)
         for (int i = 0; i < colours; i++)
             pal[i * 4 + 3] = pal[i * 4 + 3] >= 128 ? 255 : 0;
+    // 16 colours where they look the same as the 256 (sixteenWhenClose)
+    if (colours == 256 && set.sixteenWhenClose > 0.0f && levels[0].w >= 8 && levels[0].h >= 8) {
+        std::vector<uint8_t> pal16;
+        if (CloseInSixteen(levels[0], pal, hasAlpha, binaryAlpha, set.sixteenWhenClose, pal16)) {
+            colours = 16;
+            pal.swap(pal16);
+            stats.sixteen++;
+        }
+    }
     int psm = colours == 16 ? PSM_T4 : PSM_T8, bits = colours == 16 ? 4 : 8;
 
     std::vector<std::vector<uint8_t>> data;
-    for (Image &l : levels) {
-        std::vector<uint8_t> idx((size_t)l.w * l.h);
-        // (a cache of the colours already looked up: most textures repeat theirs. A slot is used only once filled:
-        // its empty mark was 0xffffffff, which is opaque white's own key, and white looked up first found the empty
-        // slot's 0, palette entry 0: the fonts' letters (opaque white inside, softer at the edges) lost their insides
-        // and drew as hollow outlines, and any texture's opaque white took its palette's first colour)
-        std::vector<uint32_t> keys(4096, 0);
-        std::vector<uint8_t> vals(4096), filled(4096, 0);
-        for (size_t i = 0; i < idx.size(); i++) {
-            const uint8_t *p = &l.rgba[i * 4];
-            uint32_t key = p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)(hasAlpha ? p[3] : 255) << 24;
-            uint32_t slot = (key * 2654435761u) >> 20;
-            if (filled[slot] && keys[slot] == key) {
-                idx[i] = vals[slot];
-                continue;
-            }
-            uint8_t v = (uint8_t)Quantiser::Nearest(p, pal, colours, hasAlpha);
-            keys[slot] = key;
-            vals[slot] = v;
-            filled[slot] = 1;
-            idx[i] = v;
-        }
-        data.push_back(PackLevel(idx, l.w, l.h, bits));
-    }
+    for (Image &l : levels)
+        data.push_back(PackLevel(Indices(l, pal, colours, hasAlpha), l.w, l.h, bits));
 
     std::vector<uint8_t> out;
     Put32(out, PLATFORM_PSP);
@@ -805,6 +852,7 @@ bool convert(const uint8_t *data, size_t size, const Settings &settings, std::ve
         out.swap(result);
         stats.textures += local.textures;
         stats.kept += local.kept;
+        stats.sixteen += local.sixteen;
         stats.bytesIn += (int64_t)size;
         stats.bytesOut += (int64_t)out.size();
         return true;

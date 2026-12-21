@@ -13,13 +13,20 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <map>
+#include <mutex>
 #include <thread>
 #include <vector>
 
 namespace conv {
 
 namespace {
+
+// sixteenWhenClose's bar (txdconv.h): the RMS difference per channel a 16-colour texture may have from its 256-colour
+// one. Set from a study of a PSP-1000 conversion's 25578 8-bit textures (64 px): at 5 85% of them pass, 51% of their
+// memory saved, the passing ones hard to tell apart side by side; DXT1 would have added 2% more
+const float kSixteenWhenClose = 5.0f;
 
 struct Stop {};  // thrown to stop (the error already reported, or cancelled)
 
@@ -83,6 +90,8 @@ struct Job {
     std::vector<std::pair<std::string, std::string>> direct;  // image: files that go in as they are (path, file)
     txdconv::Stats textures;
     ifpconv::Stats anims;
+    std::vector<std::pair<int64_t, std::string>> bigTxds;  // the IMGs' largest dictionaries, made (the report's)
+    std::mutex bigTxdsLock;
     int dictionaries = 0, dictionariesKept = 0;
     std::vector<std::string> keptNames;
     int filesCopied = 0;
@@ -150,6 +159,7 @@ struct Job {
         txdconv::Settings s;
         s.maxSize = opt.worldSize;
         s.colours = opt.lowColours ? 16 : 256;
+        s.sixteenWhenClose = opt.sixteenWhenClose ? kSixteenWhenClose : 0.0f;
         s.mips = opt.mips;
         s.iconSize = std::max(opt.worldSize, 128);
         s.trueColour = txdconv::RuntimeTrueColour();
@@ -186,6 +196,7 @@ struct Job {
         textures.kept += stats.kept;
         textures.bytesIn += stats.bytesIn;
         textures.bytesOut += stats.bytesOut;
+        textures.sixteen += stats.sixteen;
         dictionaries += count;
         dictionariesKept += (int)kept.size();
         for (auto &k : kept)
@@ -272,7 +283,9 @@ struct Job {
                     if (models && fs::endsWithNoCase(name, ".dff") && !blobs[i].empty()) {
                         std::vector<uint8_t> conv;
                         std::string why;
-                        if (dffconv::convert(blobs[i].data(), blobs[i].size(), conv, modelStats[t], why))
+                        dffconv::Settings ds;
+                        ds.lod = StartsWith(Lower(name), "lod");
+                        if (dffconv::convert(blobs[i].data(), blobs[i].size(), conv, modelStats[t], why, ds))
                             blobs[i].swap(conv);
                         continue;
                     }
@@ -280,6 +293,13 @@ struct Job {
                         continue;
                     bool isRadar = StartsWith(Lower(name), "radar");
                     txd(name, blobs[i], isRadar ? radar : world, stats[t], kept[t]);
+                    {
+                        std::lock_guard<std::mutex> lock(bigTxdsLock);
+                        bigTxds.push_back(std::make_pair((int64_t)blobs[i].size(), Lower(name)));
+                        std::sort(bigTxds.begin(), bigTxds.end(), std::greater<std::pair<int64_t, std::string>>());
+                        if (bigTxds.size() > 8)
+                            bigTxds.resize(8);
+                    }
                 }
             };
             std::vector<std::thread> pool;
@@ -304,6 +324,8 @@ struct Job {
                 imgModels.packed += modelStats[t].packed;
                 imgModels.nativeRigid += modelStats[t].nativeRigid;
                 imgModels.nativeSkinned += modelStats[t].nativeSkinned;
+                imgModels.colour16 += modelStats[t].colour16;
+                imgModels.lodCompact += modelStats[t].lodCompact;
                 imgModels.bytesIn += modelStats[t].bytesIn;
                 imgModels.bytesOut += modelStats[t].bytesOut;
             }
@@ -327,9 +349,11 @@ struct Job {
                 imgAnims.bytesOut / 1048576.0);
         }
         if (imgModels.files)
-            say("%s: %d of %d models converted (%d GE-native rigid, %d GE-native skinned; %lld MB to %lld MB)",
+            say("%s: %d of %d models converted (%d GE-native rigid, %d of them with 16-bit colours and %d LODs with "
+                "16-bit positions past 64 m; %d GE-native skinned; %lld MB to %lld MB)",
                 item.rel.c_str(), imgModels.files - imgModels.kept, imgModels.files, imgModels.nativeRigid,
-                imgModels.nativeSkinned, (long long)(imgModels.bytesIn >> 20), (long long)(imgModels.bytesOut >> 20));
+                imgModels.colour16, imgModels.lodCompact, imgModels.nativeSkinned,
+                (long long)(imgModels.bytesIn >> 20), (long long)(imgModels.bytesOut >> 20));
         if (hasIfp || imgModels.files)
             say("%s: %lld MB (was %lld MB)", item.rel.c_str(), (long long)(fs::size(dst) >> 20),
                 (long long)(item.size >> 20));
@@ -481,7 +505,8 @@ void defaultsFor(Target target, Options &opt)
     if (target == PSP_1000) {
         opt.worldSize = 64;
         opt.uiSize = 256;
-        opt.lowColours = true;
+        opt.lowColours = false;  // (16 colours where they look the same: sixteenWhenClose)
+        opt.sixteenWhenClose = true;
         opt.mips = false;
         opt.bitrate = 64;
         opt.sfxHalfRate = true;
@@ -489,6 +514,7 @@ void defaultsFor(Target target, Options &opt)
         opt.worldSize = 128;
         opt.uiSize = 256;
         opt.lowColours = false;
+        opt.sixteenWhenClose = true;
         opt.mips = true;
         opt.bitrate = 96;
         opt.sfxHalfRate = false;
@@ -564,7 +590,10 @@ bool run(const Options &opt, Listener &listener)
             job.fail("can't make %s", job.work.c_str());
         job.say("GTA San Andreas for the PSP%s: textures %d px (%s%s), menus and fonts %d px, %s; %d threads",
                 opt.target == PSP_1000 ? "-1000" : "-2000/3000/Go/Street", opt.worldSize,
-                opt.lowColours ? "16 colours" : "256 colours", opt.mips ? "" : ", no mipmaps", opt.uiSize,
+                opt.lowColours         ? "16 colours"
+                : opt.sixteenWhenClose ? "16 colours where they look the same, else 256"
+                                       : "256 colours",
+                opt.mips ? "" : ", no mipmaps", opt.uiSize,
                 opt.audio == AUDIO_ALL ? "all the sound (streams as MP3s)" : "sound effects only (silent streams)",
                 job.threads);
 
@@ -632,6 +661,19 @@ bool run(const Options &opt, Listener &listener)
                 job.dictionariesKept ? ", some kept as they were:" : "");
         for (auto &k : job.keptNames)
             job.say("  %s", k.c_str());
+        if (job.textures.sixteen)
+            job.say("textures: %d of them made 16 colours, looking the same as with 256 (half their memory)",
+                    job.textures.sixteen);
+        if (!job.bigTxds.empty()) {
+            std::string line = "textures: the largest dictionaries:";
+            for (size_t i = 0; i < job.bigTxds.size(); i++) {
+                char b[96];
+                snprintf(b, sizeof(b), "%s %s %lld KB", i ? "," : "", job.bigTxds[i].second.c_str(),
+                         (long long)(job.bigTxds[i].first >> 10));
+                line += b;
+            }
+            job.say("%s", line.c_str());
+        }
         if (job.anims.files)
             job.say("animations: %d of %d files delta-compressed (%.1f MB -> %.1f MB), %.0f%% of the keyframes kept "
                     "(the rest come back within a quarter of a degree and half a millimetre)",

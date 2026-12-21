@@ -41,6 +41,7 @@ extern "C" RwBool pspRwArenaEvictOldest(void);
 typedef char pspmodel_chk_t16[(PSPMODEL_GU_TEXTURE_16BIT == GU_TEXTURE_16BIT) ? 1 : -1];
 typedef char pspmodel_chk_t32[(PSPMODEL_GU_TEXTURE_32BITF == GU_TEXTURE_32BITF) ? 1 : -1];
 typedef char pspmodel_chk_c88[(PSPMODEL_GU_COLOR_8888 == GU_COLOR_8888) ? 1 : -1];
+typedef char pspmodel_chk_c565[(PSPMODEL_GU_COLOR_5650 == GU_COLOR_5650) ? 1 : -1];
 typedef char pspmodel_chk_n8[(PSPMODEL_GU_NORMAL_8BIT == GU_NORMAL_8BIT) ? 1 : -1];
 typedef char pspmodel_chk_n16[(PSPMODEL_GU_NORMAL_16BIT == GU_NORMAL_16BIT) ? 1 : -1];
 typedef char pspmodel_chk_v16[(PSPMODEL_GU_VERTEX_16BIT == GU_VERTEX_16BIT) ? 1 : -1];
@@ -68,6 +69,19 @@ inline signed char PackNormal(float f)
 inline unsigned int GeColour(const RwRGBA &c)
 {
     return c.red | c.green << 8 | c.blue << 16 | (unsigned int)c.alpha << 24;
+}
+
+// the GE's 5650 (red in the low 5 bits, green's 6, blue's 5; opaque): the converter's 16-bit prelit colours
+inline uint16_t GeColour5650(unsigned int r, unsigned int g, unsigned int b)
+{
+    return (uint16_t)(((r * 31 + 127) / 255) | ((g * 63 + 127) / 255) << 5 | ((b * 31 + 127) / 255) << 11);
+}
+inline void GeColour5650Unpack(uint16_t v, unsigned int &r, unsigned int &g, unsigned int &b)
+{
+    unsigned int r5 = v & 31u, g6 = (v >> 5) & 63u, b5 = (v >> 11) & 31u;
+    r = r5 << 3 | r5 >> 2;
+    g = g6 << 2 | g6 >> 4;
+    b = b5 << 3 | b5 >> 2;
 }
 
 inline void AccountInstanceHeap(RwPspInstance *inst, unsigned int bytes)
@@ -187,6 +201,7 @@ inline uint16_t PackUV(float u, float offset, float range)
 // itself: every element aligned to its components' size, the whole vertex to the biggest of those; this matches it.
 void Layout(RwPspInstance *inst, RpGeometry *geometry, int numWeights, bool allowCompact = true)
 {
+    inst->colour16 = false;  // (the converter's only: GE-native models)
     ChooseCompact(inst, geometry, numWeights, allowCompact);
     unsigned int off = 0, biggest = 1;
     unsigned int vtype = (inst->compactPos ? GU_VERTEX_16BIT : GU_VERTEX_32BITF) | GU_TRANSFORM_3D;
@@ -673,12 +688,17 @@ void Reinstance(RwPspInstance *inst, RpGeometry *geometry, RwInt32 lockedFlags)
             uint8_t *dst = inst->vertices + inst->offColour;
             const unsigned int stride = inst->stride;
             bool anyAlpha = false;
-            for (int i = 0; i < n; i++, dst += stride) {
-                const RwRGBA &c = prelit[i];
-                *(unsigned int *)dst = GeColour(c);
-                if (c.alpha != 255)
-                    anyAlpha = true;
-            }
+            if (inst->colour16) {
+                // (opaque: the converter made it 5650 only so)
+                for (int i = 0; i < n; i++, dst += stride)
+                    *(uint16_t *)dst = GeColour5650(prelit[i].red, prelit[i].green, prelit[i].blue);
+            } else
+                for (int i = 0; i < n; i++, dst += stride) {
+                    const RwRGBA &c = prelit[i];
+                    *(unsigned int *)dst = GeColour(c);
+                    if (c.alpha != 255)
+                        anyAlpha = true;
+                }
             sceKernelDcacheWritebackRange(inst->vertices, inst->numVertices * inst->stride);
             if (!anyAlpha) {
                 for (int m = 0; m < inst->numMeshes; m++)
@@ -1080,7 +1100,22 @@ struct Clipper
                 }
             }
         }
-        if (inst->offColour != NONE) {
+        if (inst->offColour != NONE && inst->colour16) {
+            float rgb[3] = {0.0f, 0.0f, 0.0f};
+            for (int c = 0; c < 3; c++) {
+                unsigned int r, g, b;
+                GeColour5650Unpack(*(const uint16_t *)(src[c] + inst->offColour), r, g, b);
+                rgb[0] += w[c] * r;
+                rgb[1] += w[c] * g;
+                rgb[2] += w[c] * b;
+            }
+            int q[3];
+            for (int k = 0; k < 3; k++) {
+                q[k] = (int)(rgb[k] + 0.5f);
+                q[k] = q[k] < 0 ? 0 : q[k] > 255 ? 255 : q[k];
+            }
+            *(uint16_t *)(out + inst->offColour) = GeColour5650(q[0], q[1], q[2]);
+        } else if (inst->offColour != NONE) {
             uint8_t *co = out + inst->offColour;
             for (int k = 0; k < 4; k++) {
                 float v = 0.0f;
@@ -2253,6 +2288,17 @@ void rwPspExtractNativePrelitColours(RpGeometry *geometry, RwRGBA *dayOut)
     const int n = (int)inst->numVertices < geometry->numVertices ? (int)inst->numVertices : geometry->numVertices;
     const uint8_t *src = inst->vertices + inst->offColour;
     const unsigned int stride = inst->stride;
+    if (inst->colour16) {
+        for (int i = 0; i < n; i++, src += stride) {
+            unsigned int r, g, b;
+            GeColour5650Unpack(*(const uint16_t *)src, r, g, b);
+            dayOut[i].red = (RwUInt8)r;
+            dayOut[i].green = (RwUInt8)g;
+            dayOut[i].blue = (RwUInt8)b;
+            dayOut[i].alpha = 255;
+        }
+        return;
+    }
     for (int i = 0; i < n; i++, src += stride) {
         unsigned int c = *(const unsigned int *)src;
         dayOut[i].red = (RwUInt8)(c & 0xffu);
@@ -2280,7 +2326,15 @@ void rwPspUpdateNativePrelitColours(RpGeometry *geometry, const RwRGBA *dayTable
     uint8_t *dst = inst->vertices + inst->offColour;
     const unsigned int stride = inst->stride;
     bool anyAlpha = false;
-    if (bal == 0) {
+    if (inst->colour16) {
+        // 5650 (opaque by day and by night: the converter's test), no vertex alpha to find
+        for (int i = 0; i < n; i++, dst += stride) {
+            const RwRGBA &d = dayTable[i];
+            const RwRGBA &ng = nightTable[i];
+            *(uint16_t *)dst = GeColour5650((d.red * inv + ng.red * bal) >> 8, (d.green * inv + ng.green * bal) >> 8,
+                                            (d.blue * inv + ng.blue * bal) >> 8);
+        }
+    } else if (bal == 0) {
         for (int i = 0; i < n; i++, dst += stride) {
             const RwRGBA &c = dayTable[i];
             *(unsigned int *)dst = GeColour(c);
@@ -2407,6 +2461,7 @@ RpGeometry *_rpGeometryNativeRead(RwStream *stream, RpGeometry *geometry)
     inst->nativeOwned = true;
     inst->compactPos = (head.flags & PSPMODEL_FLAG_COMPACT_POS) != 0;
     inst->compactUV = (head.flags & PSPMODEL_FLAG_COMPACT_UV) != 0;
+    inst->colour16 = (head.flags & PSPMODEL_FLAG_COLOUR16) != 0;
 
     RpMesh *rwMeshes = FirstMesh(geometry->mesh);
 

@@ -21,6 +21,10 @@ namespace txdconv {
 struct Settings {
     int maxSize = 128;   // the largest side (a power of two)
     int colours = 256;   // 256 or 16
+    // 256 colours: a texture whose 16-colour version is this close to its 256-colour one is made 16 colours (half
+    // the memory): the RMS difference, per channel, at most this, with at most 2% of its pixels off by more than 24
+    // in a channel. 0: never. (On a PSP-1000 conversion of PC's textures, 5 took 85% of them, 51% of the memory)
+    float sixteenWhenClose = 0.0f;
     bool mips = true;    // smaller levels (up to 4 in all, down to 16 pixels)
     int iconSize = 128;  // a texture named ...icon (the HUD's weapon icons, in the weapons' dictionaries): at least
                          // this big whatever maxSize is
@@ -45,6 +49,7 @@ const std::vector<std::pair<std::string, int>> &RuntimeTrueColour();
 
 struct Stats {
     int textures = 0, kept = 0;
+    int sixteen = 0;  // of the textures, those made 16 colours by sixteenWhenClose
     int64_t bytesIn = 0, bytesOut = 0;
 };
 

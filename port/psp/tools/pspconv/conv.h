@@ -35,6 +35,7 @@ struct Options {
     int worldSize = 128;  // the models' textures' largest side: 64, 128 or 256
     int uiSize = 256;     // the fonts', HUD's, menus' and loading screens'
     bool lowColours = false;  // the models' textures with 16 colours (half the memory)
+    bool sixteenWhenClose = true;  // (not lowColours) 16 colours for each texture that looks the same with them
     bool mips = true;
     Audio audio = AUDIO_ALL;
     int bitrate = 96;     // the streams' MP3s, kbit/s
