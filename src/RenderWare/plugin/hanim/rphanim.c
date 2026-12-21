@@ -647,6 +647,13 @@ RwInt32 RpHAnimIDGetIndex(RpHAnimHierarchy *hierarchy, RwInt32 ID)
     return result;
 }
 
+#ifdef PLATFORM_PSP
+/* (port/psp/platform/pspvfpu.cpp) */
+extern int pspVfpuBones;
+extern unsigned int gPspFastBones, gPspBones;
+void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const void *interpFrame, const RwMatrix *parent);
+#endif
+
 /* inlined into RpHAnimHierarchyUpdateMatrices, its only caller */
 static RwBool HAnimHierarchyUpdateFramesOnly(RpHAnimHierarchy *hierarchy)
 {
@@ -880,17 +887,41 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy)
     nodeMatrix = hierarchy->pMatrixArray;
     nodeInterpFrame = rtANIMGETINTERPFRAME(hierarchy->currentAnim, 0);
 
+#ifdef PLATFORM_PSP
+    gPspBones += hierarchy->numNodes;
+#endif
     for (iNode = 0; iNode < hierarchy->numNodes; iNode++)
     {
         RwMatrix nodeModelMatrix;
         RwFrame *nodeFrame;
 
+#ifdef PLATFORM_PSP
+        /* fast_bones (reVC-psp's a2ab794): the rotation, its product with the parent and the translation in one go on
+         * the vector unit (pspvfpu.cpp), the bone's own matrix kept only where a frame wants it; the flags as
+         * RwMatrixMultiply leaves them (the bone's rotation is orthonormal, never the identity). A parent flagged as
+         * the identity is copied by RwMatrixMultiply: that bone goes the old way */
+        if (pspVfpuBones && keyFrameApplyCB == RpHAnimKeyFrameApply &&
+            !(rwMatrixGetFlags(parentMatrix) & rwMATRIXINTERNALIDENTITY))
+        {
+            const RwBool wantLocal = nodeInfo->pFrame && (flags & rpHANIMHIERARCHYUPDATEMODELLINGMATRICES);
+
+            pspBoneVfpu(nodeMatrix, wantLocal ? &nodeModelMatrix : NULL, nodeInterpFrame, parentMatrix);
+            if (wantLocal)
+                rwMatrixSetFlags(&nodeModelMatrix, rwMATRIXTYPEORTHONORMAL & ~rwMATRIXINTERNALIDENTITY);
+            rwMatrixSetFlags(nodeMatrix,
+                             rwMatrixGetFlags(parentMatrix) & (rwMATRIXTYPEORTHONORMAL & ~rwMATRIXINTERNALIDENTITY));
+            gPspFastBones++;
+        }
+        else
+#endif
+        {
         if (keyFrameApplyCB == RpHAnimKeyFrameApply)
             RpHAnimKeyFrameToMatrixMacro(&nodeModelMatrix, nodeInterpFrame);
         else
             keyFrameApplyCB(&nodeModelMatrix, nodeInterpFrame);
 
         RwMatrixMultiply(nodeMatrix, &nodeModelMatrix, parentMatrix);
+        }
 
         nodeFrame = nodeInfo->pFrame;
 

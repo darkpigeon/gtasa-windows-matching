@@ -12,6 +12,10 @@ extern "C" RwBool _rwMatrixSetMultFn(rwMatrixMultFn multMat);
 
 bool pspVfpuMatrices;
 bool pspVfpuSines;
+int pspVfpuBones;
+extern "C" {
+unsigned int gPspFastBones, gPspBones;  // (rphanim.c's, for the log)
+}
 
 namespace {
 
@@ -109,6 +113,91 @@ void RwMultVfpu(RwMatrix *dst, const RwMatrix *a, const RwMatrix *b)
     dst->pos.x = t[12];   dst->pos.y = t[13];   dst->pos.z = t[14];
 }
 
+// A bone's matrix in one go (reVC-psp's a2ab794, after reVC-psp-DX): the rotation's rows from the unit quaternion
+// x y z w (RtQuatUnitConvertToMatrixMacro's sums), times the parent's rows, with the translation, all in the vector
+// unit's registers, where RpHAnimHierarchyUpdateMatrices built the rotation into a matrix in memory and multiplied it
+// out after. The parent's rows are C100-C130, the quaternion S000-S003 and the translation S010-S012, the products
+// S020-S023, S030-S033 and S013, the rotation's rows S310-S312, S320-S322, S330-S332 (1.0 in S303), the result
+// C200-C230 (C300 scratch)
+void BoneVfpu(float *dst, float *local, const void *interpFrame, const void *parent)
+{
+    const float *f = (const float *)((const char *)interpFrame + 8);  // (after keyFrame1, keyFrame2: q then t)
+    __asm__ volatile(
+        "lv.s S100,  0(%2)\n" "lv.s S101,  4(%2)\n" "lv.s S102,  8(%2)\n"
+        "lv.s S110, 16(%2)\n" "lv.s S111, 20(%2)\n" "lv.s S112, 24(%2)\n"
+        "lv.s S120, 32(%2)\n" "lv.s S121, 36(%2)\n" "lv.s S122, 40(%2)\n"
+        "lv.s S130, 48(%2)\n" "lv.s S131, 52(%2)\n" "lv.s S132, 56(%2)\n"
+        "lv.s S000, 0(%1)\n" "lv.s S001, 4(%1)\n" "lv.s S002, 8(%1)\n" "lv.s S003, 12(%1)\n"
+        "lv.s S010, 16(%1)\n" "lv.s S011, 20(%1)\n" "lv.s S012, 24(%1)\n"
+        // xx yy zz xy, yz zx wx wy, wz
+        "vmul.s S020, S000, S000\n" "vmul.s S021, S001, S001\n" "vmul.s S022, S002, S002\n"
+        "vmul.s S023, S000, S001\n" "vmul.s S030, S001, S002\n" "vmul.s S031, S002, S000\n"
+        "vmul.s S032, S003, S000\n" "vmul.s S033, S003, S001\n" "vmul.s S013, S003, S002\n"
+        "vone.s S303\n"
+        "vadd.s S310, S021, S022\n" "vadd.s S310, S310, S310\n" "vsub.s S310, S303, S310\n"  // 1-2(yy+zz)
+        "vadd.s S311, S023, S013\n" "vadd.s S311, S311, S311\n"                            // 2(xy+wz)
+        "vsub.s S312, S031, S033\n" "vadd.s S312, S312, S312\n"                            // 2(zx-wy)
+        "vsub.s S320, S023, S013\n" "vadd.s S320, S320, S320\n"                            // 2(xy-wz)
+        "vadd.s S321, S020, S022\n" "vadd.s S321, S321, S321\n" "vsub.s S321, S303, S321\n"  // 1-2(xx+zz)
+        "vadd.s S322, S030, S032\n" "vadd.s S322, S322, S322\n"                            // 2(yz+wx)
+        "vadd.s S330, S031, S033\n" "vadd.s S330, S330, S330\n"                            // 2(zx+wy)
+        "vsub.s S331, S030, S032\n" "vadd.s S331, S331, S331\n"                            // 2(yz-wx)
+        "vadd.s S332, S020, S021\n" "vadd.s S332, S332, S332\n" "vsub.s S332, S303, S332\n"  // 1-2(xx+yy)
+        "vscl.t C200, C100, S310\n" "vscl.t C300, C110, S311\n" "vadd.t C200, C200, C300\n"
+        "vscl.t C300, C120, S312\n" "vadd.t C200, C200, C300\n"
+        "vscl.t C210, C100, S320\n" "vscl.t C300, C110, S321\n" "vadd.t C210, C210, C300\n"
+        "vscl.t C300, C120, S322\n" "vadd.t C210, C210, C300\n"
+        "vscl.t C220, C100, S330\n" "vscl.t C300, C110, S331\n" "vadd.t C220, C220, C300\n"
+        "vscl.t C300, C120, S332\n" "vadd.t C220, C220, C300\n"
+        "vscl.t C230, C100, S010\n" "vscl.t C300, C110, S011\n" "vadd.t C230, C230, C300\n"
+        "vscl.t C300, C120, S012\n" "vadd.t C230, C230, C300\n" "vadd.t C230, C230, C130\n"
+        "sv.s S200,  0(%0)\n" "sv.s S201,  4(%0)\n" "sv.s S202,  8(%0)\n"
+        "sv.s S210, 16(%0)\n" "sv.s S211, 20(%0)\n" "sv.s S212, 24(%0)\n"
+        "sv.s S220, 32(%0)\n" "sv.s S221, 36(%0)\n" "sv.s S222, 40(%0)\n"
+        "sv.s S230, 48(%0)\n" "sv.s S231, 52(%0)\n" "sv.s S232, 56(%0)\n"
+        :
+        : "r"(dst), "r"(f), "r"(parent)
+        : "memory");
+    if (local) {
+        __asm__ volatile(
+            "sv.s S310,  0(%0)\n" "sv.s S311,  4(%0)\n" "sv.s S312,  8(%0)\n"
+            "sv.s S320, 16(%0)\n" "sv.s S321, 20(%0)\n" "sv.s S322, 24(%0)\n"
+            "sv.s S330, 32(%0)\n" "sv.s S331, 36(%0)\n" "sv.s S332, 40(%0)\n"
+            "sv.s S010, 48(%0)\n" "sv.s S011, 52(%0)\n" "sv.s S012, 56(%0)\n"
+            :
+            : "r"(local)
+            : "memory");
+    }
+}
+
+// the same in C, the old way's sums and order: RtQuatUnitConvertToMatrixMacro, the translation, then MulRwScalar
+void BoneScalar(float *dst, float *local, const void *interpFrame, const void *parent)
+{
+    const float *f = (const float *)((const char *)interpFrame + 8);
+    const float x = f[0], y = f[1], z = f[2], w = f[3];
+    float m[16] = {0};
+    m[0] = 1 - 2 * (y * y + z * z);
+    m[1] = 2 * (x * y + w * z);
+    m[2] = 2 * (z * x - w * y);
+    m[4] = 2 * (x * y - w * z);
+    m[5] = 1 - 2 * (x * x + z * z);
+    m[6] = 2 * (y * z + w * x);
+    m[8] = 2 * (z * x + w * y);
+    m[9] = 2 * (y * z - w * x);
+    m[10] = 1 - 2 * (x * x + y * y);
+    m[12] = f[4];
+    m[13] = f[5];
+    m[14] = f[6];
+    float t[16];
+    MulRwScalar(t, m, parent);
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 3; j++) {
+            dst[i * 4 + j] = t[i * 4 + j];
+            if (local)
+                local[i * 4 + j] = m[i * 4 + j];
+        }
+}
+
 // a repeatable spread of test values
 unsigned int seed = 12345;
 float Random(float lo, float hi)
@@ -133,6 +222,11 @@ void RandomMatrix(float *m, bool withJunk)
 
 }  // namespace
 
+extern "C" void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const void *interpFrame, const RwMatrix *parent)
+{
+    BoneVfpu((float *)dst, (float *)local, interpFrame, parent);
+}
+
 void pspMulRwMatrix(float *dst, const void *a, const void *b)
 {
     if (pspVfpuMatrices)
@@ -154,6 +248,7 @@ void pspSin2(float a, float b, float *sa, float *sb)
 void pspVfpuInit(void)
 {
     pspVfpuMatrices = pspVfpuSines = false;
+    pspVfpuBones = 0;
     if (!pspTune.vfpu) {
         pspLog("vfpu: off (vfpu 0 in psp_settings.txt)\n");
         return;
@@ -236,4 +331,58 @@ void pspVfpuInit(void)
            (t2 - t1) * 1000 / LOOPS, (t1 - t0) * 1000 / LOOPS);
     if (bad)
         pspLog("vfpu: the sines' error is too large: left off\n");
+
+    // a bone in one go (fast_bones): against the old way, with the matrix product on
+    if (!pspVfpuMatrices || !pspTune.fastBones) {
+        pspLog("vfpu: bones in one go off (%s)\n", pspTune.fastBones ? "the matrix product is off" : "fast_bones 0");
+        return;
+    }
+    float worstBone = 0.0f;
+    bad = false;
+    for (int n = 0; n < TESTS; n++) {
+        float frame[2 + 7], parent[17] __attribute__((aligned(16)));
+        float want[16], wantLocal[16], got[16], gotLocal[16];
+        float qx = Random(-1, 1), qy = Random(-1, 1), qz = Random(-1, 1), qw = Random(-1, 1);
+        float len = sqrtf(qx * qx + qy * qy + qz * qz + qw * qw);
+        if (len < 0.01f)
+            continue;
+        frame[2] = qx / len; frame[3] = qy / len; frame[4] = qz / len; frame[5] = qw / len;
+        frame[6] = Random(-1, 1); frame[7] = Random(-1, 1); frame[8] = Random(-1, 1);
+        float *pm = (n & 1) ? parent + 1 : parent;  // (4-byte aligned only, every other test)
+        RandomMatrix(pm, true);
+        memset(want, 0, sizeof(want)); memset(got, 0, sizeof(got));
+        memset(wantLocal, 0, sizeof(wantLocal)); memset(gotLocal, 0, sizeof(gotLocal));
+        BoneScalar(want, wantLocal, frame, pm);
+        BoneVfpu(got, gotLocal, frame, pm);
+        for (int i = 0; i < 16; i++) {
+            if ((i & 3) == 3)
+                continue;  // (the w words: left as they are)
+            float scale = fabsf(want[i]) > 1.0f ? fabsf(want[i]) : 1.0f;
+            float e = fabsf(got[i] - want[i]) / scale;
+            float e2 = fabsf(gotLocal[i] - wantLocal[i]);
+            if (e2 > e)
+                e = e2;
+            if (!(e <= 1e-4f))
+                bad = true;
+            if (e > worstBone)
+                worstBone = e;
+        }
+    }
+    float frame[2 + 7] = {0, 0, 0.1f, 0.2f, 0.3f, 0.927f, 0.5f, -0.25f, 0.125f};
+    float local[16];
+    t0 = pspTimeUs();
+    for (int n = 0; n < LOOPS; n++) {
+        BoneScalar(o, local, frame, b);
+        __asm__ volatile("" ::: "memory");
+    }
+    t1 = pspTimeUs();
+    for (int n = 0; n < LOOPS; n++) {
+        BoneVfpu(o, local, frame, b);
+        __asm__ volatile("" ::: "memory");
+    }
+    t2 = pspTimeUs();
+    pspVfpuBones = !bad;
+    pspLog("vfpu: bones in one go %s: largest error %.2g in %d tests%s; %u ns a bone, the old way's sums in C %u ns\n",
+           pspVfpuBones ? "on" : "off", worstBone, TESTS, bad ? " (too large: left off)" : "", (t2 - t1) * 1000 / LOOPS,
+           (t1 - t0) * 1000 / LOOPS);
 }

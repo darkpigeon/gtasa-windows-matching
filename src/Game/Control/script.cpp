@@ -4050,6 +4050,191 @@ void CTheScripts::PspLogMission()
 }
 #endif
 
+#ifdef PLATFORM_PSP
+// Scripts as reVC-psp runs them (a2ab794, after reVC-psp-DX): the commands most of the ~100 running scripts' time goes
+// to (WAIT, GOTO, GOTO_IF_FALSE, GOSUB, RETURN, AND_OR, setting, adding to and subtracting from variables, comparing a
+// variable with a number, IS_PLAYER_PLAYING) done here straight from the script's bytes, without the call through
+// processCommandFuncs, the handlers' switch and CollectParameters' loop. Each does what its handler does, ScriptParams[0]
+// included. An array, a text label or anything else unusual, a full GOSUB stack, an AND_OR or a player outside their
+// ranges: PCPointer is put back and -1 returned, and the handler does it. script_fast 0 in psp_settings.txt turns it
+// off. Counted for the log's "busy scenes:" line (osw_psp.cpp)
+unsigned int gPspScriptCommands, gPspScriptFastCommands;
+
+// a number (a constant, or a global's or a local's value), as CollectParameters reads it
+static inline bool PspScriptNumber(CRunningScript *pScript, UInt8 *&PC, Int32 &Value)
+{
+    switch (CTheScripts::ReadInt8FromScript(PC))
+    {
+    case ARGLIST_VALUE:
+    case ARGLIST_FLOAT:
+        Value = CTheScripts::ReadInt32FromScript(PC);
+        return true;
+    case ARGLIST_GLOBAL:
+        Value = *(Int32 *)&CTheScripts::ScriptSpace[(UInt16)CTheScripts::ReadInt16FromScript(PC)];
+        return true;
+    case ARGLIST_LOCAL:
+        Value = *pScript->GetPointerToLocalVariable((UInt16)CTheScripts::ReadInt16FromScript(PC));
+        return true;
+    case ARGLIST_VALUE8:
+        Value = CTheScripts::ReadInt8FromScript(PC);
+        return true;
+    case ARGLIST_VALUE16:
+        Value = CTheScripts::ReadInt16FromScript(PC);
+        return true;
+    }
+    return false;
+}
+
+// a variable (a global or a local), as GetPointerToScriptVariable finds it
+static inline Int32 *PspScriptVariable(CRunningScript *pScript, UInt8 *&PC)
+{
+    switch (CTheScripts::ReadInt8FromScript(PC))
+    {
+    case ARGLIST_GLOBAL:
+        return (Int32 *)&CTheScripts::ScriptSpace[(UInt16)CTheScripts::ReadInt16FromScript(PC)];
+    case ARGLIST_LOCAL:
+        return pScript->GetPointerToLocalVariable((UInt16)CTheScripts::ReadInt16FromScript(PC));
+    }
+    return NULL;
+}
+
+Int8 CRunningScript::PspFastCommand(Int32 Command)
+{
+    UInt8 *PC = PCPointer;
+    Int32 Value, *pVar;
+    switch (Command)
+    {
+    case COMMAND_NOP:
+        return 0;
+    case COMMAND_WAIT:
+        if (!PspScriptNumber(this, PC, Value))
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        ActivateTime = CTimer::GetTimeInMilliseconds() + Value;
+        return 1;
+    case COMMAND_GOTO:
+    case COMMAND_GOTO_IF_FALSE:
+    case COMMAND_GOSUB:
+        if (!PspScriptNumber(this, PC, Value) || (Command == COMMAND_GOSUB && StackDepth >= MAX_STACK_DEPTH))
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        if (Command == COMMAND_GOSUB)
+            PCStack[StackDepth++] = PCPointer;
+        if (Command != COMMAND_GOTO_IF_FALSE || !CmpFlag)
+            UpdatePC(Value);
+        return 0;
+    case COMMAND_RETURN:
+        if (StackDepth == 0)
+            return -1;
+        PCPointer = PCStack[--StackDepth];
+        return 0;
+    case COMMAND_AND_OR:
+        if (!PspScriptNumber(this, PC, Value))
+            return -1;
+        if (Value == 0)
+            CmpFlag = FALSE;
+        else if (Value >= ANDOR_ALL_MIN && Value <= ANDOR_ALL_MAX)
+            CmpFlag = TRUE;
+        else if (Value >= ANDOR_ANY_MIN && Value <= ANDOR_ANY_MAX)
+            CmpFlag = FALSE;
+        else
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        AndOrState = Value ? Value + 1 : 0;
+        return 0;
+    case COMMAND_SET_VAR_INT:
+    case COMMAND_SET_VAR_FLOAT:
+    case COMMAND_SET_LVAR_INT:
+    case COMMAND_SET_LVAR_FLOAT:
+    case COMMAND_ADD_VAL_TO_INT_VAR:
+    case COMMAND_ADD_VAL_TO_FLOAT_VAR:
+    case COMMAND_ADD_VAL_TO_INT_LVAR:
+    case COMMAND_ADD_VAL_TO_FLOAT_LVAR:
+    case COMMAND_SUB_VAL_FROM_INT_VAR:
+    case COMMAND_SUB_VAL_FROM_FLOAT_VAR:
+    case COMMAND_SUB_VAL_FROM_INT_LVAR:
+    case COMMAND_SUB_VAL_FROM_FLOAT_LVAR:
+        pVar = PspScriptVariable(this, PC);
+        if (pVar == NULL || !PspScriptNumber(this, PC, Value))
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        switch (Command)
+        {
+        case COMMAND_SET_VAR_INT:
+        case COMMAND_SET_VAR_FLOAT:
+        case COMMAND_SET_LVAR_INT:
+        case COMMAND_SET_LVAR_FLOAT:
+            *pVar = Value;
+            break;
+        case COMMAND_ADD_VAL_TO_INT_VAR:
+        case COMMAND_ADD_VAL_TO_INT_LVAR:
+            *pVar += Value;
+            break;
+        case COMMAND_SUB_VAL_FROM_INT_VAR:
+        case COMMAND_SUB_VAL_FROM_INT_LVAR:
+            *pVar -= Value;
+            break;
+        case COMMAND_ADD_VAL_TO_FLOAT_VAR:
+        case COMMAND_ADD_VAL_TO_FLOAT_LVAR:
+            *(float *)pVar += *(float *)&ScriptParams[0];
+            break;
+        default:  // (SUB_VAL_FROM_FLOAT_(L)VAR)
+            *(float *)pVar -= *(float *)&ScriptParams[0];
+            break;
+        }
+        return 0;
+    case COMMAND_IS_INT_VAR_GREATER_THAN_NUMBER:
+    case COMMAND_IS_INT_LVAR_GREATER_THAN_NUMBER:
+    case COMMAND_IS_INT_VAR_GREATER_OR_EQUAL_TO_NUMBER:
+    case COMMAND_IS_INT_LVAR_GREATER_OR_EQUAL_TO_NUMBER:
+    case COMMAND_IS_INT_VAR_EQUAL_TO_NUMBER:
+    case COMMAND_IS_INT_LVAR_EQUAL_TO_NUMBER:
+        // the variable, then the number
+        pVar = PspScriptVariable(this, PC);
+        if (pVar == NULL || !PspScriptNumber(this, PC, Value))
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        if (Command == COMMAND_IS_INT_VAR_EQUAL_TO_NUMBER || Command == COMMAND_IS_INT_LVAR_EQUAL_TO_NUMBER)
+            UpdateCompareFlag(*pVar == Value);
+        else if (Command == COMMAND_IS_INT_VAR_GREATER_THAN_NUMBER || Command == COMMAND_IS_INT_LVAR_GREATER_THAN_NUMBER)
+            UpdateCompareFlag(*pVar > Value);
+        else
+            UpdateCompareFlag(*pVar >= Value);
+        return 0;
+    case COMMAND_IS_NUMBER_GREATER_THAN_INT_VAR:
+    case COMMAND_IS_NUMBER_GREATER_THAN_INT_LVAR:
+    case COMMAND_IS_NUMBER_GREATER_OR_EQUAL_TO_INT_VAR:
+    case COMMAND_IS_NUMBER_GREATER_OR_EQUAL_TO_INT_LVAR:
+        // the number, then the variable
+        if (!PspScriptNumber(this, PC, Value))
+            return -1;
+        pVar = PspScriptVariable(this, PC);
+        if (pVar == NULL)
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        if (Command == COMMAND_IS_NUMBER_GREATER_THAN_INT_VAR || Command == COMMAND_IS_NUMBER_GREATER_THAN_INT_LVAR)
+            UpdateCompareFlag(Value > *pVar);
+        else
+            UpdateCompareFlag(Value >= *pVar);
+        return 0;
+    case COMMAND_IS_PLAYER_PLAYING:
+        if (!PspScriptNumber(this, PC, Value) || Value < 0 || Value >= WORLD_MAX_PLAYERS)
+            return -1;
+        ScriptParams[0] = Value;
+        PCPointer = PC;
+        UpdateCompareFlag(CWorld::Players[Value].PlayerState == CPlayerInfo::PLAYERSTATE_PLAYING);
+        return 0;
+    }
+    return -1;
+}
+#endif
+
 Int8 CRunningScript::ProcessOneCommand()
 {
     // the type and the table, declared here as libGTASA's DWARF has them (script.cpp:4547-4548)
@@ -4107,6 +4292,16 @@ Int8 CRunningScript::ProcessOneCommand()
         }
         sPspTrace[sPspTraceNext].Arg = Arg;
         sPspTraceNext = (sPspTraceNext + 1) % PSP_SCRIPT_TRACE;
+    }
+    gPspScriptCommands++;
+    if (pspTune.scriptFast)
+    {
+        Int8 Fast = PspFastCommand(CurrentCommand);
+        if (Fast >= 0)
+        {
+            gPspScriptFastCommands++;
+            return Fast;
+        }
     }
 #endif
 

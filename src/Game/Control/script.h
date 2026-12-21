@@ -381,6 +381,9 @@ public:
     void Init();
     Bool8 Process();
     Int8 ProcessOneCommand();
+#ifdef PLATFORM_PSP
+    Int8 PspFastCommand(Int32 Command);  // the commonest commands' short path (script.cpp), -1: not taken
+#endif
     Int8 ProcessCommands0To99(Int32 CurrCommand);
     Int8 ProcessCommands100To199(Int32 CurrCommand);
     Int8 ProcessCommands200To299(Int32 CurrCommand);

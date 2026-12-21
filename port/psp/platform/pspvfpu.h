@@ -8,8 +8,11 @@
 // of it off.
 #pragma once
 
+typedef struct RwMatrixTag RwMatrix;
+
 extern bool pspVfpuMatrices;  // the matrix product on the VFPU
 extern bool pspVfpuSines;     // the interpolation's sines on the VFPU
+extern "C" int pspVfpuBones;  // a bone's matrix in one go (pspBoneVfpu, fast_bones)
 
 void pspVfpuInit(void);
 
@@ -21,3 +24,9 @@ void pspMulRwMatrix(float *dst, const void *a, const void *b);
 
 // sin(a) and sin(b) for a and b in [0, pi/2] (the slerp's two weights)
 void pspSin2(float a, float b, float *sa, float *sb);
+
+// a bone's matrix in one go (fast_bones, RpHAnimHierarchyUpdateMatrices): the rotation from the interpolated frame's
+// quaternion (RpHAnimInterpFrame's q, unit) with its translation t, times parent, into dst's rows (their w words, the
+// flags and pads, left as they are); local, when not NULL, gets the bone's own matrix as RpHAnimKeyFrameToMatrixMacro
+// makes it (rows only). Only when pspVfpuBones
+extern "C" void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const void *interpFrame, const RwMatrix *parent);

@@ -212,7 +212,7 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
 `dead_body_limit` (12; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `death_anims` (1 a gun death's
 animation from where the shot hit, below; 0 PC's); `far_ai`, `far_collision`, `far_freeze`, `camera_reuse`, `fx_budget`,
-`car_occupants` (the busy-scene cuts, below); `blood_pools` (1 a dead ped's pool of blood, and the bloody
+`car_occupants` (the busy-scene cuts, below); `script_fast` and `fast_bones` (1 each: the scripts' short path and the bones in one go, below; 0 the old way); `blood_pools` (1 a dead ped's pool of blood, and the bloody
 footprints from it, even with `shadows 0`, which skips every other ground decal; the PSP-1000's poly bunches are 96
 then, not 48); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
@@ -664,6 +664,18 @@ and `skel/psp/` are the model for the renderer and the platform layer:
   threshold came down to 640 KB.
 - From its gore branch: **flying limbs** (`gore`, [above](#from-revc-psps-dca3-optimizations-branch-and-dca3)) and
   **the cheat menu**.
+- From its a2ab794 (after reVC-psp-DX): **the scripts' short path** (`script_fast`; script.cpp's
+  CRunningScript::PspFastCommand): WAIT, GOTO, GOTO_IF_FALSE, GOSUB, RETURN, AND_OR, setting, adding to and
+  subtracting from variables, comparing a variable with a number and IS_PLAYER_PLAYING are done straight from the
+  script's bytes, without the handler table, the handlers' switch and CollectParameters' loop; an array, a text label,
+  a full GOSUB stack or anything else unusual goes to the handler as before. The mission's command trace is kept.
+  (Its other change there, timing scripts per command only after a slow run, doesn't apply: SA's loop isn't timed.)
+  **Bones in one go** (`fast_bones`; rphanim.c, pspvfpu.cpp): RpHAnimHierarchyUpdateMatrices builds each bone's
+  rotation from its quaternion, multiplies it by the parent and adds the translation in the vector unit's registers,
+  where it made the rotation into a matrix in memory and multiplied it out after; the bone's own matrix is written
+  only where a frame wants it. Checked against the C sums at start (the log's `vfpu: bones in one go` line) and left
+  off if they disagree. The `busy scenes:` line counts the script commands and the share on the short path, and the
+  bones and the share made in one go.
 
 ### reVC-psp's dca3-optimizations branch, and dca3 (GTA III and VC on the Dreamcast)
 

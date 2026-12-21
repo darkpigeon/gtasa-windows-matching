@@ -79,6 +79,7 @@ void PspSfxPendingStats(unsigned *pStarted, unsigned *pGaveUp, unsigned *pWaitMs
 #include "psptune.h"
 #include "streamarena.h"
 #include "pspvfpu.h"
+extern "C" unsigned int gPspFastBones, gPspBones;  // (rphanim.c: the bones made, those in one go)
 
 // ---- osw.cpp's globals that other units read (osw.h, win.h) ----
 
@@ -1205,11 +1206,15 @@ static void PspLogHeartbeat()
         // (Camera.cpp), the effects' loops held back (fxManager.cpp), the car occupants not drawn (Vehicle.cpp)
         extern void PspFarWorldLog();
         extern unsigned int gPspCamCasts, gPspCamCastsReused, gPspFxHeld, gPspOccupantsHidden;
+        extern unsigned int gPspScriptCommands, gPspScriptFastCommands;
         PspFarWorldLog();
         pspLog("busy scenes: last 10 s, camera wall checks %u (%u reused), effect loops held back %u, car occupant "
-               "draws skipped %u\n",
-               gPspCamCasts, gPspCamCastsReused, gPspFxHeld, gPspOccupantsHidden);
+               "draws skipped %u; script commands %u (%u%% on the short path); bones %u (%u%% in one go)\n",
+               gPspCamCasts, gPspCamCastsReused, gPspFxHeld, gPspOccupantsHidden, gPspScriptCommands,
+               gPspScriptCommands ? (unsigned)((unsigned long long)gPspScriptFastCommands * 100 / gPspScriptCommands) : 0,
+               gPspBones, gPspBones ? (unsigned)((unsigned long long)gPspFastBones * 100 / gPspBones) : 0);
         gPspCamCasts = gPspCamCastsReused = gPspFxHeld = gPspOccupantsHidden = 0;
+        gPspScriptCommands = gPspScriptFastCommands = gPspFastBones = gPspBones = 0;
     }
     CStreaming::PspLogRequests();
     CStreaming::PspLogByKind();
