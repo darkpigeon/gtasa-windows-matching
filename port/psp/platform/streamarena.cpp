@@ -28,8 +28,8 @@ extern "C" void *__real_memalign(size_t align, size_t size);
 volatile int pspArenaDepth;
 volatile unsigned int pspArenaLoadSerial;
 volatile unsigned int pspArenaToHeap, pspHeapToArena;
-volatile int pspArenaPaused;
-volatile unsigned int pspArenaPausedBlocks, pspArenaPausedKB;
+volatile int pspArenaLongLived;
+volatile unsigned int pspArenaLongBlocks, pspArenaLongKB;
 
 namespace {
 
@@ -129,7 +129,10 @@ void *AllocLocked(size_t size, size_t align)
     if (need < kMinBlock)
         need = kMinBlock;
     uint32_t want = need + (align > 16 ? (uint32_t)align + kMinBlock : 0);
-    bool small = need <= 8 * 1024 && align <= 16;
+    // a block every load shares (pspArenaLongLived): no load's, at the very top with the small ones, out of the way
+    // of the models' pieces (in the heap they took 0.5-1.5 MB of it, which then had 316 KB free)
+    bool longLived = pspArenaLongLived > 0 && align <= 16;
+    bool small = longLived || (need <= 8 * 1024 && align <= 16);
     Block *found = NULL;
     if (small) {
         // the highest free block that fits, in any list from its own up
@@ -173,9 +176,20 @@ void *AllocLocked(size_t size, size_t align)
         }
     }
     uint32_t have = SizeOf(b);
-    int32_t owner = (pspArenaDepth > 0 && pspArenaDepth <= kOwnerDepth && sceKernelGetThreadId() == arenaThread)
+    int32_t owner = (!longLived && pspArenaDepth > 0 && pspArenaDepth <= kOwnerDepth &&
+                     sceKernelGetThreadId() == arenaThread)
                         ? ownerStack[pspArenaDepth - 1]
                         : -1;
+    if (longLived && have - need >= kMinBlock) {
+        // from the free block's top end
+        SetBlock(b, have - need, false);
+        Insert(b);
+        freeBytes += have - need;
+        b = NextOf(b);
+        SetBlock(b, need, true);
+        b->owner = owner;
+        return (uint8_t *)b + kHeader;
+    }
     b->owner = owner;
     if (have - need >= kMinBlock) {
         SetBlock(b, need, true);
@@ -265,7 +279,7 @@ void pspArenaLeave(void)
 // the area's for this allocation: a streaming load under way on this thread
 int pspArenaWanted(void)
 {
-    return base && pspArenaDepth > 0 && pspArenaPaused == 0 && sceKernelGetThreadId() == arenaThread;
+    return base && pspArenaDepth > 0 && sceKernelGetThreadId() == arenaThread;
 }
 
 void *pspArenaAlloc(size_t size, size_t align)

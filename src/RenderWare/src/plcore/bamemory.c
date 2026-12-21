@@ -65,20 +65,20 @@ static void _RwFreeListFree(RwFreeList *freeList)
 }
 
 #ifdef PLATFORM_PSP
-/* the PSP port's (streamarena.h): a block is every load's, not the one that grew it, so not from the streaming's area */
-extern volatile int pspArenaPaused, pspArenaDepth;
-extern volatile unsigned int pspArenaPausedBlocks, pspArenaPausedKB;
+/* the PSP port's (streamarena.h): a block is every load's, not the one that grew it: at the area's top, no load's */
+extern volatile int pspArenaLongLived, pspArenaDepth;
+extern volatile unsigned int pspArenaLongBlocks, pspArenaLongKB;
 static void *FreeListBlockAlloc(size_t size, RwUInt32 hint)
 {
     void *p;
     if (pspArenaDepth > 0)
     {
-        pspArenaPausedBlocks++;
-        pspArenaPausedKB += (unsigned int)((size + 1023) / 1024);
+        pspArenaLongBlocks++;
+        pspArenaLongKB += (unsigned int)((size + 1023) / 1024);
     }
-    pspArenaPaused++;
+    pspArenaLongLived++;
     p = RwMalloc(size, hint);
-    pspArenaPaused--;
+    pspArenaLongLived--;
     return p;
 }
 #define FREELIST_BLOCK_ALLOC(size, hint) FreeListBlockAlloc(size, hint)

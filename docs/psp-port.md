@@ -468,8 +468,10 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   names the gone models holding the most, and counts the shared and the moved textures. With `streaming by kind`, every
   30 s, its cost logged (3-8 ms). The one after: 241 textures moved, but gone models' blocks still 660 KB, the most
   33-36 KB each of TXDs and a vehicle: RenderWare's free lists' blocks (128 rasters or textures, 256 materials...),
-  grown in whichever load needed one more and kept while any entry in them lives. They now come from the heap first
-  (bamemory.c, pspArenaPaused), like the free lists' blocks grown outside loads; and a moved texture's entry moves
+  grown in whichever load needed one more and kept while any entry in them lives. From the heap (the next log) they
+  emptied the area's gone models' blocks (660 -> 35-156 KB, its largest free piece 14 KB -> 120-218 KB) but took 0.5-1.5
+  MB of the heap, down to 316 KB free and a largest piece of 48 KB: they're now the area's again, no load's, carved
+  from the top end of the highest free piece that fits, with the small blocks (bamemory.c, pspArenaLongLived); and a moved texture's entry moves
   with it, both untagged even when its TXD went during another load.
 - **What fills the streaming's budget**: the heartbeat's `streaming by kind` line splits what's loaded into world models,
   LODs, vehicles, peds, weapons, textures (with what went to VRAM), collision, IPLs, paths, animations, car recordings
