@@ -66,6 +66,10 @@ static void *AnimBlendClumpCopy(void *dst, const void *src, RwInt32 offset, RwIn
     return NULL;
 }
 
+#ifdef PLATFORM_PSP
+extern "C" RtAnimKeyFrameApplyCallBack gPspAnimBlendApplyCB;  // (rphanim.c)
+#endif
+
 void RtAnimBlendKeyFrameApply(void *result, void *voidIFrame)
 {
     RpHAnimBlendInterpFrame *iFrame = (RpHAnimBlendInterpFrame *)voidIFrame;
@@ -115,6 +119,9 @@ RwBool RpAnimBlendPluginAttach()
     interpInfo.customDataSize = 0;
 
     RtAnimRegisterInterpolationScheme((RtAnimInterpolatorInfo *)&interpInfo);
+#ifdef PLATFORM_PSP
+    gPspAnimBlendApplyCB = RtAnimBlendKeyFrameApply;  // (rphanim.c's fast_bones: this scheme's frames in one go too)
+#endif
 
     return TRUE;
 }

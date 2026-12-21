@@ -119,9 +119,10 @@ void RwMultVfpu(RwMatrix *dst, const RwMatrix *a, const RwMatrix *b)
 // out after. The parent's rows are C100-C130, the quaternion S000-S003 and the translation S010-S012, the products
 // S020-S023, S030-S033 and S013, the rotation's rows S310-S312, S320-S322, S330-S332 (1.0 in S303), the result
 // C200-C230 (C300 scratch)
-void BoneVfpu(float *dst, float *local, const void *interpFrame, const void *parent)
+void BoneVfpu(float *dst, float *local, const float *f, const void *parent)
 {
-    const float *f = (const float *)((const char *)interpFrame + 8);  // (after keyFrame1, keyFrame2: q then t)
+    // f: the quaternion x y z w, then the translation (RpHAnimInterpFrame's after its two keyframe pointers, SA's
+    // RpHAnimBlendInterpFrame's at its start)
     __asm__ volatile(
         "lv.s S100,  0(%2)\n" "lv.s S101,  4(%2)\n" "lv.s S102,  8(%2)\n"
         "lv.s S110, 16(%2)\n" "lv.s S111, 20(%2)\n" "lv.s S112, 24(%2)\n"
@@ -171,9 +172,8 @@ void BoneVfpu(float *dst, float *local, const void *interpFrame, const void *par
 }
 
 // the same in C, the old way's sums and order: RtQuatUnitConvertToMatrixMacro, the translation, then MulRwScalar
-void BoneScalar(float *dst, float *local, const void *interpFrame, const void *parent)
+void BoneScalar(float *dst, float *local, const float *f, const void *parent)
 {
-    const float *f = (const float *)((const char *)interpFrame + 8);
     const float x = f[0], y = f[1], z = f[2], w = f[3];
     float m[16] = {0};
     m[0] = 1 - 2 * (y * y + z * z);
@@ -222,9 +222,9 @@ void RandomMatrix(float *m, bool withJunk)
 
 }  // namespace
 
-extern "C" void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const void *interpFrame, const RwMatrix *parent)
+extern "C" void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const float *quatThenTrans, const RwMatrix *parent)
 {
-    BoneVfpu((float *)dst, (float *)local, interpFrame, parent);
+    BoneVfpu((float *)dst, (float *)local, quatThenTrans, parent);
 }
 
 void pspMulRwMatrix(float *dst, const void *a, const void *b)
@@ -352,8 +352,8 @@ void pspVfpuInit(void)
         RandomMatrix(pm, true);
         memset(want, 0, sizeof(want)); memset(got, 0, sizeof(got));
         memset(wantLocal, 0, sizeof(wantLocal)); memset(gotLocal, 0, sizeof(gotLocal));
-        BoneScalar(want, wantLocal, frame, pm);
-        BoneVfpu(got, gotLocal, frame, pm);
+        BoneScalar(want, wantLocal, frame + 2, pm);
+        BoneVfpu(got, gotLocal, frame + 2, pm);
         for (int i = 0; i < 16; i++) {
             if ((i & 3) == 3)
                 continue;  // (the w words: left as they are)
@@ -372,12 +372,12 @@ void pspVfpuInit(void)
     float local[16];
     t0 = pspTimeUs();
     for (int n = 0; n < LOOPS; n++) {
-        BoneScalar(o, local, frame, b);
+        BoneScalar(o, local, frame + 2, b);
         __asm__ volatile("" ::: "memory");
     }
     t1 = pspTimeUs();
     for (int n = 0; n < LOOPS; n++) {
-        BoneVfpu(o, local, frame, b);
+        BoneVfpu(o, local, frame + 2, b);
         __asm__ volatile("" ::: "memory");
     }
     t2 = pspTimeUs();

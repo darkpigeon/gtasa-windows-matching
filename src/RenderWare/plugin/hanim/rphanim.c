@@ -651,7 +651,11 @@ RwInt32 RpHAnimIDGetIndex(RpHAnimHierarchy *hierarchy, RwInt32 ID)
 /* (port/psp/platform/pspvfpu.cpp) */
 extern int pspVfpuBones;
 extern unsigned int gPspFastBones, gPspBones;
-void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const void *interpFrame, const RwMatrix *parent);
+void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const float *quatThenTrans, const RwMatrix *parent);
+/* SA's own scheme's apply callback (RpAnimBlend.cpp's RtAnimBlendKeyFrameApply, set by RpAnimBlendPluginAttach):
+ * every ped's and animated object's. Its frame is the quaternion then the translation, with no keyframe pointers
+ * before them, and its sums are RpHAnimKeyFrameApply's */
+RtAnimKeyFrameApplyCallBack gPspAnimBlendApplyCB;
 #endif
 
 /* inlined into RpHAnimHierarchyUpdateMatrices, its only caller */
@@ -900,12 +904,15 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy)
          * the vector unit (pspvfpu.cpp), the bone's own matrix kept only where a frame wants it; the flags as
          * RwMatrixMultiply leaves them (the bone's rotation is orthonormal, never the identity). A parent flagged as
          * the identity is copied by RwMatrixMultiply: that bone goes the old way */
-        if (pspVfpuBones && keyFrameApplyCB == RpHAnimKeyFrameApply &&
-            !(rwMatrixGetFlags(parentMatrix) & rwMATRIXINTERNALIDENTITY))
+        if (pspVfpuBones && (keyFrameApplyCB == RpHAnimKeyFrameApply || keyFrameApplyCB == gPspAnimBlendApplyCB) &&
+            keyFrameApplyCB && !(rwMatrixGetFlags(parentMatrix) & rwMATRIXINTERNALIDENTITY))
         {
             const RwBool wantLocal = nodeInfo->pFrame && (flags & rpHANIMHIERARCHYUPDATEMODELLINGMATRICES);
+            const float *quatThenTrans = keyFrameApplyCB == RpHAnimKeyFrameApply
+                                             ? (const float *)&((const RpHAnimInterpFrame *)nodeInterpFrame)->q
+                                             : (const float *)nodeInterpFrame;
 
-            pspBoneVfpu(nodeMatrix, wantLocal ? &nodeModelMatrix : NULL, nodeInterpFrame, parentMatrix);
+            pspBoneVfpu(nodeMatrix, wantLocal ? &nodeModelMatrix : NULL, quatThenTrans, parentMatrix);
             if (wantLocal)
                 rwMatrixSetFlags(&nodeModelMatrix, rwMATRIXTYPEORTHONORMAL & ~rwMATRIXINTERNALIDENTITY);
             rwMatrixSetFlags(nodeMatrix,

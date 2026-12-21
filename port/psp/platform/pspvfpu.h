@@ -25,8 +25,8 @@ void pspMulRwMatrix(float *dst, const void *a, const void *b);
 // sin(a) and sin(b) for a and b in [0, pi/2] (the slerp's two weights)
 void pspSin2(float a, float b, float *sa, float *sb);
 
-// a bone's matrix in one go (fast_bones, RpHAnimHierarchyUpdateMatrices): the rotation from the interpolated frame's
-// quaternion (RpHAnimInterpFrame's q, unit) with its translation t, times parent, into dst's rows (their w words, the
+// a bone's matrix in one go (fast_bones, RpHAnimHierarchyUpdateMatrices): the rotation from an interpolated frame's
+// unit quaternion (x y z w) with the translation after it, times parent, into dst's rows (their w words, the
 // flags and pads, left as they are); local, when not NULL, gets the bone's own matrix as RpHAnimKeyFrameToMatrixMacro
 // makes it (rows only). Only when pspVfpuBones
-extern "C" void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const void *interpFrame, const RwMatrix *parent);
+extern "C" void pspBoneVfpu(RwMatrix *dst, RwMatrix *local, const float *quatThenTrans, const RwMatrix *parent);

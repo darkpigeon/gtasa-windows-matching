@@ -684,7 +684,8 @@ and `skel/psp/` are the model for the renderer and the platform layer:
   **Bones in one go** (`fast_bones`; rphanim.c, pspvfpu.cpp): RpHAnimHierarchyUpdateMatrices builds each bone's
   rotation from its quaternion, multiplies it by the parent and adds the translation in the vector unit's registers,
   where it made the rotation into a matrix in memory and multiplied it out after; the bone's own matrix is written
-  only where a frame wants it. Checked against the C sums at start (the log's `vfpu: bones in one go` line) and left
+  only where a frame wants it; for RenderWare's own scheme and SA's (RpAnimBlend.cpp's RtAnimBlendKeyFrameApply, every
+  ped's, whose frame has no keyframe pointers before the quaternion: the first build missed it, 0% in one go). Checked against the C sums at start (the log's `vfpu: bones in one go` line) and left
   off if they disagree. The `busy scenes:` line counts the script commands and the share on the short path, and the
   bones and the share made in one go.
 
