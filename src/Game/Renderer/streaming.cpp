@@ -3025,11 +3025,13 @@ void CStreaming::PspLogByKind()
         pspLog("streaming area holds: %u blocks %u KB of no load's (%u alone between free pieces), %u blocks %u KB of "
                "loaded models' (%u alone), %u blocks %u KB of gone models' (%u alone; the most: %s); free pieces "
                "under 1 KB %u (%u KB), 1-4 KB %u (%u KB), 4-16 KB %u (%u KB), 16-64 KB %u (%u KB), 64 KB and more %u "
-               "(%u KB); textures shared %u (%u KB saved), moved out of a gone TXD's pieces %u\n",
+               "(%u KB); textures shared %u (%u KB saved), moved out of a gone TXD's pieces %u; RenderWare's lists' blocks "
+               "grown in loads, kept out of the area %u (%u KB)\n",
                c.blocks[0], c.kb[0], c.islands[0], c.blocks[1], c.kb[1], c.islands[1], c.blocks[2], c.kb[2],
                c.islands[2], gone[0] ? gone : "none", c.freePieces[0], c.freeKB[0], c.freePieces[1], c.freeKB[1],
                c.freePieces[2], c.freeKB[2], c.freePieces[3], c.freeKB[3], c.freePieces[4], c.freeKB[4],
-               rwPspShareStats[1], rwPspShareStats[2] / 1024, rwPspShareRehomed);
+               rwPspShareStats[1], rwPspShareStats[2] / 1024, rwPspShareRehomed, pspArenaPausedBlocks,
+               pspArenaPausedKB);
     }
 }
 

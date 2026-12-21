@@ -22,6 +22,11 @@ void pspArenaEnter(void);
 void pspArenaEnterOwner(int owner);  // the same, for this model (the streaming's index): its blocks are tagged with it
 void pspArenaLeave(void);
 int pspArenaWanted(void);  // this allocation is the area's (a streaming load under way on this thread)
+// above 0: allocations aren't the area's even in a load (RenderWare's free lists' blocks, bamemory.c: shared by every
+// load's textures, rasters, materials and atomics, they outlive the one that grew them, among its pieces). With what
+// went to the heap that way, for the log
+extern volatile int pspArenaPaused;
+extern volatile unsigned int pspArenaPausedBlocks, pspArenaPausedKB;
 
 void *pspArenaAlloc(size_t size, size_t align);  // NULL when it has no room
 int pspArenaOwns(const void *p);

@@ -28,6 +28,8 @@ extern "C" void *__real_memalign(size_t align, size_t size);
 volatile int pspArenaDepth;
 volatile unsigned int pspArenaLoadSerial;
 volatile unsigned int pspArenaToHeap, pspHeapToArena;
+volatile int pspArenaPaused;
+volatile unsigned int pspArenaPausedBlocks, pspArenaPausedKB;
 
 namespace {
 
@@ -263,7 +265,7 @@ void pspArenaLeave(void)
 // the area's for this allocation: a streaming load under way on this thread
 int pspArenaWanted(void)
 {
-    return base && pspArenaDepth > 0 && sceKernelGetThreadId() == arenaThread;
+    return base && pspArenaDepth > 0 && pspArenaPaused == 0 && sceKernelGetThreadId() == arenaThread;
 }
 
 void *pspArenaAlloc(size_t size, size_t align)

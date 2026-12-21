@@ -580,7 +580,20 @@ void ShareRemoveUser(RwPspSharedTexture *e, RwPspRaster *ext)
 // They're copied to a block of their own, the area's highest that fits (where its small pieces gather), and the old
 // one freed once the GE is done with it; every raster sharing them, the device's texture cache and the baked lists
 // told. No room: they stay
+void ShareRehomeHere(RwPspSharedTexture *e);
+
 void ShareRehome(RwPspSharedTexture *e)
+{
+    // no load's, even when the TXD went to make room for one (or the load's pieces would hold them next)
+    bool inLoad = pspArenaDepth > 0;
+    if (inLoad)
+        pspArenaEnterOwner(-1);
+    ShareRehomeHere(e);
+    if (inLoad)
+        pspArenaLeave();
+}
+
+void ShareRehomeHere(RwPspSharedTexture *e)
 {
     uint8_t *data = (uint8_t *)pspArenaAlloc(e->dataSize, 16);
     uint32_t *palette = NULL;
@@ -604,7 +617,20 @@ void ShareRehome(RwPspSharedTexture *e)
         rwPspDeferFree(e->palette);
     e->data = data;
     e->palette = palette;
+    // the entry too: it was made in the same load (a pin of its own among the gone TXD's pieces)
+    RwPspSharedTexture *moved = (RwPspSharedTexture *)pspArenaAlloc(sizeof(RwPspSharedTexture), 4);
+    if (moved) {
+        *moved = *e;
+        for (RwPspSharedTexture **p = &shareTable[e->hash & 255]; *p; p = &(*p)->next)
+            if (*p == e) {
+                *p = moved;
+                break;
+            }
+        free(e);
+        e = moved;
+    }
     for (RwPspRaster *u = e->users; u; u = u->shareNext) {
+        u->share = e;
         u->data = data;
         u->palette = palette;
         rwPspForgetRaster((RwRaster *)((RwUInt8 *)u - rwPspRasterOffset));

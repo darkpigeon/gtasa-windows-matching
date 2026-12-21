@@ -466,7 +466,11 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   among that TXD's pieces, after it goes; now they're copied to a block of their own at the area's top when it goes
   (rwpsp_raster.cpp's ShareRehome), every raster sharing them, the texture cache and the baked lists told. The line
   names the gone models holding the most, and counts the shared and the moved textures. With `streaming by kind`, every
-  30 s, its cost logged.
+  30 s, its cost logged (3-8 ms). The one after: 241 textures moved, but gone models' blocks still 660 KB, the most
+  33-36 KB each of TXDs and a vehicle: RenderWare's free lists' blocks (128 rasters or textures, 256 materials...),
+  grown in whichever load needed one more and kept while any entry in them lives. They now come from the heap first
+  (bamemory.c, pspArenaPaused), like the free lists' blocks grown outside loads; and a moved texture's entry moves
+  with it, both untagged even when its TXD went during another load.
 - **What fills the streaming's budget**: the heartbeat's `streaming by kind` line splits what's loaded into world models,
   LODs, vehicles, peds, weapons, textures (with what went to VRAM), collision, IPLs, paths, animations, car recordings
   and scripts, in KB and how many of each, counted as the budget counts them; `streaming's largest` names the four

@@ -64,6 +64,28 @@ static void _RwFreeListFree(RwFreeList *freeList)
     }
 }
 
+#ifdef PLATFORM_PSP
+/* the PSP port's (streamarena.h): a block is every load's, not the one that grew it, so not from the streaming's area */
+extern volatile int pspArenaPaused, pspArenaDepth;
+extern volatile unsigned int pspArenaPausedBlocks, pspArenaPausedKB;
+static void *FreeListBlockAlloc(size_t size, RwUInt32 hint)
+{
+    void *p;
+    if (pspArenaDepth > 0)
+    {
+        pspArenaPausedBlocks++;
+        pspArenaPausedKB += (unsigned int)((size + 1023) / 1024);
+    }
+    pspArenaPaused++;
+    p = RwMalloc(size, hint);
+    pspArenaPaused--;
+    return p;
+}
+#define FREELIST_BLOCK_ALLOC(size, hint) FreeListBlockAlloc(size, hint)
+#else
+#define FREELIST_BLOCK_ALLOC(size, hint) RwMalloc(size, hint)
+#endif
+
 static RwFreeList *FreeListCreate(RwUInt32 entrySize, RwUInt32 entriesPerBlock, RwUInt32 alignment, RwUInt32 blocks,
                                   RwFreeList *freeList, RwUInt32 hint)
 {
@@ -109,7 +131,7 @@ static RwFreeList *FreeListCreate(RwUInt32 entrySize, RwUInt32 entriesPerBlock, 
     while (blocks > 0)
     {
         RwLLLink *link =
-            (RwLLLink *)RwMalloc(sizeof(RwLLLink) + heapSize + alignment + (alignedBlockSize * entriesPerBlock) - 1, hint);
+            (RwLLLink *)FREELIST_BLOCK_ALLOC(sizeof(RwLLLink) + heapSize + alignment + (alignedBlockSize * entriesPerBlock) - 1, hint);
 
         if (!link)
         {
@@ -210,7 +232,7 @@ void *_rwFreeListAllocReal(RwFreeList *freeList, RwUInt32 hint)
 
     if (!freeEntry)
     {
-        link = (RwLLLink *)RwMalloc(sizeof(RwLLLink) + heapEntries + (freeList->entriesPerBlock * freeList->entrySize) +
+        link = (RwLLLink *)FREELIST_BLOCK_ALLOC(sizeof(RwLLLink) + heapEntries + (freeList->entriesPerBlock * freeList->entrySize) +
                                         freeList->alignment - 1,
                                     hint);
         if (!link)
