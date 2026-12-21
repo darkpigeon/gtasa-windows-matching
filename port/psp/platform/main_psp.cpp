@@ -426,6 +426,7 @@ static void TuneDefaults(PspTune *t)
     t->cameraReuse = 25;
     t->fxBudget = 1;
     t->carOccupants = 20;
+    t->propDistance = 120;
     t->scriptFast = 1;
     t->fastBones = 1;
     t->logMode = 1;
@@ -495,6 +496,7 @@ static const TuneKey tuneKeys[] = {
     {"fx_budget", NULL, &pspTune.fxBudget, "1: while frames are slow, the farthest looping effects (smoke, fires, fountains, sparks) stop making new particles from their next loop on: a third of them, then two thirds; never within 12 m, never one-off effects like explosions; 0 all always"},
     {"script_fast", NULL, &pspTune.scriptFast, "1 the commonest script commands (waits, jumps, sums, number compares) on a short path of their own, as reVC-psp does; 0 all through the game's full command handling"},
     {"fast_bones", NULL, &pspTune.fastBones, "1 a bone's matrix worked out in one go on the vector unit (checked against the old way at start, the log's vfpu: line), as reVC-psp does; 0 the old way"},
+    {"prop_distance", NULL, &pspTune.propDistance, "120 (m): models the PC draws no further than this (lamp posts, bins, signs, fences: small) keep lod_scale's detail when auto quality lowers it; 0 off"},
     {"car_occupants", NULL, &pspTune.carOccupants, "20 (m): people inside closed cars further than this aren't drawn, fading out over the last 6 m (scaled by the detail); 0 always drawn"},
     {"blood_pools", NULL, &pspTune.bloodPools, "1 a dead ped's pool of blood (and the bloody footprints from it) even with shadows 0, which turns off every other ground decal; 0 none with shadows 0. With shadows 1 or 2 they're always there"},
     {"death_anims", NULL, &pspTune.deathAnims, "1 a gun death's animation follows where the shot hit, from SA's own animations: the head falls back clutching the face, the stomach doubles over, an arm spins the ped round, a leg drops it to that side (as GTA III's and Vice City's limb deaths; SA has no animations of its own for those and always used one); 0 PC's"},
@@ -587,6 +589,7 @@ void pspLoadTune(void)
     if (pspTune.farFreeze < 0) pspTune.farFreeze = 0;
     if (pspTune.cameraReuse < 0) pspTune.cameraReuse = 0;
     if (pspTune.carOccupants < 0) pspTune.carOccupants = 0;
+    if (pspTune.propDistance < 0) pspTune.propDistance = 0;
     if (pspTune.gore > 2) pspTune.gore = 2;
     if (pspTune.musicBufferKB < 16) pspTune.musicBufferKB = 16;
     if (pspTune.mipSlope < 0.01f) pspTune.mipSlope = 0.01f;

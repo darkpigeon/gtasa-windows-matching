@@ -2911,6 +2911,12 @@ void CStreaming::PspLogRequests()
 // ms_memoryUsed counts it (its file's size, plus what the converter's packing took off a model, less a TXD's textures
 // that went to VRAM on the PSP-1000), the world's models split into LODs and the rest, with how many of each are
 // loaded and which few take the most. Every entry looked at once: 26000 of them, well under a millisecond a 10 s
+// (pspArenaCensus's: the model a block was loaded for is loaded still; its index's kind as the log names it otherwise)
+static int PspArenaOwnerLoaded(int owner)
+{
+    return owner < RESOURCE_ID_LISTS && CStreaming::ms_aInfoForModel[owner].GetStatus() == STRINFO_LOADED;
+}
+
 void CStreaming::PspLogByKind()
 {
     enum { K_WORLD, K_LOD, K_VEHICLE, K_PED, K_WEAPON, K_TXD, K_COL, K_IPL, K_DAT, K_IFP, K_RRR, K_SCM, K_NUM };
@@ -2997,6 +3003,20 @@ void CStreaming::PspLogByKind()
         n += snprintf(line + n, sizeof(line) - n, "%s %s %d %u KB", b ? "," : "", kind, index - base, big[b].kb);
     }
     pspLog("%s\n", line);
+    if (pspArenaActive())
+    {
+        // what holds the streaming's area: whose its blocks are, and the small ones alone between free pieces
+        PspArenaCensus c;
+        pspArenaCensus(&c, PspArenaOwnerLoaded);
+        pspLog("streaming area holds: %u blocks %u KB of no load's (%u alone between free pieces), %u blocks %u KB of "
+               "loaded models' (%u alone), %u blocks %u KB of gone models' (%u alone; e.g. %d %d %d %d); free pieces "
+               "under 1 KB %u (%u KB), 1-4 KB %u (%u KB), 4-16 KB %u (%u KB), 16-64 KB %u (%u KB), 64 KB and more %u "
+               "(%u KB)\n",
+               c.blocks[0], c.kb[0], c.islands[0], c.blocks[1], c.kb[1], c.islands[1], c.blocks[2], c.kb[2],
+               c.islands[2], c.goneOwners[0], c.goneOwners[1], c.goneOwners[2], c.goneOwners[3], c.freePieces[0],
+               c.freeKB[0], c.freePieces[1], c.freeKB[1], c.freePieces[2], c.freeKB[2], c.freePieces[3], c.freeKB[3],
+               c.freePieces[4], c.freeKB[4]);
+    }
 }
 
 // PspMakeContiguousRoom's: may the model a block of the area was loaded for go (>= 0, the dearer the less), or must

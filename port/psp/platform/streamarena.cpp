@@ -396,6 +396,51 @@ void pspArenaPieces(int *pieces, int *large)
     Unlock();
 }
 
+void pspArenaCensus(struct PspArenaCensus *c, int (*isLoaded)(int owner))
+{
+    memset(c, 0, sizeof(*c));
+    for (int i = 0; i < 4; i++)
+        c->goneOwners[i] = -1;
+    if (!base)
+        return;
+    Lock();
+    unsigned int bytes[3] = {0, 0, 0}, freeBytesBy[5] = {0, 0, 0, 0, 0};
+    int gone = 0;
+    for (int r = 0; r < numRegions; r++) {
+        Block *end = (Block *)(regionEnd[r] - kHeader);  // the sentinel
+        bool prevFree = false;
+        for (Block *b = (Block *)regionBase[r]; b < end; b = NextOf(b)) {
+            uint32_t sz = SizeOf(b);
+            if (!IsUsed(b)) {
+                int k = sz < 1024 ? 0 : sz < 4096 ? 1 : sz < 16384 ? 2 : sz < 65536 ? 3 : 4;
+                c->freePieces[k]++;
+                freeBytesBy[k] += sz;
+                prevFree = true;
+                continue;
+            }
+            int k = b->owner < 0 ? 0 : isLoaded(b->owner) ? 1 : 2;
+            c->blocks[k]++;
+            bytes[k] += sz;
+            Block *next = NextOf(b);
+            if (sz <= 4096 && prevFree && next < end && !IsUsed(next))
+                c->islands[k]++;
+            if (k == 2) {
+                int j = 0;
+                while (j < gone && c->goneOwners[j] != b->owner)
+                    j++;
+                if (j == gone && gone < 4)
+                    c->goneOwners[gone++] = b->owner;
+            }
+            prevFree = false;
+        }
+    }
+    Unlock();
+    for (int k = 0; k < 3; k++)
+        c->kb[k] = bytes[k] / 1024;
+    for (int k = 0; k < 5; k++)
+        c->freeKB[k] = freeBytesBy[k] / 1024;
+}
+
 int pspArenaLargestKB(void)
 {
     if (!base)

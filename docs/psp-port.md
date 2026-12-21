@@ -223,7 +223,7 @@ left), `auto_quality`, `fps_target` (30 or 20), `fast_hud`, `show_fps` (timings 
 `texture_sharing`, `vram_textures`, `skin_grouping`, `crowd_mode`, `far_bones`, `vfpu`, `lod_first`, `log` (below), and
 `dead_body_limit` (12; 0 no limit); `gore` (2 arms and legs come off too and fly, 1 PC's heads only, 0 nothing; below); `death_anims` (1 a gun death's
 animation from where the shot hit, below; 0 PC's); `far_ai`, `far_collision`, `far_freeze`, `camera_reuse`, `fx_budget`,
-`car_occupants` (the busy-scene cuts, below); `script_fast` and `fast_bones` (1 each: the scripts' short path and the bones in one go, below; 0 the old way); `blood_pools` (1 a dead ped's pool of blood, and the bloody
+`car_occupants` (the busy-scene cuts, below); `prop_distance` (120 m: models the PC draws no further than this, lamp posts, bins, signs, fences, keep `lod_scale`'s detail when auto quality lowers it, BaseModelInfo.h's GetLodDistance; 0 off); `script_fast` and `fast_bones` (1 each: the scripts' short path and the bones in one go, below; 0 the old way); `blood_pools` (1 a dead ped's pool of blood, and the bloody
 footprints from it, even with `shadows 0`, which skips every other ground decal; the PSP-1000's poly bunches are 96
 then, not 48); `aim_buttons` (1: aiming with R + the face buttons, above); and `settings_version`, the file's own (a file written before it, or with version 1, has the old default `rw_arena_kb 1024` made 512 once, and is written again). On a PSP-2000/3000/Go/Street the
 defaults have `ped_density` and `car_density` 0.5, `shadows` 1, `particles` 0 and `car_reflections` 0.
@@ -456,6 +456,12 @@ instancing (SA's day/night prelighting and breakable objects read it), main.scm'
   again (a malloc, each triangle's plane, the grid) whenever more were tested in a frame. The PSP-1000 built a model's
   8x8 grid only with 2.5 MB of heap free, never the case in play, so each test went through every triangle; now with
   640 KB. The heartbeat's `collision planes:` line gives what's kept and how many were made in the last 10 s.
+- **What holds the streaming's area** (`streaming area holds`, every 10 s): its used blocks by whose they are (no
+  streaming load's; a loaded model's; a model's that has gone, which should be none) with how many of each are small
+  and alone between free pieces, and the free pieces by size. A PSP-1000's log without the extra memory had 2.3 MB
+  free in 1768 pieces, the largest 59 KB. Each load's pieces cut one after another from one block of their own did
+  worse in a simulation of the area (10% of loads finding no room became 11-15%), so this is to find what's pinning it
+  first.
 - **What fills the streaming's budget**: the heartbeat's `streaming by kind` line splits what's loaded into world models,
   LODs, vehicles, peds, weapons, textures (with what went to VRAM), collision, IPLs, paths, animations, car recordings
   and scripts, in KB and how many of each, counted as the budget counts them; `streaming's largest` names the four

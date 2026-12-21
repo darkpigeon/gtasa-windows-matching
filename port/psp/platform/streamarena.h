@@ -36,6 +36,18 @@ void pspArenaPieces(int *pieces, int *large);
 // the cheapest run of neighbouring blocks adding up to bytes, free or of models cost(owner) >= 0 allows: those models,
 // each once, in owners; -1 when there's none (streamarena.cpp)
 int pspArenaFindWindow(unsigned int bytes, int (*cost)(int owner, void *ctx), void *ctx, int *owners, int maxOwners);
+// what holds the area (the log's "streaming area holds" line): its used blocks by whose they are (no streaming load's;
+// a load's whose model is still loaded; a load's whose model has gone, which should never be), the small ones among
+// them alone between free pieces (what keeps two free pieces from joining), a few gone models' indices, and the free
+// pieces by size (under 1, 4, 16, 64 KB, and more)
+struct PspArenaCensus
+{
+    unsigned int blocks[3], kb[3];   // 0 no load's, 1 a loaded model's, 2 a gone model's
+    unsigned int islands[3];         // of them, blocks of 4 KB or less with free pieces on both sides
+    int goneOwners[4];               // a few gone models' indices (-1 none)
+    unsigned int freePieces[5], freeKB[5];
+};
+void pspArenaCensus(struct PspArenaCensus *c, int (*isLoaded)(int owner));
 // counts for the log: allocations that didn't fit and went to the heap, and the heap's that went to the area
 extern volatile unsigned int pspArenaToHeap, pspHeapToArena;
 

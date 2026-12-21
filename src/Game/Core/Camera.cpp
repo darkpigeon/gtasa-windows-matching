@@ -19,6 +19,9 @@
 #if defined(PLATFORM_PSP)
 #include "../../../port/psp/platform/psptune.h"
 #endif
+#ifdef PLATFORM_PSP
+float gPspPropDistMultiplier = 1.0f, gPspPropMaxDist = 0.0f;  // (BaseModelInfo.h's GetLodDistance, prop_distance)
+#endif
 #include "General.h"
 #include "Game.h"
 #include "ModelIndices.h"
@@ -15317,6 +15320,15 @@ void CCamera::Process()
         LODDistMultiplier = DEFAULT_FOV / CDraw::GetFOV();
     GenerationDistMultiplier = LODDistMultiplier;
     LODDistMultiplier *= CRenderer::GetLodDistanceScale();
+#ifdef PLATFORM_PSP
+    {
+        // prop_distance's models: lod_scale's detail (this run's, main_psp.cpp) when auto quality has the detail lower
+        float propScale = pspTune.lodScale > CRenderer::GetLodDistanceScale() ? pspTune.lodScale
+                                                                             : CRenderer::GetLodDistanceScale();
+        gPspPropDistMultiplier = GenerationDistMultiplier * propScale;
+        gPspPropMaxDist = (float)pspTune.propDistance;
+    }
+#endif
 
     float farclip = Scene.camera->farPlane;
     farclip *= 100.0f;

@@ -51,6 +51,11 @@ enum ModelInfoType
 
 // Each run of member functions is in libGTASA's DWARF declaration order, the order of the original's copies of the
 // inline bodies (cl 13 writes them out in definition order; the virtuals keep the vtable's order)
+#ifdef PLATFORM_PSP
+extern float gPspPropDistMultiplier;  // Camera.cpp: the FOV's multiplier times lod_scale, not auto quality's lower one
+extern float gPspPropMaxDist;         // prop_distance (m), 0 off
+#endif
+
 class CBaseModelInfo
 {
 protected:
@@ -76,7 +81,16 @@ public:
     uint32 GetHashKey() { return m_hashKey; }
     // libGTASA's DWARF declares this (BaseModelInfo.h:87); no libGTASA unit defines it
     const char *GetModelName();
+#ifdef PLATFORM_PSP
+    // prop_distance (psp_settings.txt): a model PC draws no further than this (a lamp post, a bin, a sign: small, cheap
+    // to keep) keeps lod_scale's detail when auto quality lowers it (Camera.cpp's gPspPropDistMultiplier)
+    float GetLodDistance()
+    {
+        return m_lodDistance * (m_lodDistance <= gPspPropMaxDist ? gPspPropDistMultiplier : TheCamera.LODDistMultiplier);
+    }
+#else
     float GetLodDistance() { return m_lodDistance * TheCamera.LODDistMultiplier; }
+#endif
     float GetLodDistanceUnscaled() { return m_lodDistance; }
     void SetLodDistance(float dist) { m_lodDistance = dist; }
     void SetAlpha(uint8 alpha) { m_alpha = alpha; }
