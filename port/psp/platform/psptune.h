@@ -65,6 +65,7 @@ struct PspTune
     int scriptFast;         // 1: the commonest script commands on a short path (script.cpp's PspFastCommand)
     int fastBones;          // 1: a bone's matrix in one go on the VFPU (rphanim.c, pspvfpu.cpp)
     int propDistance;       // m: models PC draws no further than this keep lod_scale's detail (BaseModelInfo.h)
+    int hudEdges;           // 1: the HUD's corner pieces at the wide screen's edges (CSprite2d::AnchorHud), 0 PC's 4:3
     int carOccupants;       // m: people in closed cars not drawn past this (Vehicle.cpp), 0 = always drawn         // 1: dead peds' pools of blood even with shadows 0 (Shadows.cpp)         // 1: a gun death's animation from where the shot hit (Events.cpp)               // 0 nothing comes off, 1 PC's (heads), 2 arms and legs too, flying off as pieces
     int aimButtons;         // on foot with a gun: R + the face buttons aim (the right stick), R + L fires; L + square
                             // looks behind

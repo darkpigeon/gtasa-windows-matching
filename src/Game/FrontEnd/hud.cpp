@@ -149,6 +149,14 @@ Int16 TimerFlashTimer;
 float textBoxWidth = HUD_HELP_BOX_WIDTH;
 float textBoxYOffset = HUD_HELP_BOX_Y_OFFSET;
 
+// The PSP port's HUD at the 16:9 screen's edges (hud_edges, CSprite2d::AnchorHud): the corner pieces moved out to the
+// sides, the centred ones (messages, subtitles, the crosshair, the scripts' text) left in the middle
+#if defined(PLATFORM_PSP)
+#define PSP_HUD_SIDE(side) CSprite2d::AnchorHud(side)
+#else
+#define PSP_HUD_SIDE(side)
+#endif
+
 void CHud::Shutdown()
 {
     int32 hudTxdId;
@@ -1736,6 +1744,7 @@ void CHud::Draw()
     {
         DrawCrossHairs();
 
+        PSP_HUD_SIDE(1);
         if (FrontEndMenuManager.m_PrefsDisplayHud && CTheScripts::bDisplayHud)
         {
             DrawPlayerInfo();
@@ -1746,10 +1755,12 @@ void CHud::Draw()
             DrawVehicleName();
 
         DrawMissionTimers();
+        PSP_HUD_SIDE(0);
     }
 
     if (!bScriptDontDisplayRadar && !TheCamera.m_WideScreenOn)
     {
+        PSP_HUD_SIDE(-1);
         if (CPad::GetPad(0)->GetDisplayVitalStats(FindPlayerPed()) && !FindPlayerVehicle())
         {
             bDrawingVitalStats = true;
@@ -1775,6 +1786,7 @@ void CHud::Draw()
         }
         else
             DisplayedHelperTextForTripSkip = false;
+        PSP_HUD_SIDE(0);
     }
 
     if (m_Wants_To_Draw_3dMarkers == true && !TheCamera.m_WideScreenOn)
@@ -1794,7 +1806,9 @@ void CHud::Draw()
     if (CTheScripts::bDrawSubtitlesBeforeFade)
         DrawSubtitles();
 
+    PSP_HUD_SIDE(-1);
     DrawHelpText();
+    PSP_HUD_SIDE(0);
     DrawOddJobMessage(true);
     DrawSuccessFailedMessage();
     DrawBustedWastedMessage();
@@ -2007,7 +2021,11 @@ void CHud::DrawAfterFade()
                                            FindPlayerVehicle()->GetVehicleType() != VEHICLE_TYPE_HELI)) &&
         !CCutsceneMgr::IsCutsceneProcessing() && !FrontEndMenuManager.m_field5c && !TheCamera.m_WideScreenOn &&
         !bScriptDontDisplayAreaName)
+    {
+        PSP_HUD_SIDE(1);
         DrawAreaName();
+        PSP_HUD_SIDE(0);
+    }
 
     if (!m_BigMessage[BIG_MESSAGE_COMPLETE][0])
         DrawScriptText(false);
@@ -2015,7 +2033,9 @@ void CHud::DrawAfterFade()
     if (!CTheScripts::bDrawSubtitlesBeforeFade)
         DrawSubtitles();
 
+    PSP_HUD_SIDE(1);
     DrawMissionTitle();
+    PSP_HUD_SIDE(0);
 
     DrawOddJobMessage(false);
 }

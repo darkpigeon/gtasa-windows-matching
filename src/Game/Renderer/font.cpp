@@ -320,8 +320,16 @@ void CFont::InitPerFrame()
 // PC's has no Japanese, Korean or Russian branch, and only clips against the screen's edges.
 void CFont::PrintChar(float x, float y, uint8 Character)
 {
+#if defined(PLATFORM_PSP)
+    // the screen's edges where the 2D transform puts them (on a wide screen the stretched screen's -E and W + E: the
+    // HUD's pieces moved to its edges, CSprite2d::AnchorHud, are past 0 and W)
+    if (y < 0.0f || RsGlobal.screenHeight < y || x < CSprite2d::UnmapScreenX(0.0f) ||
+        CSprite2d::UnmapScreenX((float)RsGlobal.screenWidth) < x)
+        return;
+#else
     if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f || RsGlobal.screenWidth < x)
         return;
+#endif
 
     // a pad's button glyph (#5634): square, in the box PC gives its PS2 symbols
     if (PS2Symbol >= FO_PAD_GLYPH_FIRST)
@@ -422,6 +430,11 @@ void CFont::RenderFontBuffer()
     if (pFontBufferPosn == fontBuffer)
         return;
 
+#if defined(PLATFORM_PSP)
+    // the text's places have the HUD's side in them already (RenderString)
+    const float hudShift = CSprite2d::ms_fScreenXShift;
+    CSprite2d::ms_fScreenXShift = 0.0f;
+#endif
     Sprite[RenderState.Style].SetRenderState();
 
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
@@ -516,6 +529,9 @@ void CFont::RenderFontBuffer()
     CSprite2d::RenderVertexBuffer();
 
     pFontBufferPosn = fontBuffer;
+#if defined(PLATFORM_PSP)
+    CSprite2d::ms_fScreenXShift = hudShift;
+#endif
 }
 
 // Every screen-scaled offset is SCALE_HUD_X / SCALE_HUD_Y, bracketed whole as the macro expands:
@@ -597,14 +613,22 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
         RenderFontBuffer();
 
     CFontRenderState *pFontRenderState = (CFontRenderState *)pFontBufferPosn;
+#if defined(PLATFORM_PSP)
+    pFontRenderState->x = x + CSprite2d::ms_fScreenXShift;  // (the HUD's side, CSprite2d::AnchorHud)
+#else
     pFontRenderState->x = x;
+#endif
     pFontRenderState->y = y;
     pFontRenderState->ScaleX = Details.ScaleX;
     pFontRenderState->ScaleY = Details.ScaleY;
     pFontRenderState->Colour = Details.Color;
     pFontRenderState->PixelsToAdd = PixelsToAdd;
     pFontRenderState->Slope = Details.Slope;
+#if defined(PLATFORM_PSP)
+    pFontRenderState->SlopeRefX = Details.SlopeRefX + CSprite2d::ms_fScreenXShift;
+#else
     pFontRenderState->SlopeRefX = Details.SlopeRefX;
+#endif
     pFontRenderState->SlopeRefY = Details.SlopeRefY;
     pFontRenderState->ExtraFont = Details.ExtraFont;
     pFontRenderState->Proportional = Details.Proportional;

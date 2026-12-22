@@ -35,6 +35,19 @@ CSprite2d::~CSprite2d()
 
 float CSprite2d::ms_fScreenXScale = 1.0f;
 float CSprite2d::ms_fScreenXOffset = 0.0f;
+#if defined(PLATFORM_PSP)
+#include "../../../port/psp/platform/psptune.h"
+float CSprite2d::ms_fScreenXShift = 0.0f;
+
+void CSprite2d::AnchorHud(int side)
+{
+    // the side's spare width: the offset over the scale is (s - 1) / 2 of the stretched screen
+    if (side && pspTune.hudEdges && ms_fScreenXScale != 1.0f)
+        ms_fScreenXShift = side * ms_fScreenXOffset / ms_fScreenXScale;
+    else
+        ms_fScreenXShift = 0.0f;
+}
+#endif
 
 void CSprite2d::BeginCentred43()
 {
@@ -50,6 +63,9 @@ void CSprite2d::EndCentred43()
 {
     ms_fScreenXScale = 1.0f;
     ms_fScreenXOffset = 0.0f;
+#if defined(PLATFORM_PSP)
+    ms_fScreenXShift = 0.0f;
+#endif
 }
 
 void CSprite2d::Delete()

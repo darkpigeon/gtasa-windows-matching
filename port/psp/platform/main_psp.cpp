@@ -429,6 +429,7 @@ static void TuneDefaults(PspTune *t)
     t->fxBudget = 1;
     t->carOccupants = 20;
     t->propDistance = 120;
+    t->hudEdges = 1;
     t->scriptFast = 1;
     t->fastBones = 1;
     t->logMode = 1;
@@ -499,6 +500,7 @@ static const TuneKey tuneKeys[] = {
     {"fx_budget", NULL, &pspTune.fxBudget, "1: while frames are slow, the farthest looping effects (smoke, fires, fountains, sparks) stop making new particles from their next loop on: a third of them, then two thirds; never within 12 m, never one-off effects like explosions; 0 all always"},
     {"script_fast", NULL, &pspTune.scriptFast, "1 the commonest script commands (waits, jumps, sums, number compares) on a short path of their own, as reVC-psp does; 0 all through the game's full command handling"},
     {"fast_bones", NULL, &pspTune.fastBones, "1 a bone's matrix worked out in one go on the vector unit (checked against the old way at start, the log's vfpu: line), as reVC-psp does; 0 the old way"},
+    {"hud_edges", NULL, &pspTune.hudEdges, "1: the radar, the help box and the player's info (health, money, weapon, wanted stars, timers, area, car and mission names) at the edges of the 16:9 screen; 0 where the 4:3 screen has them"},
     {"prop_distance", NULL, &pspTune.propDistance, "120 (m): models the PC draws no further than this (lamp posts, bins, signs, fences: small) keep lod_scale's detail when auto quality lowers it; 0 off"},
     {"car_occupants", NULL, &pspTune.carOccupants, "20 (m): people inside closed cars further than this aren't drawn, fading out over the last 6 m (scaled by the detail); 0 always drawn"},
     {"blood_pools", NULL, &pspTune.bloodPools, "1 a dead ped's pool of blood (and the bloody footprints from it) even with shadows 0, which turns off every other ground decal; 0 none with shadows 0. With shadows 1 or 2 they're always there"},

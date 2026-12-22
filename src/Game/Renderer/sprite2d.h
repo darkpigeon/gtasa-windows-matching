@@ -34,8 +34,19 @@ public:
     // must still reach the screen's edges while it's on
     static float ms_fScreenXScale;
     static float ms_fScreenXOffset;
+#if defined(PLATFORM_PSP)
+    // The PSP port's HUD at the screen's edges (hud_edges): inside the transform, what's drawn while AnchorHud has a
+    // side is moved by the width the 4:3 screen leaves at a side (in the stretched screen's pixels), so a piece laid
+    // out near 4:3's left or right edge keeps its distance from the wide screen's, at 4:3's shape. CFont takes it
+    // into the text it buffers (RenderString) and draws the buffer without it
+    static float ms_fScreenXShift;
+    static void AnchorHud(int side);  // -1 left, 1 right, 0 centred (as before)
+    static float ScreenX(float x) { return (x + ms_fScreenXShift) * ms_fScreenXScale + ms_fScreenXOffset; }
+    static float UnmapScreenX(float x) { return (x - ms_fScreenXOffset) / ms_fScreenXScale - ms_fScreenXShift; }
+#else
     static float ScreenX(float x) { return x * ms_fScreenXScale + ms_fScreenXOffset; }
     static float UnmapScreenX(float x) { return (x - ms_fScreenXOffset) / ms_fScreenXScale; }
+#endif
     static void BeginCentred43();
     static void EndCentred43();
     CSprite2d();
