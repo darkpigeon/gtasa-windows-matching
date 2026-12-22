@@ -155,6 +155,10 @@ enum
     PSPPROF_CONVERT,   // CStreaming::ConvertBufferToObject: a model, texture dictionary... made from what was read
     PSPPROF_REMOVEMODEL, // CStreaming::RemoveModel
     PSPPROF_DELETERW,  // CEntity::DeleteRwObject
+    // inside GEWAIT (rwpsp_device.cpp's EnsureFrame): the GE still drawing the last frame when the game had the next
+    // one ready to start, and the wait for the frame rate's vertical blank (fps_target) or the held buffer
+    PSPPROF_GEDRAW,
+    PSPPROF_VBLANK,
     PSPPROF_SLOTS = 32
 };
 extern unsigned int pspProf[PSPPROF_SLOTS];
@@ -164,7 +168,10 @@ extern unsigned int pspProf[PSPPROF_SLOTS];
 enum { PSPCOUNT_ANIM_FULL, PSPCOUNT_ANIM_ADVANCED, PSPCOUNT_POSED, PSPCOUNT_REBASED, PSPCOUNT_SKIN_BATCHES,
        PSPCOUNT_DRAWS, PSPCOUNT_TRIANGLES, PSPCOUNT_CLIP_MESHES, PSPCOUNT_CLIP_TRIANGLES, PSPCOUNT_INSTANCED,
        PSPCOUNT_REINSTANCED, PSPCOUNT_ANIM_FAR, PSPCOUNT_SKIN_BONES,
-       PSPCOUNT_CLIP_CUT, PSPCOUNT_CLIP_VERTICES, PSPCOUNT_SLOTS };
+       PSPCOUNT_CLIP_CUT, PSPCOUNT_CLIP_VERTICES,
+       // frames shown after their vertical blank (fps_target's): the game's work not done by it (the CPU), or done
+       // but the GE still drawing (the GE); and frames shown on time
+       PSPCOUNT_LATE_CPU, PSPCOUNT_LATE_GE, PSPCOUNT_ON_TIME, PSPCOUNT_SLOTS };
 extern unsigned int pspCount[PSPCOUNT_SLOTS];
 // the last 10 seconds' sums (the log's "time:" line, osw_psp.cpp's heartbeat), whatever show_fps is
 extern unsigned int pspProfSum[PSPPROF_SLOTS], pspCountSum[PSPCOUNT_SLOTS], pspProfSumFrames, pspProfSumUs;

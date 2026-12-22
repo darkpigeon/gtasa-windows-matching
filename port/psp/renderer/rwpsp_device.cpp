@@ -79,7 +79,9 @@ static void WaitDrawBufferFree()
     unsigned int start = pspTimeUs();
     while (!DrawBufferFree())
         sceDisplayWaitVblankStartCB();
-    pspProf[PSPPROF_GEWAIT] += pspTimeUs() - start;
+    unsigned int took = pspTimeUs() - start;
+    pspProf[PSPPROF_GEWAIT] += took;
+    pspProf[PSPPROF_VBLANK] += took;
 }
 
 extern "C" int __wrap_sceGeListUpdateStallAddr(int qid, void *stall)
@@ -301,16 +303,28 @@ void EnsureFrame()
         return;
     unsigned int start = pspTimeUs();
     if (flipPending) {
-        if (geBusy)
+        unsigned int every = pspTune.fpsTarget == 20 ? 3 : 2;
+        // was the frame late, and whose was it: past its blank (fps_target's, the blank lastFlipVblank + every) or in
+        // it, the game's work when it got here, the GE's when it had drawn
+        unsigned int due = lastFlipVblank + every;
+        bool cpuLate = (int)(sceDisplayGetVcount() - due) > 0 ||
+                       (sceDisplayGetVcount() == due && !sceDisplayIsVblank());
+        if (geBusy) {
+            unsigned int t = pspTimeUs();
             GeSync();
+            pspProf[PSPPROF_GEDRAW] += pspTimeUs() - t;
+        }
+        bool late = (int)(sceDisplayGetVcount() - due) > 0 || (sceDisplayGetVcount() == due && !sceDisplayIsVblank());
+        pspCount[cpuLate ? PSPCOUNT_LATE_CPU : late ? PSPCOUNT_LATE_GE : PSPCOUNT_ON_TIME]++;
         // the frame rate's target: 30 fps shows a frame every second vertical blank, 20 every third
         if (pspTune.vsync) {
-            unsigned int every = pspTune.fpsTarget == 20 ? 3 : 2;
+            unsigned int t = pspTimeUs();
             unsigned int count = sceDisplayGetVcount();
             if (count - lastFlipVblank < every)
                 sceDisplayWaitVblankStartCB();
             while (sceDisplayGetVcount() - lastFlipVblank < every)
                 sceDisplayWaitVblankStartCB();
+            pspProf[PSPPROF_VBLANK] += pspTimeUs() - t;
         }
         void *shown = rwPspDrawBuffer;
         if (rwPspScreenshotRequest) {

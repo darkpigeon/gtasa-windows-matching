@@ -1267,9 +1267,12 @@ static void PspLogHeartbeat()
         unsigned processKnown = p[PSPPROF_STREAMING] + p[PSPPROF_SCRIPTS] + p[PSPPROF_POPULATION] + p[PSPPROF_REPLAY] +
                                 world + p[PSPPROF_CAMERA] + p[PSPPROF_PLANTS] + p[PSPPROF_FX] + p[PSPPROF_AUDIOSVC];
         unsigned renderKnown = p[PSPPROF_RENDERLIST] + p[PSPPROF_PRERENDER];
-        pspLog("time: frame %u us (%.1f fps): process %u, render %u, effects %u, 2d %u, GE wait %u\n",
+        pspLog("time: frame %u us (%.1f fps): process %u, render %u, effects %u, 2d %u, GE wait %u (the GE still "
+               "drawing %u, the frame rate's blank %u); frames on time %u, late for the CPU %u, late for the GE %u\n",
                pspProfSumUs / f, f * 1e6f / (pspProfSumUs ? pspProfSumUs : 1), p[PSPPROF_PROCESS] / f,
-               p[PSPPROF_RENDER] / f, p[PSPPROF_EFFECTS] / f, p[PSPPROF_2D] / f, p[PSPPROF_GEWAIT] / f);
+               p[PSPPROF_RENDER] / f, p[PSPPROF_EFFECTS] / f, p[PSPPROF_2D] / f, p[PSPPROF_GEWAIT] / f,
+               p[PSPPROF_GEDRAW] / f, p[PSPPROF_VBLANK] / f, c[PSPCOUNT_ON_TIME], c[PSPCOUNT_LATE_CPU],
+               c[PSPCOUNT_LATE_GE]);
         pspLog("time: process: streaming %u, scripts %u, population %u, replay %u, world %u (animations %u, peds %u, "
                "cars %u, collision %u, rest %u), camera %u, plants %u, fx %u, audio %u, rest %u\n",
                p[PSPPROF_STREAMING] / f, p[PSPPROF_SCRIPTS] / f, p[PSPPROF_POPULATION] / f, p[PSPPROF_REPLAY] / f,
